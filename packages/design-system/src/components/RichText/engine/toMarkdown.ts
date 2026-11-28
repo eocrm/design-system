@@ -119,8 +119,9 @@ export function toMarkdown(doc: RichDoc): string {
 
 /**
  * Table `index` as a GFM pipe table when the header row is on and every
- * live cell is empty or one paragraph (alignment row `---`; `|` escaped, line
- * breaks become spaces); otherwise as its raw `toHtml` markup.
+ * live cell is empty or one paragraph with no `\` before a `|` (alignment row
+ * `---`; `|` escaped, line breaks become spaces); otherwise as its raw `toHtml`
+ * markup.
  */
 function tableMd(blocks: Block[], index: number, tree: Tree): string {
   const t = blocks[index];
@@ -132,7 +133,11 @@ function tableMd(blocks: Block[], index: number, tree: Tree): string {
     if (!us) return '';
     const [s, e] = us[0];
     if (us.length !== 1 || e !== s + 1 || blocks[s].type !== 'paragraph') return undefined;
-    return blocks[s].inlines.map(inlineRun).join('').replace(/\n/g, ' ').replace(/\|/g, '\\|');
+    const md = blocks[s].inlines.map(inlineRun).join('').replace(/\n/g, ' ');
+    // A `\` before a `|` (code keeps it verbatim) would turn the escaped pipe
+    // back into a cell split.
+    if (md.includes('\\|')) return undefined;
+    return md.replace(/\|/g, '\\|');
   };
   const grid = rows.map((r) => cols.map((c) => plain(`${r}:${c}`)));
   if (t.headerRow !== true || grid.some((row) => row.includes(undefined))) {

@@ -325,6 +325,19 @@ describe('Markdown — tables', () => {
     expect(shape(back)).toEqual(shape(d));
     expect(back.blocks[3].inlines[0]).toEqual({ text: 'x|y', marks: [{ type: 'code' }] });
   });
+  it('a cell with a `\\` before a `|` (code keeps it verbatim) takes the raw table and round-trips', () => {
+    const code = { text: 'x\\|y', marks: [{ type: 'code' as const }] };
+    const d = doc(
+      table('t', ['r1'], ['c1', 'c2'], { headerRow: true }),
+      { ...p('a', 'r1:c1'), inlines: [code] },
+      p('b', 'r1:c2', 'z'),
+    );
+    const md = toMarkdown(d);
+    expect(md).toContain('<table data-table>');
+    const back = fromMarkdown(md);
+    expect(shape(back)).toEqual(shape(d));
+    expect(back.blocks[1].inlines).toEqual([code]);
+  });
   it('writes raw HTML for a header-less or rich table, and both import back', () => {
     const plain = doc(table('t', ['r'], ['c1', 'c2']), p('a', 'r:c1'), p('b', 'r:c2'));
     expect(toMarkdown(plain)).toBe(toHtml(plain));
