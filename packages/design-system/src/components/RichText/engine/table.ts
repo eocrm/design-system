@@ -124,8 +124,9 @@ export function addRow(
 
 /**
  * Add a column left / right of column `colId` of table `tableId`, one empty
- * paragraph per row; stored `colWidths` are rescaled so the new column gets an
- * equal share. The caret lands in its first cell. Same-ref no-op for an unknown
+ * paragraph per row; when `colWidths` is stored, the new column gets the
+ * average width of the live columns' entries (stale keys dropped), and the
+ * total stays what they summed to (≤ 1). The caret lands in its first cell. Same-ref no-op for an unknown
  * table or column.
  */
 export function addColumn(
@@ -143,14 +144,17 @@ export function addColumn(
   const cells = cellParagraphs(tableId, [...new Set(idList(found.t.rowIds))], [id]);
   let t: Block = { ...found.t, colIds: cols };
   if (found.t.colWidths) {
-    const n = cols.length - 1;
-    t = withWidths(
-      t,
-      normalized({
-        ...found.t.colWidths,
-        [id]: Object.values(found.t.colWidths).reduce((s, v) => s + v, 0) / n,
-      }),
+    // Only live columns' valid widths count (stale keys dropped). The new column
+    // gets their average share; the total stays what they summed to (≤ 1).
+    const live = Object.entries(found.t.colWidths).filter(
+      ([k, v]) => cols.includes(k) && Number.isFinite(v) && v > 0,
     );
+    const total = Math.min(
+      1,
+      live.reduce((s, [, v]) => s + v, 0),
+    );
+    const w = normalized({ ...Object.fromEntries(live), [id]: total / Math.max(1, live.length) });
+    t = withWidths(t, w && Object.fromEntries(Object.entries(w).map(([k, v]) => [k, v * total])));
   }
   return {
     doc: patchTable(doc, found.i, t, cells),

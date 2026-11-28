@@ -16,6 +16,7 @@ import {
   insertFragment,
   insertText,
   mergeBlockBackward,
+  snapCalloutEnds,
   splitBlock,
 } from './transforms';
 import { insertAttachmentBlock } from './attachment';
@@ -445,5 +446,78 @@ describe('table model — list units in cells', () => {
       'l',
       'l2',
     ]);
+  });
+});
+
+describe('table model — visual (row-major) order, not array order', () => {
+  // Array order [x@r:b, y@r:a]; columns a, b → y is visually first, x last.
+  const swapped = () =>
+    doc(
+      table('T', ['r'], ['a', 'b']),
+      b('paragraph', 'x', 'T', 'r:b'),
+      b('paragraph', 'y', 'T', 'r:a'),
+      b('paragraph', 'after'),
+    );
+  it('Backspace after a table: caret to the end of the visually last cell', () => {
+    const d = swapped();
+    const r = mergeBlockBackward(d, 'after');
+    expect(r.doc).toBe(d);
+    expect(r.selection.anchor).toEqual({ blockId: 'x', offset: 1 });
+  });
+  it('a last cell with no text block: the nearest preceding cell row-major', () => {
+    const d = doc(
+      table('T', ['r1', 'r2'], ['a', 'b']),
+      b('paragraph', 'q', 'T', 'r2:a'),
+      b('paragraph', 'p', 'T', 'r1:b'),
+      b('divider', 'v', 'T', 'r2:b'),
+      b('paragraph', 'after'),
+    );
+    expect(mergeBlockBackward(d, 'after').selection.anchor).toEqual({ blockId: 'q', offset: 1 });
+    const none = doc(
+      table('T', ['r'], ['a']),
+      b('divider', 'v', 'T', 'r:a'),
+      b('paragraph', 'after'),
+    );
+    expect(mergeBlockBackward(none, 'after')).toEqual({ doc: none, selection: caret('after') });
+  });
+  it('a table nested last in a callout is read visually too', () => {
+    const d = doc(
+      b('callout', 'k'),
+      table('T', ['r'], ['a', 'b'], 'k'),
+      b('paragraph', 'x', 'T', 'r:b'),
+      b('paragraph', 'y', 'T', 'r:a'),
+      b('paragraph', 'after'),
+    );
+    expect(mergeBlockBackward(d, 'after').selection.anchor).toEqual({ blockId: 'x', offset: 1 });
+  });
+  it('merge targeting a table (Delete before it) puts the caret in its visually first cell', () => {
+    const d = swapped();
+    const r = mergeBlockBackward(d, 'T');
+    expect(r.doc).toBe(d);
+    expect(r.selection.anchor).toEqual({ blockId: 'y', offset: 0 });
+  });
+  it('the table caret snap and range ends on a table use row-major order', () => {
+    const d = swapped();
+    expect(calloutCaret(d, { blockId: 'T', offset: 0 }).point.blockId).toBe('y');
+    const p = doc(b('paragraph', 'p'), ...d.blocks);
+    const T = { blockId: 'T', offset: 0 };
+    expect(snapCalloutEnds(p, T, { blockId: 'after', offset: 0 }).start).toEqual({
+      blockId: 'y',
+      offset: 0,
+    });
+    expect(snapCalloutEnds(p, { blockId: 'p', offset: 0 }, T).end).toEqual({
+      blockId: 'x',
+      offset: 1,
+    });
+  });
+  it('addColumn shares widths from the live entries only (stale keys ignored), sum ≤ 1', () => {
+    const d = grid();
+    d.blocks[0] = { ...d.blocks[0], colWidths: { c1: 0.25, zz: 0.5 } };
+    const w = addColumn(d, 'T', 'c2', 'right').doc.blocks[0].colWidths!;
+    expect(Object.keys(w)).not.toContain('zz');
+    expect(Object.keys(w)).toHaveLength(2);
+    expect(Object.values(w).reduce((s, v) => s + v, 0)).toBeLessThanOrEqual(1 + 1e-9);
+    const nc = Object.keys(w).find((k) => k !== 'c1')!;
+    expect(w[nc]).toBeCloseTo(w.c1);
   });
 });

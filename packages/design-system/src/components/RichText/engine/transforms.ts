@@ -25,7 +25,7 @@ import {
   parentChain,
   prevInBody,
   resolveTree,
-  subtreeEnd,
+  textDescendant,
   withBody,
 } from './containers';
 
@@ -44,14 +44,9 @@ export function snapCalloutEnds(
   const si = findBlockIndex(doc, start.blockId);
   const ei = findBlockIndex(doc, end.blockId);
   if (si === -1 || ei === -1) return { start, end };
-  const textIn = (i: number, last: boolean): number => {
-    const e = subtreeEnd(doc, i);
-    const isText = (b: Block) => !isVoidBlock(b) && !isTextless(b);
-    for (let k = last ? e - 1 : i + 1; k > i && k < e; k += last ? -1 : 1) {
-      if (isText(doc.blocks[k])) return k;
-    }
-    return -1;
-  };
+  // First / last text descendant in visual order (a table's cells row-major).
+  const tree = resolveTree(doc.blocks);
+  const textIn = (i: number, last: boolean): number => textDescendant(doc.blocks, tree, i, last);
   let s = si;
   if (isTextless(doc.blocks[si])) {
     const t = textIn(si, false);
@@ -280,12 +275,15 @@ export function splitBlock(doc: RichDoc, point: Point): { doc: RichDoc; selectio
  * between are skipped), appending its inlines. Returns `{ doc,
  * selection }` with the caret at the join point. Container-aware cases return
  * the SAME doc ref (nothing merged):
+ * - the block is a table → caret at offset 0 of its visually first text block
+ *   (first cell row-major), or put when it holds none;
  * - first block in the doc, first child of a container or of a table cell, or
  *   the block is itself a container → caret stays at offset 0 of `blockId` (the editor decides
  *   whether to unwrap / exit);
  * - the preceding sibling is a container → the block is never merged into it;
- *   the caret moves to the end of the container's last text descendant (a
- *   toggle summary counts; an all-void / empty callout leaves the caret put).
+ *   the caret moves to the end of the container's visually last text
+ *   descendant (a toggle summary counts; a table's cells read row-major; an
+ *   all-void / empty callout leaves the caret put).
  */
 export function mergeBlockBackward(
   doc: RichDoc,
@@ -293,21 +291,27 @@ export function mergeBlockBackward(
 ): { doc: RichDoc; selection: Range } {
   const idx = findBlockIndex(doc, blockId);
   const stay = { doc, selection: collapsed({ blockId, offset: 0 }) };
-  if (idx <= 0) return stay;
+  if (idx === -1) return stay;
   const cur = doc.blocks[idx];
   const tree = resolveTree(doc.blocks);
+  if (cur.type === 'table') {
+    // Merging into a table (Delete before it): caret to its visually first text.
+    const f = textDescendant(doc.blocks, tree, idx, false);
+    return f === -1
+      ? stay
+      : { doc, selection: collapsed({ blockId: doc.blocks[f].id, offset: 0 }) };
+  }
+  if (idx === 0) return stay;
   // The previous block of the same body (container body or table cell); blocks
   // of other cells in between are skipped.
   const j = isContainer(cur) ? -1 : prevInBody(doc.blocks, tree, idx);
   if (j === -1) return stay;
   if (isContainer(doc.blocks[j])) {
-    // The preceding sibling is a container: caret to its last text descendant.
-    for (let i = subtreeEnd(doc, j) - 1; i > j; i -= 1) {
-      const b = doc.blocks[i];
-      if (!isVoidBlock(b) && !isTextless(b)) return textEnd(doc, b);
-    }
-    // A toggle's summary is its last resort.
-    return doc.blocks[j].type === 'toggle' ? textEnd(doc, doc.blocks[j]) : stay;
+    // The preceding sibling is a container: caret to its visually last text
+    // descendant (a toggle's summary is its last resort; a table's last cell
+    // row-major, else the nearest earlier cell with text).
+    const t = textDescendant(doc.blocks, tree, j, true);
+    return t === -1 ? stay : textEnd(doc, doc.blocks[t]);
   }
   const prev = doc.blocks[j];
   if (isVoidBlock(prev)) {

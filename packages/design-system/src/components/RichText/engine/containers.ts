@@ -192,6 +192,34 @@ export function lastInBody(doc: RichDoc, index: number): boolean {
   return nextInBody(resolveTree(doc.blocks), index) === -1;
 }
 
+/**
+ * INTERNAL. Index of the first / last (`last`) text block inside container
+ * `index` in VISUAL order: a table's cells row-major (document order within a
+ * cell; hidden ones skipped), a toggle's summary before its body. -1 when it
+ * holds none (a toggle always has its summary).
+ */
+export function textDescendant(blocks: Block[], tree: Tree, index: number, last: boolean): number {
+  const box = blocks[index];
+  if (box.type === 'toggle' && !last) return index;
+  const end = endIn(tree.depth, index);
+  let units: number[] = [];
+  for (let k = index + 1; k < end; k = endIn(tree.depth, k)) units.push(k);
+  if (box.type === 'table') {
+    const rank = new Map(gridCells(box).map((c, n) => [c, n]));
+    units = units
+      .filter((k) => tree.cell[k] !== undefined)
+      .sort((x, y) => rank.get(tree.cell[x]!)! - rank.get(tree.cell[y]!)!); // stable: doc order in a cell
+  }
+  if (last) units.reverse();
+  for (const k of units) {
+    if (isContainer(blocks[k])) {
+      const t = textDescendant(blocks, tree, k, last);
+      if (t !== -1) return t;
+    } else if (holdsText(blocks[k])) return k;
+  }
+  return box.type === 'toggle' ? index : -1;
+}
+
 /** Indexes of table `tableIdx`'s direct children in cell `cellKey`, in document order. */
 export function cellBlocks(doc: RichDoc, tableIdx: number, cellKey: string): number[] {
   const tree = resolveTree(doc.blocks);
@@ -313,10 +341,8 @@ export function calloutCaret(doc: RichDoc, point: Point): { doc: RichDoc; point:
     return c === undefined ? { doc, point } : cellCaret(doc, idx, c);
   }
   if (box.type !== 'callout') return { doc, point };
-  const end = subtreeEnd(doc, idx);
-  for (let k = idx + 1; k < end; k += 1) {
-    if (holdsText(doc.blocks[k])) return { doc, point: { blockId: doc.blocks[k].id, offset: 0 } };
-  }
+  const k = textDescendant(doc.blocks, resolveTree(doc.blocks), idx, false);
+  if (k !== -1) return { doc, point: { blockId: doc.blocks[k].id, offset: 0 } };
   const para = createBlock('paragraph', '', { parent: point.blockId });
   const blocks = doc.blocks.slice();
   blocks.splice(idx + 1, 0, para);

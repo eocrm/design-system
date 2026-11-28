@@ -12,6 +12,7 @@ import {
 import { isCollapsed, blockLength, findBlockIndex } from '../RichText/engine/position';
 import { runsText } from '../RichText/engine/inlines';
 import { isVoidBlock } from '../RichText/engine/attachment';
+import { nextInBody, parentIndexes, resolveTree } from '../RichText/engine/containers';
 import { runContainerBackspace, runContainerEnter } from './commands';
 
 /** The new document + caret/selection after an input, or `null` when unsupported. */
@@ -46,7 +47,28 @@ function deleteForward(doc: RichDoc, caret: Point): InputResult {
   if (caret.offset < blockLength(doc.blocks[idx])) {
     return deleteRange(doc, { anchor: caret, focus: point(caret.blockId, caret.offset + 1) });
   }
-  const next = doc.blocks[idx + 1];
+  return mergeNext(doc, idx, caret);
+}
+
+/**
+ * Forward Delete at the end of block `idx`: merge the next block into it. In a
+ * table cell the next block is the next one of the same cell (other cells'
+ * blocks may sit between in the flat list); at a cell's end nothing happens.
+ */
+function mergeNext(doc: RichDoc, idx: number, caret: Point): InputResult {
+  const tree = resolveTree(doc.blocks);
+  const up = parentIndexes(doc.blocks);
+  // Body key of the table cell holding block `i` (at any depth), else undefined.
+  const cellOf = (i: number): string | undefined => {
+    for (let a = i, n = 0; up[a] !== -1 && n <= tree.depth[i]; a = up[a], n += 1)
+      if (doc.blocks[up[a]].type === 'table') return tree.body[a];
+    return undefined;
+  };
+  const cell = cellOf(idx);
+  const n = tree.cell[idx] !== undefined ? nextInBody(tree, idx) : idx + 1;
+  const next = doc.blocks[n];
+  if (cell !== undefined && (!next || cellOf(n) !== cell))
+    return { doc, selection: collapsedAt(caret.blockId, caret.offset) };
   return next ? mergeBlockBackward(doc, next.id) : null;
 }
 
@@ -73,10 +95,7 @@ function deleteWord(doc: RichDoc, caret: Point, dir: 'backward' | 'forward'): In
     const start = wordBoundaryBackward(text, caret.offset);
     return deleteRange(doc, { anchor: point(caret.blockId, start), focus: caret });
   }
-  if (caret.offset >= text.length) {
-    const next = doc.blocks[idx + 1];
-    return next ? mergeBlockBackward(doc, next.id) : null;
-  }
+  if (caret.offset >= text.length) return mergeNext(doc, idx, caret);
   const end = wordBoundaryForward(text, caret.offset);
   return deleteRange(doc, { anchor: caret, focus: point(caret.blockId, end) });
 }

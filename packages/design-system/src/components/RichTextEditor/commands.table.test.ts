@@ -11,6 +11,7 @@ import {
   runWrap,
   selectionSlice,
 } from './commands';
+import { applyInput } from './input';
 
 const b = (type: BlockType, id: string, parent?: string, cell?: string, text = id): Block =>
   createBlock(type, type === 'callout' || type === 'table' ? '' : text, { id, parent, cell });
@@ -140,5 +141,34 @@ describe('table commands', () => {
       'r2:c1',
       'r2:c2',
     ]);
+  });
+});
+
+describe('table — forward Delete', () => {
+  it('at the end of a block before a table: caret to the visually first cell, no edit', () => {
+    const d = doc(
+      b('paragraph', 'p'),
+      table('T', ['r'], ['a', 'b']),
+      b('paragraph', 'x', 'T', 'r:b'),
+      b('paragraph', 'y', 'T', 'r:a'),
+    );
+    const r = applyInput(d, caret('p', 1), 'deleteContentForward', null)!;
+    expect(r.doc).toBe(d);
+    expect(r.selection.anchor).toEqual({ blockId: 'y', offset: 0 });
+  });
+  it('at the end of a cell never touches another cell', () => {
+    const d = doc(
+      table('T', ['r'], ['a', 'b']),
+      b('paragraph', 'b1', 'T', 'r:b'),
+      b('paragraph', 'a1', 'T', 'r:a'),
+      b('paragraph', 'b2', 'T', 'r:b'),
+    );
+    const r = applyInput(d, caret('a1', 2), 'deleteContentForward', null);
+    expect(r?.doc ?? d).toBe(d);
+    const w = applyInput(d, caret('a1', 2), 'deleteWordForward', null);
+    expect(w?.doc ?? d).toBe(d);
+    // Within one cell it still merges.
+    const m = applyInput(d, caret('b1', 2), 'deleteContentForward', null)!;
+    expect(at(m.doc, 'b1').inlines[0].text).toBe('b1b2');
   });
 });
