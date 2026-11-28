@@ -13,10 +13,47 @@ import {
   type RenderLink,
   type RenderMention,
   type RichTextImageActivateHandler,
+  type RichCalloutTone,
 } from '@eocrm/design-system';
 import { DemoLayout } from './DemoLayout';
 import { Example } from './Example';
 import { getComponentFiles } from '../../lib/componentFiles';
+
+const CALLOUTS: [RichCalloutTone, string][] = [
+  ['info', 'Invoices are generated on the 1st of each month.'],
+  ['success', 'Tip: tag a deal "renewal" to get a reminder 30 days before it ends.'],
+  ['neutral', 'Archived contacts keep their history but drop out of search.'],
+  ['warning', 'Changing the currency re-prices every open quote.'],
+  ['danger', 'Deleting a pipeline deletes its deals. This cannot be undone.'],
+];
+
+const CONTAINER_DOC: RichDoc = {
+  blocks: [
+    ...CALLOUTS.flatMap(([tone, text]) => [
+      { ...createBlock('callout', '', { id: `callout-${tone}` }), tone },
+      createBlock('paragraph', text, { parent: `callout-${tone}` }),
+    ]),
+    { ...createBlock('callout', '', { id: 'callout-emoji' }), tone: 'neutral', icon: '🚧' },
+    createBlock('paragraph', 'The reporting module is being rebuilt — numbers may lag a day.', {
+      parent: 'callout-emoji',
+    }),
+    {
+      ...createBlock('toggle', 'How do I export my contacts?', { id: 'faq-export' }),
+      defaultOpen: true,
+    },
+    createBlock('ordered_item', 'Open Contacts and pick a saved view', {
+      parent: 'faq-export',
+      depth: 0,
+    }),
+    createBlock('ordered_item', 'Choose Export → CSV', { parent: 'faq-export', depth: 0 }),
+    createBlock('toggle', 'Why is my import stuck at 99%?', { id: 'faq-import' }),
+    createBlock(
+      'paragraph',
+      'The last step de-duplicates against existing contacts; large files take a few minutes.',
+      { parent: 'faq-import' },
+    ),
+  ],
+};
 
 const IMAGE_DOC: RichDoc = {
   blocks: [
@@ -387,6 +424,49 @@ export function Demo() {
 }`}
       >
         <RichText value={LINK_DOC} renderLink={renderLink} />
+      </Example>
+
+      <Example
+        title="Callouts and toggles"
+        description="Containers hold other blocks (set via each child's parent id). A callout is an aside with role=note in its tone's colours; the tone icon (or the block's emoji, here 🚧) is decorative and a visually hidden label (Note:, Tip:, Important:, Warning:, Caution:) carries the tone, so colour is never the only signal. A toggle is a native details/summary: the first starts open (defaultOpen), the second closed. Opening one is the viewer's own state and never changes the doc."
+        code={`import { RichText, createBlock, type RichDoc, type RichCalloutTone } from '@eocrm/design-system';
+
+const CALLOUTS: [RichCalloutTone, string][] = [
+  ['info', 'Invoices are generated on the 1st of each month.'],
+  ['success', 'Tip: tag a deal "renewal" to get a reminder 30 days before it ends.'],
+  ['neutral', 'Archived contacts keep their history but drop out of search.'],
+  ['warning', 'Changing the currency re-prices every open quote.'],
+  ['danger', 'Deleting a pipeline deletes its deals. This cannot be undone.'],
+];
+
+const doc: RichDoc = {
+  blocks: [
+    // A container's children follow it directly and point at it with parent.
+    ...CALLOUTS.flatMap(([tone, text]) => [
+      { ...createBlock('callout', '', { id: \`callout-\${tone}\` }), tone },
+      createBlock('paragraph', text, { parent: \`callout-\${tone}\` }),
+    ]),
+    { ...createBlock('callout', '', { id: 'callout-emoji' }), tone: 'neutral', icon: '🚧' },
+    createBlock('paragraph', 'The reporting module is being rebuilt — numbers may lag a day.', {
+      parent: 'callout-emoji',
+    }),
+    { ...createBlock('toggle', 'How do I export my contacts?', { id: 'faq-export' }), defaultOpen: true },
+    createBlock('ordered_item', 'Open Contacts and pick a saved view', { parent: 'faq-export', depth: 0 }),
+    createBlock('ordered_item', 'Choose Export → CSV', { parent: 'faq-export', depth: 0 }),
+    createBlock('toggle', 'Why is my import stuck at 99%?', { id: 'faq-import' }),
+    createBlock(
+      'paragraph',
+      'The last step de-duplicates against existing contacts; large files take a few minutes.',
+      { parent: 'faq-import' },
+    ),
+  ],
+};
+
+export function Demo() {
+  return <RichText value={doc} />;
+}`}
+      >
+        <RichText value={CONTAINER_DOC} />
       </Example>
 
       <Example

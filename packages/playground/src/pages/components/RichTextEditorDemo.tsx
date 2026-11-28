@@ -84,6 +84,12 @@ The billing service ships from \`main\` through the **Release** workflow. Read t
 - [x] Confirm \`BILLING_DB_URL\` points at the replica
 - [ ] Announce the window in #ops
 
+> [!WARNING]
+> Deploys during the month-end invoice run double-charge customers. Check first:
+>
+> - [ ] No invoice run is in progress (the billing dashboard is green)
+> - [ ] Finance has signed off in #billing-releases
+
 ---
 
 ## Retry policy
@@ -111,6 +117,19 @@ WHERE status = 'pending'
 1. Pause the retry worker
 2. Re-run the query above
 3. Escalate anything older than a day to finance
+
+## FAQ
+
+<details>
+<summary>Why did a charge fail with <code>card_declined</code> twice?</summary>
+
+The retry worker re-sends a declined charge on its normal schedule:
+
+- 1st retry after 2 seconds
+- 2nd retry after 4 seconds
+- then it gives up and emails the customer
+
+</details>
 `;
 
 // A consumer item for the slash menu: drops a link to a CRM record below the caret.
@@ -144,7 +163,14 @@ function WikiPageExample() {
   const [doc, setDoc] = useState<RichDoc>(() => fromMarkdown(WIKI_MD));
   return (
     <Stack gap="sm">
-      <RichTextEditor value={doc} onChange={setDoc} toolbar blockControls slashMenu={slashMenu} />
+      <RichTextEditor
+        value={doc}
+        onChange={setDoc}
+        toolbar
+        blockControls
+        slashMenu={slashMenu}
+        blocks={{ callout: true, toggle: true }}
+      />
       <Text size="sm" tone="muted">
         Markdown → <Code>{toMarkdown(doc).replace(/\n/g, '⏎')}</Code>
       </Text>
@@ -338,8 +364,8 @@ export function Demo() {
       </Example>
 
       <Example
-        title="Wiki page (slash menu, checklist, divider, code)"
-        description='slashMenu turns on the "/" insert menu: type "/" at the start of a line (or after a space) and filter by name — Arrow keys move, Enter picks, Escape closes and keeps the typed text. The last entry is a consumer item that inserts a CRM record link via api.insertBlocks. Markdown shortcuts: "[ ] " or "[x] " start a checklist, "---" + Enter (or space) inserts a divider, a closing backtick after `text turns it into inline code (or ⌘/Ctrl+E). In a code block pick the language from the strip at the top; Tab / Shift+Tab indent, Escape then Tab leaves the editor. The ts fence in the seed is stored as "typescript".'
+        title="Wiki page (slash menu, callout, toggle, checklist, divider, code)"
+        description='slashMenu turns on the "/" insert menu: type "/" at the start of a line (or after a space) and filter by name — Arrow keys move, Enter picks, Escape closes and keeps the typed text. The last entry is a consumer item that inserts a CRM record link via api.insertBlocks. Markdown shortcuts: "[ ] " or "[x] " start a checklist, "---" + Enter (or space) inserts a divider, a closing backtick after `text turns it into inline code (or ⌘/Ctrl+E). In a code block pick the language from the strip at the top; Tab / Shift+Tab indent, Escape then Tab leaves the editor. The ts fence in the seed is stored as "typescript". blocks={{ callout: true, toggle: true }} turns on the containers: the warning callout holds a checklist and the FAQ toggle a list. Create them from the toolbar block dropdown, Turn into in the block menu, "/callout" or "/toggle", or ">> " for a toggle; Enter on an empty last line leaves one; Unwrap, Tone and Icon… in the block menu edit them; drag or ⌘/Ctrl+⇧↑/↓ moves blocks in and out. Toggle open state is per view and never stored. Callouts round-trip as GitHub alerts, toggles as <details>.'
         code={`import { useState } from 'react';
 import {
   RichTextEditor,
@@ -381,11 +407,19 @@ const slashMenu: RichTextSlashMenuOption = {
 };
 
 export function Demo() {
-  // WIKI_MD: headings, a checklist, a divider, ts + sql fences, inline code, a numbered list.
+  // WIKI_MD: headings, checklists, a warning callout (GitHub alert), a divider, ts + sql fences,
+  // inline code, a numbered list and an FAQ toggle (<details>).
   const [doc, setDoc] = useState<RichDoc>(() => fromMarkdown(WIKI_MD));
   return (
     <Stack gap="sm">
-      <RichTextEditor value={doc} onChange={setDoc} toolbar blockControls slashMenu={slashMenu} />
+      <RichTextEditor
+        value={doc}
+        onChange={setDoc}
+        toolbar
+        blockControls
+        slashMenu={slashMenu}
+        blocks={{ callout: true, toggle: true }}
+      />
       <Text size="sm" tone="muted">
         Markdown → <Code>{toMarkdown(doc).replace(/\\n/g, '⏎')}</Code>
       </Text>
