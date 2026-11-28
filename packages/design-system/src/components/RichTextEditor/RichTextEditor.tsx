@@ -825,10 +825,12 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // text-hover path, so there's no need to cache rects or rAF-throttle.
     const blockAtPointerY = useCallback((root: HTMLElement, clientY: number): string | null => {
       let found: string | null = null;
-      for (const el of root.querySelectorAll<HTMLElement>('[data-block-id]')) {
+      // Container wrappers count too, so a callout's padding band resolves to it.
+      for (const el of root.querySelectorAll<HTMLElement>('[data-block-id], [data-container-id]')) {
         const box = el.getBoundingClientRect();
         if (box.top > clientY) break;
-        if (clientY <= box.bottom) found = el.getAttribute('data-block-id');
+        if (clientY <= box.bottom)
+          found = el.getAttribute('data-block-id') ?? el.getAttribute('data-container-id');
       }
       return found;
     }, []);
@@ -1814,7 +1816,14 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         // Don't let hover steal the active block while the menu is open (its actions
         // are bound to the active block) or while a drag is in progress.
         if (blockMenuOpenRef.current || draggingRef.current) return;
-        const id = blockIdFromNode(e.target as Node);
+        // A container's own chrome (a callout's padding, a toggle's chevron or
+        // body gap) targets the container itself.
+        const target = e.target as Node;
+        const box =
+          target instanceof Element && rootRef.current?.contains(target)
+            ? target.closest('[data-container-id]')?.getAttribute('data-container-id')
+            : null;
+        const id = blockIdFromNode(target) ?? box;
         if (id) setHoverBlockId(id);
       };
       // The gutter (＋ / ⠿) and the reserved left column are NOT inside the editable,
@@ -2439,10 +2448,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       };
     }, [containerFlags, menuBoxId, menuBoxType, menuTone, onBlockUnwrap, onCalloutTone]);
     const onBlockReorder = useCallback(
-      (id: string, targetIndex: number) =>
-        commit(moveBlockUnitToIndex(latest.current.value, id, targetIndex), 'other'),
+      (id: string, targetIndex: number, parentId: string | undefined) =>
+        commit(moveBlockUnitToIndex(latest.current.value, id, targetIndex, parentId), 'other'),
       [commit],
     );
+    const getDoc = useCallback(() => latest.current.value, []);
     // Whole-block color from the ⠿ menu's Color submenu. Colors the block's full
     // range via the shared setColorMark path, but commits with `keepSelection` so it
     // does NOT writeSelection: the block menu owns focus and stays open, and the block
@@ -2754,6 +2764,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     const blockControlsEl = controlsOn ? (
       <RichTextBlockControls
         rootRef={shellRef}
+        getDoc={getDoc}
         activeBlockId={activeBlockId}
         blockOrderKey={blockOrderKey}
         activeBlockType={activeBlockType}

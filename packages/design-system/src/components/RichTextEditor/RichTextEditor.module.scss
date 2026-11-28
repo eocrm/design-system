@@ -369,7 +369,7 @@
 // a drag; block boxes get a transient inline translateY (set by JS) and slide via
 // this transition to open the dragged row's slot. The lifted row itself follows the
 // pointer 1:1, so it opts out of the transition.
-.reflowing [data-block-id]:not(.blockLifted) {
+.reflowing :is([data-block-id], [data-container-id]):not(.blockLifted) {
   transition: transform var(--transition-base);
 }
 
@@ -382,13 +382,23 @@
 .blockLifted {
   position: relative;
   z-index: 1;
-  background: var(--color-bg);
   cursor: grabbing;
   transition: none; // track the pointer with no lag
 }
 
+// A lifted callout keeps its own tone background.
+.blockLifted:not(aside) {
+  background: var(--color-bg);
+}
+
+// The container a block drag would drop into (DS-100/102): at a container's end
+// the inside and outside gaps share a row, so the level needs a visible cue.
+.dropTarget {
+  box-shadow: inset 0 0 0 var(--border-width-emphasis) var(--color-accent);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .reflowing [data-block-id] {
+  .reflowing :is([data-block-id], [data-container-id]) {
     transition: none;
   }
 }

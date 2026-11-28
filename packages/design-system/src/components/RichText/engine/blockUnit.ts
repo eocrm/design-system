@@ -51,9 +51,13 @@ export function prevSiblingAnchor(blocks: Block[], index: number): number {
 }
 
 /**
- * Swap the unit anchored at `blockId` with its adjacent SIBLING unit (`dir`: -1
- * up / +1 down). Same-depth swap, so depths are preserved. No-op (returns the
- * SAME doc reference) at an edge / when there is no sibling in that direction.
+ * Move the unit anchored at `blockId` one step (`dir`: -1 up / +1 down) among its
+ * siblings, stepping into and out of containers at the edges: past an adjacent
+ * sibling container it enters it (as its last child going up, its first child
+ * going down); at its container's first child going up (last child going down)
+ * it steps out above (below) the container. Otherwise a same-depth swap with the
+ * adjacent sibling unit, so depths are preserved. No-op (returns the SAME doc
+ * reference) at an edge / when there is no move in that direction.
  */
 export function moveBlockUnit(
   doc: RichDoc,
@@ -64,9 +68,20 @@ export function moveBlockUnit(
   const idx = findBlockIndex(doc, blockId);
   if (idx === -1) return { doc, selection: collapsed(blockId) };
   const u = blockUnitRange(blocks, idx);
+  const eff = effectiveDepths(blocks);
+  const d = eff[idx];
+  const { parent } = resolveTree(blocks);
+  // The own container: the nearest preceding block carrying the parent id.
+  let own = -1;
+  if (parent[idx] !== undefined)
+    for (let i = idx - 1; i >= 0 && own === -1; i -= 1) if (blocks[i].id === parent[idx]) own = i;
 
   if (dir < 0) {
     const p = prevSiblingAnchor(blocks, idx);
+    if (p !== -1 && isContainer(blocks[p]))
+      return moveBlockUnitToIndex(doc, blockId, u.start, blocks[p].id);
+    if (p === -1 && own !== -1 && own === idx - 1)
+      return moveBlockUnitToIndex(doc, blockId, own, parent[own]);
     if (p === -1) return { doc, selection: collapsed(blockId) };
     const moving = blocks.slice(u.start, u.end);
     const before = blocks.slice(p, u.start);
@@ -74,11 +89,12 @@ export function moveBlockUnit(
     return { doc: { blocks: next }, selection: collapsed(blockId) };
   }
 
-  const eff = effectiveDepths(blocks);
-  const d = eff[idx];
-  const { parent } = resolveTree(blocks);
-  if (u.end >= blocks.length || eff[u.end] !== d || parent[u.end] !== parent[idx])
-    return { doc, selection: collapsed(blockId) };
+  const hasNext = u.end < blocks.length && eff[u.end] === d && parent[u.end] === parent[idx];
+  if (hasNext && isContainer(blocks[u.end]))
+    return moveBlockUnitToIndex(doc, blockId, u.end + 1, blocks[u.end].id);
+  if (!hasNext && own !== -1 && d === 0 && u.end === subtreeEnd(doc, own))
+    return moveBlockUnitToIndex(doc, blockId, u.end, parent[own]);
+  if (!hasNext) return { doc, selection: collapsed(blockId) };
   const nextUnit = blockUnitRange(blocks, u.end);
   const moving = blocks.slice(u.start, u.end);
   const after = blocks.slice(u.end, nextUnit.end);
@@ -159,11 +175,14 @@ export function insertEmptyBlockBelow(
  * `target` (coordinates of the CURRENT array), as a child of container
  * `parentId` (undefined = top level). The unit's top level is re-parented (the
  * head, plus a list head's deeper items, which share its parent); blocks nested
- * inside a moved container keep their `parent`. The caller picks a `target` inside
- * `parentId`'s body. The moved unit's top depth is clamped to a value valid
- * for its new predecessor in that sibling group (`prevListDepth + 1`, else 0);
- * descendants shift by the same delta. No-op (same doc ref) when `target` falls
- * inside the unit, `parentId` is inside the unit, or nothing would change.
+ * inside a moved container keep their `parent`. The moved unit's top depth is
+ * clamped to a value valid for its new predecessor in that sibling group
+ * (`prevListDepth + 1`, else 0); descendants shift by the same delta. No-op
+ * (same doc ref) when `target` falls inside the unit, `parentId` is inside the
+ * unit, `parentId` is not an existing container, `target` is not a gap at that
+ * container's child level (or at top level for `undefined`), `nestingAllowed`
+ * refuses, or nothing would change — so a wrong caller never writes a malformed
+ * `parent`.
  */
 export function moveBlockUnitToIndex(
   doc: RichDoc,
@@ -187,6 +206,28 @@ export function moveBlockUnitToIndex(
     return { doc, selection: collapsed(blockId) };
   }
 
+  // The gap must sit at `parentId`'s child level: inside its body (or anywhere
+  // for top level), with the following block no deeper than a child (a deeper
+  // one belongs to a nested container the insertion would split).
+  const restTree = resolveTree(rest);
+  const nextDepth = insertAt < rest.length ? restTree.depth[insertAt] : 0;
+  let box: Block | undefined;
+  if (parentId === undefined) {
+    if (nextDepth > 0) return { doc, selection: collapsed(blockId) };
+  } else {
+    const p = rest.findIndex((b) => b.id === parentId);
+    box = rest[p];
+    if (
+      p === -1 ||
+      !isContainer(box) ||
+      insertAt <= p ||
+      insertAt > subtreeEnd({ blocks: rest }, p) ||
+      nextDepth > restTree.depth[p] + 1
+    )
+      return { doc, selection: collapsed(blockId) };
+  }
+  if (box && !nestingAllowed(moving, box)) return { doc, selection: collapsed(blockId) };
+
   // Re-parent the unit's top level: the head plus any block sharing its old
   // effective parent (a list head's deeper items are siblings, not children).
   const oldParent = resolveTree(blocks).parent;
@@ -199,7 +240,7 @@ export function moveBlockUnitToIndex(
     // consistent with the rest of the engine's depth reasoning — but only when it
     // is a sibling in the destination group.
     const effRest = effectiveDepths(rest);
-    const restParent = resolveTree(rest).parent;
+    const restParent = restTree.parent;
     const prevDepth =
       prev >= 0 && isListItem(rest[prev]) && restParent[prev] === parentId ? effRest[prev] : -1;
     const maxDepth = prevDepth + 1;
@@ -214,4 +255,13 @@ export function moveBlockUnitToIndex(
   }
   const next = [...rest.slice(0, insertAt), ...adjusted, ...rest.slice(insertAt)];
   return { doc: { blocks: next }, selection: collapsed(blockId) };
+}
+
+/**
+ * INTERNAL. Whether the unit `moving` may become a child of container `box`.
+ * Always true for now: the hook point for the table-in-table rule (a table may
+ * not be dropped into a table cell), which arrives with tables (plan 3b).
+ */
+export function nestingAllowed(_moving: Block[], _box: Block): boolean {
+  return true;
 }

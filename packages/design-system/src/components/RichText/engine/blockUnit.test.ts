@@ -8,6 +8,7 @@ import {
   removeBlockUnit,
   insertEmptyBlockBelow,
   moveBlockUnitToIndex,
+  nestingAllowed,
 } from './blockUnit';
 
 const p = (id: string) => createBlock('paragraph', id, { id });
@@ -196,15 +197,57 @@ describe('container units', () => {
     ];
     expect(blockUnitRange(blocks, 1)).toEqual({ start: 1, end: 3 });
   });
-  it('moveBlockUnit swaps a block past a whole container, never into it', () => {
-    expect(ids(moveBlockUnit(base(), 'x', -1).doc)).toEqual(['x', 'c', 'a', 'b']);
-    expect(ids(moveBlockUnit(base(), 'c', 1).doc)).toEqual(['x', 'c', 'a', 'b']);
+  it('moveBlockUnit up from directly below a container enters it as the last child', () => {
+    const r = moveBlockUnit(base(), 'x', -1);
+    expect(ids(r.doc)).toEqual(['c', 'a', 'b', 'x']);
+    expect(parents(r.doc)).toEqual([undefined, 'c', 'c', 'c']);
+    expect(r.selection.anchor.blockId).toBe('x');
   });
-  it('moveBlockUnit inside a container stops at the first child', () => {
-    const d = base();
-    expect(moveBlockUnit(d, 'a', -1).doc).toBe(d);
-    expect(ids(moveBlockUnit(d, 'b', -1).doc)).toEqual(['c', 'b', 'a', 'x']);
-    expect(moveBlockUnit(d, 'b', 1).doc).toBe(d);
+  it('moveBlockUnit down from directly above a container enters it as the first child', () => {
+    const d = doc([cp('x'), callout('c'), cp('a', 'c')]);
+    const r = moveBlockUnit(d, 'x', 1);
+    expect(ids(r.doc)).toEqual(['c', 'x', 'a']);
+    expect(parents(r.doc)).toEqual([undefined, 'c', 'c']);
+  });
+  it('a container itself still swaps past a plain sibling (subtree follows)', () => {
+    expect(ids(moveBlockUnit(base(), 'c', 1).doc)).toEqual(['x', 'c', 'a', 'b']);
+    expect(parents(moveBlockUnit(base(), 'c', 1).doc)).toEqual([undefined, undefined, 'c', 'c']);
+  });
+  it('moveBlockUnit up at the first child steps out above the container', () => {
+    const r = moveBlockUnit(base(), 'a', -1);
+    expect(ids(r.doc)).toEqual(['a', 'c', 'b', 'x']);
+    expect(parents(r.doc)).toEqual([undefined, undefined, 'c', undefined]);
+  });
+  it('moveBlockUnit down at the last child steps out below the container', () => {
+    const r = moveBlockUnit(base(), 'b', 1);
+    expect(ids(r.doc)).toEqual(['c', 'a', 'b', 'x']);
+    expect(parents(r.doc)).toEqual([undefined, 'c', undefined, undefined]);
+  });
+  it('moveBlockUnit still swaps siblings inside a container', () => {
+    const r = moveBlockUnit(base(), 'b', -1);
+    expect(ids(r.doc)).toEqual(['c', 'b', 'a', 'x']);
+    expect(parents(r.doc)).toEqual([undefined, 'c', 'c', undefined]);
+  });
+  it('stepping out of a nested container lands in the outer one', () => {
+    const d = doc([callout('o'), callout('i', 'o'), cp('a', 'i'), cp('z', 'o')]);
+    const r = moveBlockUnit(d, 'a', -1);
+    expect(ids(r.doc)).toEqual(['o', 'a', 'i', 'z']);
+    expect(parents(r.doc)).toEqual([undefined, 'o', 'o', 'o']);
+  });
+  it('a toggle: up from its first body child steps out above the toggle', () => {
+    const t = createBlock('toggle', 'T', { id: 't' });
+    const r = moveBlockUnit(doc([cp('x'), t, cp('a', 't')]), 'a', -1);
+    expect(ids(r.doc)).toEqual(['x', 'a', 't']);
+    expect(parents(r.doc)).toEqual([undefined, undefined, undefined]);
+  });
+  it('a nested list item at the end of a container does not step out', () => {
+    const d = doc([
+      callout('c'),
+      createBlock('bullet_item', 'l0', { id: 'l0', depth: 0, parent: 'c' }),
+      createBlock('bullet_item', 'l1', { id: 'l1', depth: 1, parent: 'c' }),
+    ]);
+    expect(moveBlockUnit(d, 'l1', 1).doc).toBe(d);
+    expect(moveBlockUnit(d, 'l1', -1).doc).toBe(d);
   });
   it('moveBlockUnitToIndex moves a block into a callout', () => {
     const r = moveBlockUnitToIndex(base(), 'x', 2, 'c');
@@ -223,6 +266,34 @@ describe('container units', () => {
     const r = moveBlockUnitToIndex(base(), 'c', 4);
     expect(ids(r.doc)).toEqual(['x', 'c', 'a', 'b']);
     expect(parents(r.doc)).toEqual([undefined, undefined, 'c', 'c']);
+  });
+  it('moveBlockUnitToIndex refuses a parent that is missing or not a container', () => {
+    const d = base();
+    expect(moveBlockUnitToIndex(d, 'x', 2, 'nope').doc).toBe(d);
+    expect(moveBlockUnitToIndex(d, 'x', 2, 'a').doc).toBe(d);
+  });
+  it('moveBlockUnitToIndex refuses a target outside the parent body', () => {
+    const d = doc([cp('y'), callout('c'), cp('a', 'c'), cp('x')]);
+    expect(moveBlockUnitToIndex(d, 'x', 0, 'c').doc).toBe(d); // above the callout
+    expect(moveBlockUnitToIndex(d, 'x', 1, 'c').doc).toBe(d); // before its head
+    expect(ids(moveBlockUnitToIndex(d, 'x', 2, 'c').doc)).toEqual(['y', 'c', 'x', 'a']);
+    expect(ids(moveBlockUnitToIndex(d, 'y', 3, 'c').doc)).toEqual(['c', 'a', 'y', 'x']);
+  });
+  it('moveBlockUnitToIndex refuses a top-level target inside a container body', () => {
+    const d = base();
+    // Index 2 sits between the callout's two children: top level there would
+    // separate `b` from its container.
+    expect(moveBlockUnitToIndex(d, 'x', 2).doc).toBe(d);
+  });
+  it('moveBlockUnitToIndex refuses a target inside a nested container for the outer parent', () => {
+    const d = doc([callout('o'), callout('i', 'o'), cp('a', 'i'), cp('b', 'i'), cp('x')]);
+    expect(moveBlockUnitToIndex(d, 'x', 3, 'o').doc).toBe(d);
+    expect(ids(moveBlockUnitToIndex(d, 'x', 4, 'o').doc)).toEqual(['o', 'i', 'a', 'b', 'x']);
+    expect(moveBlockUnitToIndex(d, 'x', 4, 'o').doc.blocks[4].parent).toBe('o');
+  });
+  it('the nesting-rule hook allows every block type for now (table rule lands in 3b)', () => {
+    expect(nestingAllowed([cp('x')], callout('c'))).toBe(true);
+    expect(nestingAllowed([callout('c2'), cp('a', 'c2')], callout('c'))).toBe(true);
   });
   it('moveBlockUnitToIndex refuses to nest a container in itself', () => {
     const d = doc([callout('c'), cp('a', 'c'), cp('x'), cp('y')]);
