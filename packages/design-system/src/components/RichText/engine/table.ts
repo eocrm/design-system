@@ -10,6 +10,9 @@ import { isVoidBlock } from './attachment';
 import { blockUnitRange, removeBlockUnit } from './blockUnit';
 import {
   MAX_CONTAINER_DEPTH,
+  MAX_TABLE_CELLS,
+  MAX_TABLE_COLS,
+  MAX_TABLE_ROWS,
   bodyOf,
   calloutCaret,
   cellCaret,
@@ -24,6 +27,10 @@ import {
 type Result = { doc: RichDoc; selection: Range };
 
 const at = (p: Point): Range => collapsedRange(p.blockId, p.offset);
+
+/** Whether a `rows` × `cols` grid (distinct ids) fits the `MAX_TABLE_*` caps. */
+const fits = (rows: number, cols: number): boolean =>
+  rows <= MAX_TABLE_ROWS && cols <= MAX_TABLE_COLS && rows * cols <= MAX_TABLE_CELLS;
 
 /** One empty paragraph per cell of the given rows × columns, as children of `tableId`. */
 function cellParagraphs(tableId: string, rows: string[], cols: string[]): Block[] {
@@ -60,7 +67,7 @@ function withWidths(t: Block, w: Record<string, number> | undefined): Block {
 }
 
 /**
- * Insert a `rows` × `cols` table (one empty paragraph per cell) at `point`; the
+ * Insert a `rows` × `cols` table (clamped to the `MAX_TABLE_*` caps; one empty paragraph per cell) at `point`; the
  * caret lands in the first cell. An empty text block at the caret is replaced;
  * otherwise the table goes after the caret block's unit, at its level. Inside a
  * table cell (anywhere below a table) it goes after the outermost table instead
@@ -88,8 +95,15 @@ export function createTable(
   const replace = outer === -1 && !isVoidBlock(cur) && !isContainer(cur) && blockLength(cur) === 0;
   const pos =
     outer !== -1 ? subtreeEnd(d, outer) : replace ? idx : blockUnitRange(d.blocks, idx).end;
-  const rowIds = Array.from({ length: Math.max(1, Math.floor(rows)) }, nextId);
-  const colIds = Array.from({ length: Math.max(1, Math.floor(cols)) }, nextId);
+  // Clamped to the caps (MAX_TABLE_COLS, then rows within MAX_TABLE_ROWS / MAX_TABLE_CELLS).
+  const nc = Math.min(MAX_TABLE_COLS, Math.max(1, Math.floor(cols) || 1));
+  const nr = Math.min(
+    MAX_TABLE_ROWS,
+    Math.floor(MAX_TABLE_CELLS / nc),
+    Math.max(1, Math.floor(rows) || 1),
+  );
+  const rowIds = Array.from({ length: nr }, nextId);
+  const colIds = Array.from({ length: nc }, nextId);
   const table = withBody(
     { ...createBlock('table'), rowIds, colIds, ...(headerRow ? { headerRow: true } : {}) },
     bodyOf(tree, anchor),
@@ -103,7 +117,7 @@ export function createTable(
 /**
  * Add a row above / below row `rowId` of table `tableId`, one empty paragraph per
  * column; the caret lands in its first cell. Same-ref no-op for an unknown table
- * or row.
+ * or row, or when the grid would pass `MAX_TABLE_ROWS` / `MAX_TABLE_CELLS`.
  */
 export function addRow(
   doc: RichDoc,
@@ -114,7 +128,9 @@ export function addRow(
   const found = findTable(doc, tableId);
   const rows = idList(found?.t.rowIds);
   const k = rows.indexOf(rowId);
-  if (!found || k === -1) return { doc, selection: collapsedRange(tableId) };
+  const ncols = new Set(idList(found?.t.colIds)).size;
+  if (!found || k === -1 || !fits(new Set(rows).size + 1, ncols))
+    return { doc, selection: collapsedRange(tableId) };
   const id = nextId();
   rows.splice(side === 'above' ? k : k + 1, 0, id);
   const cells = cellParagraphs(tableId, [id], [...new Set(idList(found.t.colIds))]);
@@ -127,7 +143,7 @@ export function addRow(
  * paragraph per row; when `colWidths` is stored, the new column gets the
  * average width of the live columns' entries (stale keys dropped), and the
  * total stays what they summed to (≤ 1). The caret lands in its first cell. Same-ref no-op for an unknown
- * table or column.
+ * table or column, or when the grid would pass `MAX_TABLE_COLS` / `MAX_TABLE_CELLS`.
  */
 export function addColumn(
   doc: RichDoc,
@@ -138,7 +154,9 @@ export function addColumn(
   const found = findTable(doc, tableId);
   const cols = idList(found?.t.colIds);
   const k = cols.indexOf(colId);
-  if (!found || k === -1) return { doc, selection: collapsedRange(tableId) };
+  const nrows = new Set(idList(found?.t.rowIds)).size;
+  if (!found || k === -1 || !fits(nrows, new Set(cols).size + 1))
+    return { doc, selection: collapsedRange(tableId) };
   const id = nextId();
   cols.splice(side === 'left' ? k : k + 1, 0, id);
   const cells = cellParagraphs(tableId, [...new Set(idList(found.t.rowIds))], [id]);

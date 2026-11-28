@@ -19,6 +19,7 @@ import {
   gridIds,
   isContainer,
   resolveTree,
+  strayUnits,
 } from './containers';
 
 /** Wrap an already-escaped HTML string in one mark's tag. */
@@ -181,13 +182,20 @@ function cellHtml(
   const [s0, e0] = units[0];
   if (units.length === 1 && e0 === s0 + 1 && blocks[s0].type === 'paragraph')
     return inlines(blocks[s0]);
+  return mergeRuns(units)
+    .map(([s, e]) => seqHtml(blocks, s, e, eff, tree))
+    .join('');
+}
+
+/** INTERNAL. `[start, end)` units with adjacent ones joined (so a list split over units stays one list). */
+export function mergeRuns(units: [number, number][]): [number, number][] {
   const runs: [number, number][] = [];
   for (const [s, e] of units) {
     const last = runs[runs.length - 1];
     if (last && last[1] === s) last[1] = e;
     else runs.push([s, e]);
   }
-  return runs.map(([s, e]) => seqHtml(blocks, s, e, eff, tree)).join('');
+  return runs;
 }
 
 /** A stored column width (a fraction of the table), or undefined when invalid. */
@@ -253,7 +261,10 @@ function seqHtml(blocks: Block[], start: number, end: number, eff: number[], tre
       let stop = i + 1;
       while (stop < end && depth[stop] > depth[i]) stop += 1;
       if (b.type === 'table') {
+        // Content in no live cell (stale, past the caps) follows the table: export never drops text.
         out += tableHtml(blocks, i, eff, tree);
+        for (const [s, e] of mergeRuns(strayUnits(tree, i)))
+          out += seqHtml(blocks, s, e, eff, tree);
         i = stop;
         continue;
       }

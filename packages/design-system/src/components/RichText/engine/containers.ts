@@ -39,16 +39,15 @@ export function idList(v: unknown): string[] {
 
 /** INTERNAL. The `'<rowId>:<colId>'` key of the table's first cell, or `undefined` for an empty grid. */
 export function firstCell(table: Block): string | undefined {
-  const r = idList(table.rowIds)[0];
-  const c = idList(table.colIds)[0];
-  return r === undefined || c === undefined ? undefined : `${r}:${c}`;
+  const { rows, cols } = grid(table);
+  return rows.length === 0 || cols.length === 0 ? undefined : `${rows[0]}:${cols[0]}`;
 }
 
-/** INTERNAL. Whether `cell` names an existing row × column of `table` (ids may contain ':'). */
+/** INTERNAL. Whether `cell` names a row × column of `table` within the caps (ids may contain ':'). */
 export function isCellOf(table: Block, cell: string): boolean {
-  const { rows, cols } = gridIds(table); // a cell past the caps reads as missing (hidden)
+  const { rowSet, colSet } = grid(table); // a cell past the caps reads as missing (hidden)
   for (let k = cell.indexOf(':'); k !== -1; k = cell.indexOf(':', k + 1))
-    if (rows.includes(cell.slice(0, k)) && cols.includes(cell.slice(k + 1))) return true;
+    if (rowSet.has(cell.slice(0, k)) && colSet.has(cell.slice(k + 1))) return true;
   return false;
 }
 
@@ -67,9 +66,45 @@ export const MAX_TABLE_CELLS = 10000;
  * grid (render, serialize, cell lookup) goes through this.
  */
 export function gridIds(table: Block): { rows: string[]; cols: string[] } {
-  const cols = [...new Set(idList(table.colIds))].slice(0, MAX_TABLE_COLS);
-  const maxRows = Math.min(MAX_TABLE_ROWS, Math.floor(MAX_TABLE_CELLS / Math.max(1, cols.length)));
-  return { rows: [...new Set(idList(table.rowIds))].slice(0, maxRows), cols };
+  const { rows, cols } = grid(table);
+  return { rows: rows.slice(), cols: cols.slice() };
+}
+
+/** The first `max` distinct string ids of a stored list (non-arrays read as `[]`). */
+function cappedIds(v: unknown, max: number): Set<string> {
+  const out = new Set<string>();
+  if (!Array.isArray(v)) return out;
+  for (const x of v) {
+    if (out.size >= max) break;
+    if (typeof x === 'string') out.add(x);
+  }
+  return out;
+}
+
+interface Grid {
+  rows: string[];
+  cols: string[];
+  rowSet: Set<string>;
+  colSet: Set<string>;
+}
+// Blocks are immutable, so a table's capped grid is computed once per block
+// object: resolveTree's cell lookups are O(1) whatever the stored id lists hold.
+const grids = new WeakMap<Block, Grid>();
+
+/** The capped grid of `table` (see `gridIds`), memoized per block object. */
+function grid(table: Block): Grid {
+  let g = grids.get(table);
+  if (!g) {
+    const colSet = cappedIds(table.colIds, MAX_TABLE_COLS);
+    const maxRows = Math.min(
+      MAX_TABLE_ROWS,
+      Math.floor(MAX_TABLE_CELLS / Math.max(1, colSet.size)),
+    );
+    const rowSet = cappedIds(table.rowIds, maxRows);
+    g = { rows: [...rowSet], cols: [...colSet], rowSet, colSet };
+    grids.set(table, g);
+  }
+  return g;
 }
 
 /** INTERNAL. Every cell key of `table`, row-major, duplicate row / column ids read once. */
@@ -257,6 +292,20 @@ export function cellUnits(tree: Tree, tableIdx: number): Map<string, [number, nu
   return units;
 }
 
+/**
+ * INTERNAL. Table `tableIdx`'s direct children that are in no live cell (a
+ * missing row / column, or past the caps), as `[start, end)` units in document
+ * order. Hidden when rendered, but anything that writes or exports (serializers,
+ * `degradeContainers`) keeps them, after the table, so no text is lost.
+ */
+export function strayUnits(tree: Tree, tableIdx: number): [number, number][] {
+  const out: [number, number][] = [];
+  const end = endIn(tree.depth, tableIdx);
+  for (let k = tableIdx + 1; k < end; k = endIn(tree.depth, k))
+    if (tree.cell[k] === undefined) out.push([k, endIn(tree.depth, k)]);
+  return out;
+}
+
 /** Indexes of table `tableIdx`'s direct children in cell `cellKey`, in document order. */
 export function cellBlocks(doc: RichDoc, tableIdx: number, cellKey: string): number[] {
   const tree = resolveTree(doc.blocks);
@@ -432,8 +481,8 @@ export function calloutIcon(value: unknown): string | undefined {
  * an editor that has the type gated off): a callout is replaced by its
  * children, a toggle by its summary paragraph followed by its children, a
  * table by its cells' content row-major (a cell with no blocks → one empty
- * paragraph; hidden blocks of missing rows/columns are dropped, as they are not
- * shown), `cell` dropped. The lifted children take the removed container's own
+ * paragraph; blocks in no live cell — a missing row/column, or past the
+ * `MAX_TABLE_*` caps — follow in document order, so no text is lost), `cell` dropped. The lifted children take the removed container's own
  * body (parent and cell) and keep their order. A stale `parent` ref to a
  * removed container (a block outside its run) is re-pointed the same way, so a
  * later block that reuses the id (ids are per-session counters) can't silently
@@ -486,6 +535,8 @@ function liftContainers(doc: RichDoc, drop: (b: Block, index: number) => boolean
         if (!us) items.push({ b: createBlock('paragraph', '', { parent: b.id, cell: c }), i: -1 });
         else for (const [s, e] of us) walk(s, e);
       }
+      // Content in no live cell (stale or past the caps) follows: a write never drops text.
+      for (const [s, e] of strayUnits(tree, i)) walk(s, e);
       i = end;
     }
   };

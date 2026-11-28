@@ -5,7 +5,15 @@ import { fromHtml } from './fromHtml';
 import { fromMarkdown } from './fromMarkdown';
 import { mdToHtml } from './mdToHtml';
 import { createBlock } from './model';
-import { MAX_TABLE_CELLS, MAX_TABLE_COLS, MAX_TABLE_ROWS, gridIds } from './containers';
+import {
+  MAX_TABLE_CELLS,
+  MAX_TABLE_COLS,
+  MAX_TABLE_ROWS,
+  degradeContainers,
+  gridIds,
+  resolveTree,
+} from './containers';
+import { addColumn, addRow } from './table';
 import type { Block, BlockType, RichDoc } from './model';
 
 const b = (type: BlockType, id: string, parent?: string, cell?: string, text = id): Block =>
@@ -95,20 +103,22 @@ describe('toHtml — tables', () => {
         '<tr><td>second</td></tr></tbody></table>',
     );
   });
-  it('reads malformed grids tolerantly: stale cells hidden, duplicate ids once, no cell = first cell', () => {
+  it('reads malformed grids tolerantly: stale cells kept after the table, duplicate ids once, no cell = first cell', () => {
     const d = doc(
       table('t', ['r', 'r'], ['c', 'c', 'd']),
       p('gone', 'x:c'),
       b('paragraph', 'nocell', 't', undefined, 'first'),
       p('e', 'r:d'),
     );
+    // Export never drops text: a stale cell's blocks follow the table.
     expect(toHtml(d)).toBe(
-      '<table data-table><tbody><tr><td>first</td><td>e</td></tr></tbody></table>',
+      '<table data-table><tbody><tr><td>first</td><td>e</td></tr></tbody></table><p>gone</p>',
     );
   });
-  it('a table with no rows or columns emits nothing (its content is hidden, as rendered)', () => {
+  it('a table with no rows or columns emits no table, only its content as blocks', () => {
     const d = doc(b('paragraph', 'x'), table('t', [], ['c']), p('a', ':c'), b('paragraph', 'y'));
-    expect(toHtml(d)).toBe('<p>x</p><p>y</p>');
+    expect(toHtml(d)).toBe('<p>x</p><p>a</p><p>y</p>');
+    expect(toMarkdown(d)).toBe('x\n\na\n\ny');
     expect(toHtml(doc({ ...table('t', [], []), rowIds: 'bad' as unknown as string[] }))).toBe('');
   });
   it('escapes cell text and drops unsafe links', () => {
@@ -525,5 +535,70 @@ describe('fix round 1 — raw tables, widths, inline flattening', () => {
       '<ul><li>item<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>tail</li></ul>',
     );
     expect(d.blocks.map(text)).toEqual(['item', 'a b', 'c', 'tail']);
+  });
+});
+
+describe('fix round 2 — cost and no text loss past the caps', () => {
+  const ids = (n: number, pre: string) => Array.from({ length: n }, (_, k) => `${pre}${k}`);
+  it('P5: 200k stored row ids and 5,000 cell blocks serialize fast; over-cap rows follow the table', () => {
+    const blocks = [
+      table('t', ids(200000, 'r'), ['c']),
+      ...ids(5000, 'x').map((x, k) => p(x, `r${k}:c`)),
+    ];
+    const d = doc(...blocks);
+    timed(() => resolveTree(d.blocks));
+    const html = timed(() => toHtml(d));
+    expect(html).toContain('<p>x4999</p>');
+    expect(html.split('<td>').length - 1).toBe(MAX_TABLE_ROWS); // the row cap is the contract
+    timed(() => toMarkdown(d));
+  });
+  it('P6: a stored 3000 × 1 table keeps every paragraph through degrade, Markdown and HTML', () => {
+    const d = doc(
+      table('t', ids(3000, 'r'), ['c']),
+      ...ids(3000, 'x').map((x, k) => p(x, `r${k}:c`)),
+    );
+    const flat = degradeContainers(d, {});
+    expect(flat.blocks.map(text)).toEqual(ids(3000, 'x'));
+    expect(flat.blocks.every((x) => x.parent === undefined && x.cell === undefined)).toBe(true);
+    expect(toMarkdown(d)).toContain('x2999');
+    expect(
+      toMarkdown({ blocks: [{ ...d.blocks[0], headerRow: true }, ...d.blocks.slice(1)] }),
+    ).toContain('x2999');
+    expect(toHtml(d)).toContain('x2999');
+  });
+  it('degrade keeps stale-cell content too', () => {
+    const d = doc(table('t', ['r'], ['c']), p('a', 'r:c'), p('gone', 'x:c'));
+    expect(degradeContainers(d, {}).blocks.map(text)).toEqual(['a', 'gone']);
+  });
+  it('a raw-HTML Markdown table keeps stray content as Markdown after it', () => {
+    const d = doc(table('t', ['r'], ['c']), p('a', 'r:c'), p('gone', 'x:c'));
+    const md = toMarkdown(d);
+    expect(md).toBe('<table data-table><tbody><tr><td>a</td></tr></tbody></table>\n\ngone');
+    expect(fromMarkdown(md).blocks.map(text)).toEqual(['', 'a', 'gone']);
+  });
+  it('addRow / addColumn refuse past the caps', () => {
+    const tall = doc(table('t', ids(MAX_TABLE_ROWS, 'r'), ['c']));
+    expect(addRow(tall, 't', 'r0', 'below').doc).toBe(tall);
+    const wide = doc(table('t', ['r'], ids(MAX_TABLE_COLS, 'c')));
+    expect(addColumn(wide, 't', 'c0', 'right').doc).toBe(wide);
+    const full = doc(table('t', ids(100, 'r'), ids(100, 'c')));
+    expect(MAX_TABLE_CELLS).toBe(100 * 100); // this fixture is exactly at the cell cap
+    expect(addRow(full, 't', 'r0', 'below').doc).toBe(full);
+    expect(addColumn(full, 't', 'c0', 'right').doc).toBe(full);
+    const ok = doc(table('t', ['r'], ['c']));
+    expect(addRow(ok, 't', 'r', 'below').doc).not.toBe(ok);
+  });
+  it('P7: an unclosed raw table before a closed one with a blank line inside', () => {
+    const md =
+      '<table><tr><td>a\n\n<table>\n<tr><td>b</td></tr>\n\n<tr><td>c</td></tr>\n</table>\n\nafter';
+    const d = timed(() => fromMarkdown(md));
+    const tables = d.blocks.filter((x) => x.type === 'table');
+    expect(tables).toHaveLength(2);
+    expect(grid({ blocks: d.blocks.slice(d.blocks.indexOf(tables[1])) })).toEqual([['b'], ['c']]);
+    expect(d.blocks.map(text)).toContain('after');
+    expect(d.blocks.map(text).join(' ')).not.toMatch(/[<>]/);
+  });
+  it('many unclosed raw tables stay linear', () => {
+    timed(() => mdToHtml('<table>\n\n'.repeat(20000)));
   });
 });

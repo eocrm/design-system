@@ -7,8 +7,15 @@ import { safeHref } from './safeHref';
 import { isListItem, effectiveDepths } from './listDepths';
 import { attachmentIsImage } from './attachment';
 import type { Tree } from './containers';
-import { calloutTone, cellUnits, gridIds, isContainer, resolveTree } from './containers';
-import { inlines as inlinesHtml, toHtml } from './toHtml';
+import {
+  calloutTone,
+  cellUnits,
+  gridIds,
+  isContainer,
+  resolveTree,
+  strayUnits,
+} from './containers';
+import { inlines as inlinesHtml, mergeRuns, toHtml } from './toHtml';
 
 // Callout tone → GitHub alert type.
 const ALERT: Record<string, string> = {
@@ -111,11 +118,11 @@ export function toMarkdown(doc: RichDoc): string {
 }
 
 /**
- * Table `[index, stop)` as a GFM pipe table when the header row is on and every
+ * Table `index` as a GFM pipe table when the header row is on and every
  * live cell is empty or one paragraph (alignment row `---`; `|` escaped, line
  * breaks become spaces); otherwise as its raw `toHtml` markup.
  */
-function tableMd(blocks: Block[], index: number, stop: number, tree: Tree): string {
+function tableMd(blocks: Block[], index: number, tree: Tree): string {
   const t = blocks[index];
   const { rows, cols } = gridIds(t);
   if (rows.length === 0 || cols.length === 0) return '';
@@ -128,8 +135,11 @@ function tableMd(blocks: Block[], index: number, stop: number, tree: Tree): stri
     return blocks[s].inlines.map(inlineRun).join('').replace(/\n/g, ' ').replace(/\|/g, '\\|');
   };
   const grid = rows.map((r) => cols.map((c) => plain(`${r}:${c}`)));
-  if (t.headerRow !== true || grid.some((row) => row.includes(undefined)))
-    return toHtml({ blocks: blocks.slice(index, stop) });
+  if (t.headerRow !== true || grid.some((row) => row.includes(undefined))) {
+    // The table alone (its live cells' units); stray content is Markdown after it.
+    const live = [...units.values()].flat().sort((a, b) => a[0] - b[0]);
+    return toHtml({ blocks: [t, ...live.flatMap(([s, e]) => blocks.slice(s, e))] });
+  }
   return [grid[0], cols.map(() => '---'), ...grid.slice(1)]
     .map((row) => `| ${row.join(' | ')} |`)
     .join('\n');
@@ -162,7 +172,11 @@ function seqMd(blocks: Block[], start: number, end: number, eff: number[], tree:
     let stop = i + 1;
     while (stop < end && depth[stop] > depth[i]) stop += 1;
     if (b.type === 'table') {
-      out += tableMd(blocks, i, stop, tree);
+      // Content in no live cell (stale, past the caps) follows as Markdown: export never drops text.
+      const parts = [tableMd(blocks, i, tree)];
+      for (const [s, e] of mergeRuns(strayUnits(tree, i)))
+        parts.push(seqMd(blocks, s, e, eff, tree));
+      out += parts.filter(Boolean).join('\n\n');
       i = stop;
       continue;
     }

@@ -73,6 +73,45 @@ const RAW_TABLE_TAG_RE =
 // GFM delimiter row: `---` cells (alignment colons ignored) with at least one `|`.
 const DELIM_RE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 
+/** Every table tag in a body's lines (original offsets) and each opener's matching close. */
+interface TableTags {
+  line: number[];
+  start: number[];
+  end: number[];
+  close: boolean[];
+  /** Tag index of the close that matches an opener (-1 = unterminated). */
+  match: number[];
+  /** Tag indexes per line, in order. */
+  byLine: number[][];
+}
+
+/**
+ * Index the table tags of `lines` once, matching opens to closes with a stack
+ * (a stray close is ignored), so every raw-table opener finds its close in O(1)
+ * and hostile input with many unclosed tables stays linear.
+ */
+function tableTags(lines: string[]): TableTags {
+  const t: TableTags = { line: [], start: [], end: [], close: [], match: [], byLine: [] };
+  const open: number[] = [];
+  lines.forEach((l, j) => {
+    t.byLine.push([]);
+    for (const m of l.matchAll(RAW_TABLE_TAG_RE)) {
+      if (!TABLE_TAG_RE.test(m[0])) continue;
+      const k = t.line.length;
+      const close = m[0][1] === '/';
+      t.line.push(j);
+      t.start.push(m.index);
+      t.end.push(m.index + m[0].length);
+      t.close.push(close);
+      t.match.push(-1);
+      t.byLine[j].push(k);
+      if (!close) open.push(k);
+      else if (open.length) t.match[open.pop()!] = k;
+    }
+  });
+  return t;
+}
+
 /** One raw-table line with every `<` that doesn't open a passed-through tag escaped. */
 function rawTableLine(line: string): string {
   let out = '';
@@ -262,7 +301,11 @@ function convert(md: string, d: number): string {
   if (d >= MAX_MD_DEPTH) return md.trim() ? '<p>' + escapeHtml(md.trim()) + '</p>' : '';
   const lines = md.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
-  let noTableClose = false;
+  // Raw-table bookkeeping (see tableTags): the tag index, built on first use;
+  // per line, how much an earlier table cut off its start, and the next tag.
+  let tags: TableTags | undefined;
+  const cutAt: number[] = [];
+  const tagAt: number[] = [];
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
@@ -351,36 +394,30 @@ function convert(md: string, d: number): string {
       // aren't parsed either). Text after the close on that line goes back to
       // the loop. Unterminated → it ends at the first blank line (CommonMark
       // type 6).
-      let end = -1;
-      let cut = 0;
-      let nest = 0;
-      for (let j = i; j < lines.length && end === -1 && !noTableClose; j += 1) {
-        for (const m of lines[j].matchAll(RAW_TABLE_TAG_RE)) {
-          if (!TABLE_TAG_RE.test(m[0])) continue;
-          nest += m[0][1] === '/' ? -1 : 1;
-          if (nest <= 0) {
-            end = j;
-            cut = m.index + m[0].length;
-            break;
-          }
-        }
-      }
-      if (end === -1) {
-        // ponytail: once a scan finds no close, later openers in this body skip
-        // the scan (keeps hostile input linear); a later table with blank lines
-        // inside then ends early at its first blank line.
-        noTableClose = true;
-        end = i;
+      tags ??= tableTags(lines);
+      // This opener: the first table tag left on line i (an earlier table may
+      // have cut the line's start off).
+      const on = tags.byLine[i];
+      while ((tagAt[i] ?? 0) < on.length && tags.start[on[tagAt[i] ?? 0]] < (cutAt[i] ?? 0))
+        tagAt[i] = (tagAt[i] ?? 0) + 1;
+      const k = on[tagAt[i] ?? 0];
+      const close = k !== undefined && !tags.close[k] ? tags.match[k] : -1;
+      let end = i;
+      let cut: number;
+      if (close !== -1) {
+        end = tags.line[close];
+        cut = tags.end[close] - (cutAt[end] ?? 0);
+      } else {
         while (end + 1 < lines.length && lines[end + 1].trim() !== '') end += 1;
         cut = lines[end].length;
       }
-      const unterminated = cut === lines[end].length && nest > 0;
       const chunk = lines.slice(i, end).map(rawTableLine);
       chunk.push(rawTableLine(lines[end].slice(0, cut)));
       lines[end] = lines[end].slice(cut);
+      cutAt[end] = (cutAt[end] ?? 0) + cut;
       i = end;
       let html = chunk.join('\n');
-      if (unterminated || noTableClose) {
+      if (close === -1) {
         // Close what the chunk opened, so the HTML parser doesn't keep the
         // table open over the blocks that follow.
         let open = 0;
