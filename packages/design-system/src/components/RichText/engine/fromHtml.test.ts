@@ -340,37 +340,54 @@ describe('fromHtml — checklist shapes', () => {
 });
 
 describe('fromHtml — hostile nesting depth', () => {
-  const N = 4000;
+  const N = 1000;
   const deep = (open: string, close: string, core: string) =>
     open.repeat(N) + core + close.repeat(N);
   const allText = (d: RichDoc) => d.blocks.map(text).join('|');
 
+  // 1,000 levels is far past the 64-level guard but cheap to parse. Without the
+  // guard nothing overflows at this depth, so each case asserts what the guard
+  // does (flatten past it) — each fails with the guard removed.
+  const marksOf = (d: RichDoc, t: string) =>
+    d.blocks.flatMap((b) => b.inlines.filter((r) => r.text.includes(t)).flatMap((r) => r.marks));
   it.each([
-    ['div', deep('<div>', '</div>', 'deep text')],
-    ['details', deep('<details><summary>s</summary>', '</details>', 'deep text')],
-    ['blockquote', deep('<blockquote>', '</blockquote>', 'deep text')],
-    ['b', '<p>' + deep('<b>', '</b>', 'deep text') + '</p>'],
+    ['div', deep('<div>', '</div>', '<p>deep</p><p>text</p>')],
+    ['blockquote', deep('<blockquote>', '</blockquote>', '<p>deep</p><p>text</p>')],
   ])(
-    '%s ×4,000: no throw, text preserved',
+    '%s ×1,000: no throw, text kept, the subtree past the guard flattens to one block',
     (_n, html) => {
       let d!: RichDoc;
       expect(() => {
         d = fromHtml(html);
       }).not.toThrow();
-      expect(allText(d)).toContain('deep text');
+      expect(allText(d)).toMatch(/deep\s*text/);
+      expect(d.blocks).toHaveLength(1);
     },
     60_000,
-  ); // jsdom's own parse is super-linear at this depth (seconds)
+  ); // jsdom's own parse is super-linear at this depth
+
+  it('details ×1,000: no throw, text kept, nesting past the guard flattens', () => {
+    const d = fromHtml(deep('<details><summary>s</summary>', '</details>', 'deep text'));
+    expect(allText(d)).toContain('deep text');
+    expect(d.blocks.length).toBeLessThan(100); // one block per level would be 1,001
+  }, 60_000);
+
+  it('b ×1,000: no throw, text kept, marks past the guard are dropped', () => {
+    const d = fromHtml('<p>' + deep('<b>', '</b>', '<i>deep text</i>') + '</p>');
+    expect(allText(d)).toContain('deep text');
+    expect(marksOf(d, 'deep text')).toEqual([{ type: 'bold' }]); // the deep <i> is flattened
+  }, 60_000);
 
   it.each(['ul', 'ol'])(
-    '%s>li x4000: no throw, text preserved',
+    '%s>li x1000: no throw, text kept, list depth stays under the guard',
     (tag) => {
-      const html = `<${tag}><li>`.repeat(4000) + 'deep text' + `</li></${tag}>`.repeat(4000);
+      const html = `<${tag}><li>`.repeat(1000) + 'deep text' + `</li></${tag}>`.repeat(1000);
       let d!: RichDoc;
       expect(() => {
         d = fromHtml(html);
       }).not.toThrow();
       expect(allText(d)).toContain('deep text');
+      expect(Math.max(...d.blocks.map((b) => b.depth ?? 0))).toBeLessThan(64);
     },
     60_000,
   );
@@ -403,5 +420,15 @@ describe('pre-push r1: imported container nesting is capped', () => {
     const d = fromMarkdown(md);
     expect(storedDepth(d)).toBeLessThanOrEqual(MAX_CONTAINER_DEPTH);
     expect(d.blocks.map(text).join('')).toContain('deep');
+  });
+});
+
+describe('pre-push r3: <b/> in a Markdown summary', () => {
+  it('bolds only the summary; body and the following block import unmarked', () => {
+    const d = fromMarkdown('<details>\n<summary>s <b/>x</summary>\n\nbody\n\n</details>\n\nafter');
+    const marks = (t: string) =>
+      d.blocks.find((b) => text(b) === t)!.inlines.flatMap((r) => r.marks);
+    expect(marks('body')).toEqual([]);
+    expect(marks('after')).toEqual([]);
   });
 });

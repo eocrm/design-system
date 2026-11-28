@@ -110,6 +110,12 @@ describe('pre-push r1: raw <summary> passthrough', () => {
       mdToHtml('<details>\n<summary>a <b>b</b> <a href="/x">c</a><!-- d</summary>\n</details>'),
     ).toContain('<summary>a <b>b</b> <a href="/x">c</a>&lt;!-- d</summary>');
   });
+  it('<b/> opens bold in HTML, so it is closed at the summary end and never leaks', () => {
+    const html = mdToHtml('<details>\n<summary>s <b/>x</summary>\n\nbody\n\n</details>\n\nafter');
+    expect(html).toContain('<summary>s <b/>x</b></summary>');
+    expect(html).toMatch(/<p>body<\/p>/);
+    expect(html).toContain('<p>after</p>');
+  });
   it('closes inline tags still open at the summary end', () => {
     const html = mdToHtml(
       '<details>\n<summary>s <a href="https://e.x"><b>open</summary>\n\nbody\n\n</details>\n\nafter',

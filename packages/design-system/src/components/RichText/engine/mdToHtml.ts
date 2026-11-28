@@ -46,7 +46,8 @@ function summaryHtml(raw: string): string {
         .join('');
     } else {
       out += m[0];
-      if (name !== 'br' && !m[0].endsWith('/>')) open.push(name);
+      // HTML ignores `/>` on non-void elements (`<b/>` opens bold): only br is void.
+      if (name !== 'br') open.push(name);
     }
   }
   out += src.slice(last).replace(/</g, '&lt;');

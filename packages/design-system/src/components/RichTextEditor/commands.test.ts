@@ -822,6 +822,12 @@ describe('pre-push r1: partial callout copy / cut, container-safe divider', () =
     const range2 = span(at('a', 1), at('z', 1));
     const s2 = selectionSlice(d, range2, never);
     expect(s2.whole).toEqual(['c2']); // c1 partial; c2 covered from before it
+    expect(s2.text).toBe('ne\ntwo\nz');
+    // Cut removes exactly what copy took: c1's tail and all of c2, shell included.
+    expect(text(cutSlice(d, range2, s2.whole).doc)).toEqual([
+      ['callout', '', undefined],
+      ['paragraph', 'o', 'c1'],
+    ]);
   });
 
   it('a range ending on a callout block copies what cut deletes (the callout’s text, snapped like deleteRange)', () => {
