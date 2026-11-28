@@ -1576,7 +1576,9 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           const edge = runContainerBackspace(doc, range);
           if (edge) {
             e.preventDefault();
-            commit(edge, 'other');
+            // Same doc: a caret-only move (to a toggle summary's end).
+            if (edge.doc === doc) writeSelection(root, edge.selection);
+            else commit(edge, 'other');
             return;
           }
         }

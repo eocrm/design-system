@@ -662,15 +662,15 @@ describe('container commands', () => {
         ['b', 'paragraph', 'c'],
       ]);
       expect(r.selection).toEqual(caret('a', 0));
-      // Nested: one level out, into the enclosing container; a toggle body works the same.
+      // Nested: one level out, into the enclosing callout.
       const nested: RichDoc = {
-        blocks: [callout('o'), toggle('t', 'S', 'o'), p('a', 'a', 't'), p('b', 'b', 't')],
+        blocks: [callout('o'), callout('c', 'o'), p('a', 'a', 'c'), p('b', 'b', 'c')],
       };
       expect(shape(runContainerBackspace(nested, caret('a', 0))!.doc)).toEqual([
         ['o', 'callout', undefined],
         ['a', 'paragraph', 'o'],
-        ['t', 'toggle', 'o'],
-        ['b', 'paragraph', 't'],
+        ['c', 'callout', 'o'],
+        ['b', 'paragraph', 'c'],
       ]);
       // An empty first child with siblings lifts too.
       const empty: RichDoc = { blocks: [callout('c'), p('e', '', 'c'), p('b', 'b', 'c')] };
@@ -679,6 +679,37 @@ describe('container commands', () => {
         'paragraph',
         undefined,
       ]);
+    });
+    it("Backspace at the start of a toggle body's first text child merges it into the summary", () => {
+      const d: RichDoc = {
+        blocks: [
+          callout('o'),
+          toggle('t', 'Sum', 'o'),
+          createBlock('bullet_item', 'a', { id: 'a', depth: 0, parent: 't' }),
+          createBlock('bullet_item', 'a1', { id: 'a1', depth: 1, parent: 't' }),
+          p('b', 'b', 't'),
+        ],
+      };
+      const r = runContainerBackspace(d, caret('a', 0))!;
+      expect(shape(r.doc)).toEqual([
+        ['o', 'callout', undefined],
+        ['t', 'toggle', 'o'],
+        ['a1', 'bullet_item', 't'],
+        ['b', 'paragraph', 't'],
+      ]);
+      expect(blockLen(r.doc.blocks[1])).toBe(4); // "Suma"
+      expect(r.selection).toEqual(caret('t', 3));
+    });
+    it("Backspace at the start of a toggle body's first code block / container only moves the caret to the summary end", () => {
+      for (const first of [
+        createBlock('code_block', 'x', { id: 'f', parent: 't' }),
+        callout('f', 't'),
+      ]) {
+        const d: RichDoc = { blocks: [toggle('t', 'Sum'), first, p('b', 'b', 't')] };
+        const r = runContainerBackspace(d, caret('f', 0))!;
+        expect(r.doc).toBe(d);
+        expect(r.selection).toEqual(caret('t', 3));
+      }
     });
     it("Backspace at the start of a callout's only (non-empty) child unwraps the callout", () => {
       const d: RichDoc = { blocks: [callout('c'), p('a', 'a', 'c'), p('x', 'x')] };

@@ -264,6 +264,41 @@ describe('Backspace at a container edge (one "other" commit, undoable)', () => {
     expect(docs.at(-1)).toEqual(initial);
   });
 
+  it("at a toggle body's first child merges it into the summary; undo restores", () => {
+    const initial: RichDoc = {
+      blocks: [
+        { ...toggle('t', 'Sum'), defaultOpen: true },
+        p('k', 'kid', 't'),
+        p('m', 'more', 't'),
+      ],
+    };
+    const { editor, docs, edits } = setup(initial);
+    select(editor, 'k', 0);
+    input(editor, 'deleteContentBackward');
+    expect(ids(docs.at(-1)!)).toEqual([
+      ['t', 'toggle', undefined],
+      ['m', 'paragraph', 't'],
+    ]);
+    expect(runsText(docs.at(-1)!.blocks[0].inlines)).toBe('Sumkid');
+    expect(edits).toEqual(['other']);
+    expect(readSelection(editor)).toEqual(caret('t', 3));
+    undo(editor);
+    expect(docs.at(-1)).toEqual(initial);
+  });
+
+  it("at a toggle body's first code block only moves the caret to the summary end", () => {
+    const { editor, docs } = setup({
+      blocks: [
+        { ...toggle('t', 'Sum'), defaultOpen: true },
+        { id: 'c', type: 'code_block', parent: 't', inlines: [{ text: 'x', marks: [] }] },
+      ],
+    });
+    select(editor, 'c', 0);
+    input(editor, 'deleteContentBackward');
+    expect(docs).toEqual([]);
+    expect(readSelection(editor)).toEqual(caret('t', 3));
+  });
+
   it('right after a collapsed toggle moves the caret to the end of its summary, still collapsed', () => {
     const initial: RichDoc = { blocks: [toggle('t', 'Sum'), p('k', 'kid', 't'), p('x', 'x')] };
     const { editor, docs } = setup(initial);

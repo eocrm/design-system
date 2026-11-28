@@ -635,9 +635,11 @@ export function runContainerEnter(doc: RichDoc, range: Range): CommandResult | n
  * Backspace at a container edge (caret at offset 0): in a toggle summary → unwrap
  * the toggle (summary → paragraph, body lifted; an empty toggle whose body is
  * empty becomes one empty paragraph); in a container's only child that is empty,
- * or a callout's only child → unwrap the container; in any other first child →
- * lift that unit out above the container (`moveBlockUnit` up), caret kept at its
- * start. `null` elsewhere.
+ * or a callout's only child → unwrap the container; in a toggle body's first
+ * child → a text block merges into the end of the summary (its nested list items
+ * stay in the body), a void / code block / container only moves the caret there
+ * (same doc); in a callout's other first child → lift that unit out above the
+ * callout (`moveBlockUnit` up), caret kept at its start. `null` elsewhere.
  */
 export function runContainerBackspace(doc: RichDoc, range: Range): CommandResult | null {
   if (!isCollapsed(range) || range.anchor.offset !== 0) return null;
@@ -658,6 +660,17 @@ export function runContainerBackspace(doc: RichDoc, range: Range): CommandResult
   // The only child: an empty one, or any callout's, takes the container with it.
   if (only && (isEmptyText(b) || doc.blocks[box].type === 'callout'))
     return runUnwrap(doc, doc.blocks[box].id);
+  const head = doc.blocks[box];
+  if (head.type === 'toggle') {
+    // Never jump over the summary: a text line joins its end (nested items stay
+    // in the body); a void, code block or container only moves the caret there.
+    const join = collapsedRange(head.id, blockLength(head));
+    if (isVoidBlock(b) || isContainer(b) || b.type === 'code_block')
+      return { doc, selection: join };
+    const blocks = doc.blocks.slice();
+    blocks.splice(box, 2, { ...head, inlines: normalizeInlines([...head.inlines, ...b.inlines]) });
+    return { doc: { blocks }, selection: join };
+  }
   return { doc: moveBlockUnit(doc, b.id, -1).doc, selection: collapsedRange(b.id) };
 }
 
