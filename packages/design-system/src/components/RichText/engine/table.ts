@@ -141,6 +141,52 @@ export function addRow(
 }
 
 /**
+ * INTERNAL. Grow table `tableId` in one pass towards `rows` × `cols` distinct
+ * ids: columns first (after the last), then rows (after the last), each as far
+ * as the `MAX_TABLE_*` caps allow, one empty paragraph per new cell. Stored
+ * `colWidths` give each new column the live columns' average share, the total
+ * kept (as `addColumn`). Same ref when nothing is added or for a non-table.
+ */
+export function growTable(doc: RichDoc, tableId: string, rows: number, cols: number): RichDoc {
+  const found = findTable(doc, tableId);
+  if (!found) return doc;
+  const oldRows = [...new Set(idList(found.t.rowIds))];
+  const oldCols = [...new Set(idList(found.t.colIds))];
+  let nc = oldCols.length;
+  while (nc < cols && fits(oldRows.length, nc + 1)) nc += 1;
+  let nr = oldRows.length;
+  while (nr < rows && fits(nr + 1, nc)) nr += 1;
+  const newCols = Array.from({ length: nc - oldCols.length }, nextId);
+  const newRows = Array.from({ length: nr - oldRows.length }, nextId);
+  if (!newCols.length && !newRows.length) return doc;
+  let t: Block = {
+    ...found.t,
+    rowIds: [...idList(found.t.rowIds), ...newRows],
+    colIds: [...idList(found.t.colIds), ...newCols],
+  };
+  if (found.t.colWidths && newCols.length) {
+    const live = Object.entries(found.t.colWidths).filter(
+      ([k, v]) => oldCols.includes(k) && Number.isFinite(v) && v > 0,
+    );
+    const total = Math.min(
+      1,
+      live.reduce((s, [, v]) => s + v, 0),
+    );
+    const share = total / Math.max(1, live.length);
+    const w = normalized({
+      ...Object.fromEntries(live),
+      ...Object.fromEntries(newCols.map((c) => [c, share])),
+    });
+    t = withWidths(t, w && Object.fromEntries(Object.entries(w).map(([k, v]) => [k, v * total])));
+  }
+  const cells = [
+    ...cellParagraphs(tableId, oldRows, newCols),
+    ...cellParagraphs(tableId, newRows, [...oldCols, ...newCols]),
+  ];
+  return patchTable(doc, found.i, t, cells);
+}
+
+/**
  * Add a column left / right of column `colId` of table `tableId`, one empty
  * paragraph per row; when `colWidths` is stored, the new column gets the
  * average width of the live columns' entries (stale keys dropped), and the

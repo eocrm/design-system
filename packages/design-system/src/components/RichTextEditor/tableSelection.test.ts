@@ -2,7 +2,12 @@
 // geometry, TSV build / parse, the rectangle's clipboard fragment, grid fills.
 import { createBlock } from '../RichText/engine/model';
 import type { Block, RichDoc } from '../RichText/engine/model';
-import { gridIds, MAX_TABLE_COLS } from '../RichText/engine/containers';
+import {
+  gridIds,
+  MAX_CONTAINER_DEPTH,
+  MAX_TABLE_COLS,
+  resolveTree,
+} from '../RichText/engine/containers';
 import { runsText } from '../RichText/engine/inlines';
 import {
   cellRect,
@@ -160,6 +165,37 @@ describe('fillCells', () => {
   it('same doc for an unknown table or cell', () => {
     const d = grid();
     expect(fillCells(d, 'T', 'nope', textMatrix([['a']])).doc).toBe(d);
+  });
+  it('fits cell content as a paste into a cell: no table in a cell, nothing past the depth cap', () => {
+    // The table sits at depth 10 (under 10 nested callouts).
+    const wrap = Array.from({ length: 10 }, (_, i) =>
+      createBlock('callout', '', { id: `w${i}`, parent: i ? `w${i - 1}` : undefined }),
+    );
+    const d: RichDoc = {
+      blocks: [...wrap, table('T', ['r'], ['c'], { parent: 'w9' }), p('a', 'a', 'T', 'r:c')],
+    };
+    expect(resolveTree(d.blocks).depth[10]).toBe(10);
+    const deep = Array.from({ length: 10 }, (_, i) =>
+      createBlock('callout', '', { id: `n${i}`, parent: i ? `n${i - 1}` : undefined }),
+    );
+    const inner = [table('I', ['x'], ['y']), p('iy', 'nested', 'I', 'x:y')];
+    const r = fillCells(d, 'T', 'r:c', [[[...deep, p('leaf', 'deep', 'n9'), ...inner]]]);
+    const { depth } = resolveTree(r.doc.blocks);
+    expect(Math.max(...depth)).toBeLessThanOrEqual(MAX_CONTAINER_DEPTH);
+    expect(r.doc.blocks.filter((b) => b.type === 'table').map((b) => b.id)).toEqual(['T']);
+    const texts = r.doc.blocks.map((b) => runsText(b.inlines));
+    expect(texts).toContain('deep');
+    expect(texts).toContain('nested');
+  });
+  it('grows a 2000 × 5 paste in one pass, fast', () => {
+    const d: RichDoc = { blocks: [table('T', ['r0'], ['c0']), p('a', '', 'T', 'r0:c0')] };
+    const m = textMatrix(Array.from({ length: 2000 }, (_, i) => ['a', 'b', 'c', 'd', `${i}`]));
+    const t0 = performance.now();
+    const r = fillCells(d, 'T', 'r0:c0', m);
+    expect(performance.now() - t0).toBeLessThan(1000);
+    const { rows, cols } = gridIds(T(r.doc));
+    expect([rows.length, cols.length]).toEqual([2000, 5]);
+    expect(cellTexts(r.doc, `${rows[1999]}:${cols[4]}`)).toEqual(['1999']);
   });
 });
 

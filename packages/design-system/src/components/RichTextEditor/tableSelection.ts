@@ -8,16 +8,18 @@ import { blockLength, collapsedRange, findBlockIndex } from '../RichText/engine/
 import { runsText } from '../RichText/engine/inlines';
 import { isVoidBlock } from '../RichText/engine/attachment';
 import {
+  capContainerDepth,
   cellPos,
   cellUnits,
   columnFractions,
   gridIds,
   isCellOf,
   isTextless,
+  liftTables,
   resolveTree,
   withBody,
 } from '../RichText/engine/containers';
-import { addColumn, addRow } from '../RichText/engine/table';
+import { growTable } from '../RichText/engine/table';
 
 /** A cell rectangle of table `tableId`, from cell `anchor` (where it started) to cell `focus`. */
 export interface CellSelection {
@@ -227,8 +229,10 @@ export function tableMatrix(fragment: RichDoc): CellContent[][] | null {
  * Fill table `tableId` from cell `start` with `matrix` (rows of cell contents),
  * row-major, as one edit: each covered cell's content is replaced (an empty
  * content leaves one empty paragraph; a short row clears the rest of the
- * rectangle). Rows and columns are added as needed (`addRow` / `addColumn`);
- * cells the `MAX_TABLE_*` caps refuse have their blocks appended to the last
+ * rectangle). Rows and columns are added as needed (`growTable`, one pass);
+ * each cell's content is fitted as `insertFragment` fits a fragment landing in
+ * a cell (tables flattened, containers capped at the nesting limit); cells the
+ * `MAX_TABLE_*` caps refuse have their blocks appended to the last
  * filled cell, so no text is lost. The caret lands at the end of `caretCell`
  * (a filled cell's key; default: the last filled cell). Same doc for an unknown
  * table or a start that is not a live cell.
@@ -246,29 +250,18 @@ export function fillCells(
   const pos = t0?.type === 'table' && isCellOf(t0, start) ? cellPos(t0, start) : undefined;
   if (!pos || matrix.length === 0) return same;
   const width = Math.max(...matrix.map((row) => row.length));
-  let d = doc;
-  // ponytail: one addRow / addColumn per missing line, each copying the doc —
-  // quadratic in the added lines, bounded by the caps.
-  const grow = (axis: 'rows' | 'cols', need: number) => {
-    for (let ids = gridIds(d.blocks[ti])[axis]; ids.length < need; ) {
-      const r =
-        axis === 'rows'
-          ? addRow(d, tableId, ids[ids.length - 1], 'below')
-          : addColumn(d, tableId, ids[ids.length - 1], 'right');
-      if (r.doc === d) return;
-      d = r.doc;
-      ids = gridIds(d.blocks[ti])[axis];
-    }
-  };
-  grow('cols', pos[1] + width);
-  grow('rows', pos[0] + matrix.length);
+  const d = growTable(doc, tableId, pos[0] + matrix.length, pos[1] + width);
   const { rows, cols } = gridIds(d.blocks[ti]);
+  const tree = resolveTree(d.blocks);
+  // As `insertFragment` into a cell: no table in a cell, nothing past the nesting cap.
+  const fit = (content: CellContent): Block[] =>
+    capContainerDepth(liftTables({ blocks: content }), tree.depth[ti] + 1).blocks;
   const fill = new Map<string, Block[]>();
   const extra: Block[] = [];
   let last = start;
   matrix.forEach((row, r) => {
     for (let c = 0; c < width; c += 1) {
-      const content = row[c] ?? [];
+      const content = fit(row[c] ?? []);
       const rr = pos[0] + r;
       const cc = pos[1] + c;
       if (rr < rows.length && cc < cols.length) {
@@ -279,7 +272,6 @@ export function fillCells(
   });
   fill.get(last)!.push(...extra);
   // Rebuild the table's subtree: the filled cells' old units out, the new content in.
-  const tree = resolveTree(d.blocks);
   let end = ti + 1;
   while (end < d.blocks.length && tree.depth[end] > tree.depth[ti]) end += 1;
   const blocks = d.blocks.slice(0, ti + 1);

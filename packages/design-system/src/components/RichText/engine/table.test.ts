@@ -3,6 +3,7 @@ import type { Block, BlockType, RichDoc } from './model';
 import {
   bodyKey,
   columnFractions,
+  gridIds,
   MIN_COLUMN_WIDTH,
   cellBlocks,
   calloutCaret,
@@ -35,6 +36,7 @@ import {
   deleteColumn,
   deleteRow,
   deleteTable,
+  growTable,
   resizeColumn,
   setColumnWidths,
   toggleHeaderRow,
@@ -424,6 +426,18 @@ describe('table grid ops', () => {
     const gone = deleteTable(d, 'T');
     expect(ids(gone.doc)).toEqual(['x']);
     expect(gone.selection.anchor.blockId).toBe('x');
+  });
+  it('growTable adds columns then rows in one pass, new columns at the average width', () => {
+    const d = grid();
+    d.blocks[0] = { ...d.blocks[0], colWidths: { c1: 0.6, c2: 0.4 } };
+    const g = growTable(d, 'T', 3, 4);
+    const { rows, cols } = gridIds(g.blocks[0]);
+    expect([rows.length, cols.length]).toEqual([3, 4]);
+    expect(g.blocks.filter((x) => x.parent === 'T')).toHaveLength(12);
+    const w = Object.values(g.blocks[0].colWidths!);
+    expect(w.reduce((s, v) => s + v, 0)).toBeCloseTo(1);
+    expect(g.blocks[0].colWidths![cols[3]]).toBeCloseTo(0.5 / 2);
+    expect(growTable(d, 'T', 2, 2)).toBe(d);
   });
   it('P5: deleteRow / deleteColumn on a 100×100 table (the 10,000-cell cap) are fast', () => {
     const n = 100; // 100 × 100 = MAX_TABLE_CELLS, the documented cap
