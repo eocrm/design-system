@@ -1327,8 +1327,14 @@ describe('renderDoc — tables (DS-97)', () => {
       </I18nProvider>,
     ).container;
     expect(ruC.querySelector('th')!.textContent).toBe('Пустой столбец');
-    // Editable: no placeholder text inside the editing surface.
-    expect(ed(doc).querySelector('[data-rich-text-chrome]')).toBeNull();
+    // Editable: no placeholder text inside the editing surface; the name is an attribute.
+    const edC = ed(doc);
+    expect(edC.querySelector('[data-rich-text-chrome]')).toBeNull();
+    expect([...edC.querySelectorAll('th')].map((th) => th.getAttribute('aria-label'))).toEqual([
+      'Empty column',
+      'Empty column',
+      null,
+    ]);
   });
 
   it('SCSS: every block after the first in a cell gets the same gap, surface blocks included', () => {

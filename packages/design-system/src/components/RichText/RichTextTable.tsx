@@ -16,8 +16,9 @@ export interface RichTextTableCell {
 /**
  * INTERNAL. A table block; `cell(key)` renders cell `'<rowId>:<colId>'`'s body,
  * placed in a `[data-cell-body]` wrapper (a flex column, so every block after
- * the first gets the same gap). A read-only header cell with no text gets a
- * visually hidden "Empty column" so it is never an unnamed header.
+ * the first gets the same gap). A header cell with no text is named "Empty
+ * column" so it is never an unnamed header: visually hidden text read-only, an
+ * `aria-label` in the editor.
  * Read-only: while the table overflows sideways the wrapper is a labelled,
  * focusable `role="region"` (so a keyboard user can scroll it), else a plain
  * box with no Tab stop; nothing for an empty grid. Editable: the
@@ -134,7 +135,13 @@ export function RichTextTable({
         const Cell = th ? 'th' : 'td';
         const { body, empty } = cell(key);
         return (
-          <Cell key={c} scope={th ? 'col' : undefined} data-cell={editable ? key : undefined}>
+          <Cell
+            key={c}
+            scope={th ? 'col' : undefined}
+            data-cell={editable ? key : undefined}
+            // Editable: the same name as an attribute (no text in the editing surface).
+            aria-label={th && empty && editable ? t('richText.tableEmptyHeader') : undefined}
+          >
             <div data-cell-body="">
               {body}
               {th && empty && !editable && (
