@@ -569,4 +569,19 @@ describe('columnFractions / resizeColumn (DS-97 column resize)', () => {
     close(resizeColumn([0.25, 0.25, 0.25, 0.25], 0, -0.5), [0.1, 0.4, 0.25, 0.25]);
     expect(MIN_COLUMN_WIDTH).toBe(0.1); // the documented minimum
   });
+
+  it('past ~10 columns the floor is a quarter of the pair, so a border still moves both ways', () => {
+    const w = Array.from({ length: 12 }, () => 1 / 12);
+    const right = resizeColumn(w, 0, 0.05);
+    expect(right[0]).toBeGreaterThan(1 / 12);
+    expect(right[0] + right[1]).toBeCloseTo(2 / 12, 9);
+    close(resizeColumn(w, 0, 1).slice(0, 2), [1.5 / 12, 0.5 / 12]);
+    close(resizeColumn(w, 0, -1).slice(0, 2), [0.5 / 12, 1.5 / 12]);
+  });
+
+  it('a column already under the floor never moves against the delta', () => {
+    close(resizeColumn([0.02, 0.98], 0, -0.05), [0.02, 0.98]);
+    close(resizeColumn([0.02, 0.98], 0, 0.05), [0.1, 0.9]);
+    close(resizeColumn([0.98, 0.02], 0, 0.05), [0.98, 0.02]);
+  });
 });

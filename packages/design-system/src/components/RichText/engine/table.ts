@@ -17,7 +17,7 @@ import {
   calloutCaret,
   cellCaret,
   endIn,
-  MIN_COLUMN_WIDTH,
+  pairMinWidth,
   idList,
   isContainer,
   outermostTable,
@@ -288,13 +288,16 @@ export function deleteTable(doc: RichDoc, tableId: string): Result {
 /**
  * INTERNAL. Move the border between column `k` and column `k + 1` by `delta` (a
  * fraction of the table; positive = column `k` wider): the two columns trade
- * width, both clamped at `MIN_COLUMN_WIDTH`, so the total is unchanged. The
+ * width, both clamped at the pair's floor (`pairMinWidth`), so the total is
+ * unchanged; a column already past the floor never moves against `delta`. The
  * last column has no such border (the table edge): `widths` come back as is.
  */
 export function resizeColumn(widths: number[], k: number, delta: number): number[] {
   if (k < 0 || k + 1 >= widths.length) return widths;
   const pair = widths[k] + widths[k + 1];
-  const grown = Math.min(pair - MIN_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, widths[k] + delta));
+  const lo = pairMinWidth(pair);
+  const clamped = Math.min(pair - lo, Math.max(lo, widths[k] + delta));
+  const grown = delta >= 0 ? Math.max(widths[k], clamped) : Math.min(widths[k], clamped);
   const out = widths.slice();
   out[k] = grown;
   out[k + 1] = pair - grown;

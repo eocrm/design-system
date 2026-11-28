@@ -164,6 +164,15 @@ function grid(table: Block): Grid {
 export const MIN_COLUMN_WIDTH = 0.1;
 
 /**
+ * INTERNAL. The floor for either column of a resize pair whose widths sum to
+ * `pair`: `MIN_COLUMN_WIDTH`, or a quarter of the pair when that is narrower
+ * (more than ~10 columns, where an equal share is already under 10%).
+ */
+export function pairMinWidth(pair: number): number {
+  return Math.min(MIN_COLUMN_WIDTH, pair / 4);
+}
+
+/**
  * INTERNAL. The table's rendered (capped) columns' widths as fractions summing
  * to 1: the stored `colWidths` as `colPercents` reads them, else equal shares.
  */

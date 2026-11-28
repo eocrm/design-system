@@ -3,7 +3,7 @@
 // the block's `rowIds` / `colIds`.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Block } from './engine/model';
-import { MIN_COLUMN_WIDTH, colPercents, columnFractions, gridIds } from './engine/containers';
+import { colPercents, columnFractions, gridIds, pairMinWidth } from './engine/containers';
 import { VisuallyHidden } from '../VisuallyHidden';
 import { useTranslation } from '../../i18n';
 
@@ -47,27 +47,36 @@ export function RichTextTable({
   const { rows, cols } = gridIds(table);
   const widths = colPercents(table.colWidths, cols);
   const head = table.headerRow === true ? rows.slice(0, 1) : [];
-  // Separator values: the column's share in whole percent (equal shares when
-  // none is stored), within [10, 100 − 10 per other column].
-  const now = resizable ? columnFractions(table).map((f) => Math.round(f * 100)) : [];
+  // Separator values, in whole percent of the table: the column's share (equal
+  // shares when none is stored), within the range `resizeColumn` allows for it
+  // and its next neighbour (widened to hold a stored width already outside it).
+  const fr = resizable ? columnFractions(table) : [];
+  const pct = (f: number) => Math.round(f * 100);
+  const bounds = (k: number) => {
+    const pair = fr[k] + fr[k + 1];
+    const lo = pairMinWidth(pair);
+    const now = pct(fr[k]);
+    return { now, min: Math.min(now, pct(lo)), max: Math.max(now, pct(pair - lo)) };
+  };
   const handlesOn = resizable && editable && rows.length > 0 && cols.length > 1;
   const handles = handlesOn
-    ? cols
-        .slice(0, -1)
-        .map((c, k) => (
+    ? cols.slice(0, -1).map((c, k) => {
+        const b = bounds(k);
+        return (
           <span
             key={c}
             data-col-resize={c}
             role="separator"
             aria-orientation="vertical"
             aria-label={t('richTextEditor.tableResizeColumn', { n: k + 1 })}
-            aria-valuenow={now[k]}
-            aria-valuemin={MIN_COLUMN_WIDTH * 100}
-            aria-valuemax={100 - MIN_COLUMN_WIDTH * 100 * (cols.length - 1)}
+            aria-valuenow={b.now}
+            aria-valuemin={b.min}
+            aria-valuemax={b.max}
             tabIndex={focusable ? 0 : -1}
             contentEditable={false}
           />
-        ))
+        );
+      })
     : null;
   // Separators sit beside the <table> (never in a cell: they would join a
   // header's name), each placed on its column's inline-end border, measured

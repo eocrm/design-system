@@ -405,6 +405,43 @@ describe('column resize', () => {
     expect(last().blocks[1].colWidths!.c1).toBeCloseTo(0.1);
   });
 
+  it('separator bounds are per pair: 3 columns', () => {
+    const { editor } = setup({
+      blocks: [
+        table('T', ['r'], ['a', 'b', 'c']),
+        p('x', '', 'T', 'r:a'),
+        p('y', '', 'T', 'r:b'),
+        p('z', '', 'T', 'r:c'),
+      ],
+    });
+    for (const h of handles(editor)) {
+      expect(h).toHaveAttribute('aria-valuenow', '33');
+      expect(h).toHaveAttribute('aria-valuemin', '10');
+      expect(h).toHaveAttribute('aria-valuemax', '57');
+    }
+  });
+
+  it('12 columns: ArrowRight grows column 1 and every separator keeps a valid range', () => {
+    const cols = Array.from({ length: 12 }, (_, i) => `c${i}`);
+    const { editor, last } = setup({
+      blocks: [table('T', ['r'], cols), ...cols.map((c) => p(`p${c}`, '', 'T', `r:${c}`))],
+    });
+    const h = handles(editor)[0];
+    h.focus();
+    fireEvent.keyDown(h, { key: 'ArrowRight' });
+    const w = last().blocks[0].colWidths!;
+    expect(w.c0).toBeGreaterThan(1 / 12);
+    expect(w.c1).toBeLessThan(1 / 12);
+    for (const s of handles(editor)) {
+      const [now, min, max] = ['now', 'min', 'max'].map((a) =>
+        Number(s.getAttribute(`aria-value${a}`)),
+      );
+      expect(min).toBeGreaterThan(0);
+      expect(min).toBeLessThanOrEqual(now);
+      expect(now).toBeLessThanOrEqual(max);
+    }
+  });
+
   it('keys flip in RTL (the inline-end border is on the left)', () => {
     const { editor, last } = setup(grid(), {}, 'rtl');
     const h = handles(editor)[0];
