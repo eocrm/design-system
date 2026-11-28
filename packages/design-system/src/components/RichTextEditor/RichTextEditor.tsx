@@ -2073,6 +2073,9 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         const root = rootRef.current;
         const sel = root?.ownerDocument.getSelection();
         const node = sel?.anchorNode;
+        // Never mid-composition: the keys belong to the IME's candidate list (Safari
+        // sends them with isComposing), and an edit now would diverge from its DOM.
+        if (e.nativeEvent.isComposing || isComposingRef.current) return false;
         if (!root || !sel || !node || e.metaKey || e.ctrlKey || e.altKey) return false;
         const cell = cellElementAt(root, node);
         const box = cell?.closest<HTMLElement>('[data-table]');
@@ -2113,7 +2116,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           }
           return true;
         }
-        const back = e.key === 'ArrowUp' || e.key === 'ArrowLeft';
+        // "Back" = towards the logical start: in an RTL cell that is ArrowRight.
+        const rtl =
+          getComputedStyle(cell).direction === 'rtl' ||
+          cell.closest('[dir]')?.getAttribute('dir') === 'rtl';
+        const back = e.key === 'ArrowUp' || e.key === (rtl ? 'ArrowRight' : 'ArrowLeft');
         const vertical = e.key === 'ArrowUp' || e.key === 'ArrowDown';
         if (!vertical && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return false;
         if (e.shiftKey || (range && !isCollapsed(range))) return false;

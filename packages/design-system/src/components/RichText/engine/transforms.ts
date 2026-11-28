@@ -272,7 +272,9 @@ export function deleteRange(doc: RichDoc, range: Range): { doc: RichDoc; selecti
     si === ei || (body[si] === body[ei] && !isContainer(endBlock) && !isTextless(startBlock));
   // "Between" the ends is visual (a table's cells row-major, over-cap content
   // after it): document order alone would reach into unrelated cells.
-  const rank = doc.blocks.some((b) => b.type === 'table') ? visualRanks(doc.blocks, tree) : null;
+  // One block: nothing lies between, so skip the (whole-doc) visual ranks.
+  const rank =
+    si !== ei && doc.blocks.some((b) => b.type === 'table') ? visualRanks(doc.blocks, tree) : null;
   const between = rank
     ? (k: number) => rank[k] > rank[si] && rank[k] < rank[ei]
     : (k: number) => k > si && k < ei;

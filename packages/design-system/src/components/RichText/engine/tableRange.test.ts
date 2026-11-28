@@ -121,6 +121,11 @@ describe('range edits over table cells', () => {
     const slice = selectionSlice(grid(), span('a', 0, 'a2', 2), () => false);
     expect(slice.text).toBe('a\na2');
   });
+  it('a single-block delete in a table doc trims just that block', () => {
+    const r = deleteRange(grid(), span('a2', 0, 'a2', 1));
+    expect(texts(r.doc)).toMatchObject({ a: 'a', a2: '2', b: 'b' });
+    expect(r.doc.blocks.map((x) => x.id)).toEqual(grid().blocks.map((x) => x.id));
+  });
   it('tableSafeEnds is a no-op without tables (same points)', () => {
     const d = doc(b('paragraph', 'x'), b('paragraph', 'y'));
     const s = { blockId: 'x', offset: 1 };

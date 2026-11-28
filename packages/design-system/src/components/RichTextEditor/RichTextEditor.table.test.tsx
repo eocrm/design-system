@@ -29,7 +29,10 @@ const grid = (...after: Block[]): RichDoc => ({
   ],
 });
 
-function setup(initial: RichDoc, opts: { createBlockId?: () => string; readOnly?: boolean } = {}) {
+function setup(
+  initial: RichDoc,
+  opts: { createBlockId?: () => string; readOnly?: boolean; dir?: 'rtl' } = {},
+) {
   const docs: RichDoc[] = [];
   const edits: string[] = [];
   function Harness() {
@@ -50,7 +53,9 @@ function setup(initial: RichDoc, opts: { createBlockId?: () => string; readOnly?
   }
   const view = render(
     <I18nProvider locale="en">
-      <Harness />
+      <div dir={opts.dir}>
+        <Harness />
+      </div>
     </I18nProvider>,
   );
   const editor = view.container.querySelector<HTMLElement>('[role="textbox"]')!;
@@ -262,6 +267,30 @@ describe('arrows at cell edges', () => {
     const { editor } = setup(grid());
     select(editor, 'a', 2);
     expect(key(editor, 'ArrowDown', { shiftKey: true })).toBe(false);
+  });
+});
+
+describe('IME composition and RTL', () => {
+  it('keys during an IME composition are left alone (no caret move, no row / paragraph added)', () => {
+    const { editor, docs } = setup(grid());
+    select(editor, 'd', 2);
+    expect(key(editor, 'Tab', { isComposing: true })).toBe(false);
+    expect(key(editor, 'ArrowDown', { isComposing: true })).toBe(false);
+    select(editor, 'a', 2);
+    expect(key(editor, 'ArrowRight', { isComposing: true })).toBe(false);
+    expect(docs).toHaveLength(0);
+    expect(caretOf(editor)).toEqual({ blockId: 'a', offset: 2 });
+  });
+  it('RTL: ArrowRight at a cell start → the logically previous cell; ArrowLeft at its end → the next', () => {
+    const { editor } = setup(grid(), { dir: 'rtl' });
+    select(editor, 'c', 0);
+    expect(key(editor, 'ArrowLeft')).toBe(false); // into the text: the browser's
+    expect(key(editor, 'ArrowRight')).toBe(true);
+    expect(caretCell()).toBe('r1:c2');
+    select(editor, 'c', 2);
+    expect(key(editor, 'ArrowRight')).toBe(false);
+    expect(key(editor, 'ArrowLeft')).toBe(true);
+    expect(caretOf(editor)).toEqual({ blockId: 'd', offset: 0 });
   });
 });
 
