@@ -1161,7 +1161,31 @@ describe('renderDoc — tables (DS-97)', () => {
     );
   });
 
-  it('read-only: a labelled, focusable scroll region around a semantic table, header cells scoped', () => {
+  /** Make every read-only table box overflow sideways (jsdom has no layout). */
+  const overflowing = () => {
+    const w = (n: number) =>
+      function (this: HTMLElement) {
+        return this.hasAttribute('data-table-scroll') ? n : 0;
+      };
+    const a = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(w(500));
+    const b = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(w(100));
+    onTestFinished(() => {
+      a.mockRestore();
+      b.mockRestore();
+    });
+  };
+
+  it('read-only: a table that fits is a plain box — no region, label or Tab stop', () => {
+    const c = ro({ blocks: [table('t'), cellP('a', 'A', 'r1:c1')] });
+    const box = c.querySelector('[data-table-scroll]')!;
+    expect(box.firstElementChild!.tagName).toBe('TABLE');
+    expect(box).not.toHaveAttribute('role');
+    expect(box).not.toHaveAttribute('aria-label');
+    expect(box).not.toHaveAttribute('tabindex');
+  });
+
+  it('read-only: an overflowing table is a labelled, focusable scroll region; header cells scoped', () => {
+    overflowing();
     const c = ro({
       blocks: [
         table('t', { headerRow: true }),
@@ -1194,6 +1218,7 @@ describe('renderDoc — tables (DS-97)', () => {
   });
 
   it('the region label is translated', () => {
+    overflowing();
     const { container } = render(
       <I18nProvider locale="ru" messages={ru}>
         {renderDoc({ blocks: [table('t')] })}

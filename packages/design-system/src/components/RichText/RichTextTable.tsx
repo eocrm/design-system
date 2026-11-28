@@ -1,7 +1,7 @@
 // RichTextTable.tsx — table chrome: a horizontally scrolling wrapper (a wide
 // table never widens the page) around a semantic <table>, rows × columns from
 // the block's `rowIds` / `colIds`.
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Block } from './engine/model';
 import { MIN_COLUMN_WIDTH, colPercents, columnFractions, gridIds } from './engine/containers';
 import { VisuallyHidden } from '../VisuallyHidden';
@@ -18,8 +18,9 @@ export interface RichTextTableCell {
  * placed in a `[data-cell-body]` wrapper (a flex column, so every block after
  * the first gets the same gap). A read-only header cell with no text gets a
  * visually hidden "Empty column" so it is never an unnamed header.
- * Read-only: the wrapper is a labelled, focusable `role="region"` (so a keyboard
- * user can scroll it); nothing for an empty grid. Editable: the
+ * Read-only: while the table overflows sideways the wrapper is a labelled,
+ * focusable `role="region"` (so a keyboard user can scroll it), else a plain
+ * box with no Tab stop; nothing for an empty grid. Editable: the
  * `data-container-id` / `data-table` box the editor maps selection through, with
  * `data-cell` on every cell; `resizable` (an editable, not read-only editor)
  * adds a column-resize separator on each inner column border (the table's own
@@ -93,6 +94,30 @@ export function RichTextTable({
     ro.observe(tbl);
     return () => ro.disconnect();
   }, [handlesOn]);
+  // Read-only: a region + Tab stop only while there is something to scroll (a
+  // named generic div is prohibited, so the label goes with the role). Kept
+  // while it holds focus, so un-overflowing never drops focus to <body>.
+  const [overflows, setOverflows] = useState(false);
+  const hasGrid = rows.length > 0 && cols.length > 0;
+  useLayoutEffect(() => {
+    const box = scrollRef.current;
+    if (editable || !box) return;
+    const measure = () =>
+      setOverflows(
+        (prev) =>
+          box.scrollWidth > box.clientWidth || (prev && box.ownerDocument.activeElement === box),
+      );
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    if (box.firstElementChild) ro.observe(box.firstElementChild);
+    box.addEventListener('blur', measure);
+    return () => {
+      ro.disconnect();
+      box.removeEventListener('blur', measure);
+    };
+  }, [editable, hasGrid]);
   const row = (r: string, th: boolean) => (
     <tr key={r}>
       {cols.map((c) => {
@@ -114,22 +139,21 @@ export function RichTextTable({
       })}
     </tr>
   );
-  const grid =
-    rows.length > 0 && cols.length > 0 ? (
-      <table>
-        {widths.length > 0 && (
-          <colgroup>
-            {widths.map((w, k) => (
-              <col key={cols[k]} style={{ width: w }} />
-            ))}
-          </colgroup>
-        )}
-        {head.length > 0 && <thead>{row(head[0], true)}</thead>}
-        {rows.length > head.length && (
-          <tbody>{rows.slice(head.length).map((r) => row(r, false))}</tbody>
-        )}
-      </table>
-    ) : null;
+  const grid = hasGrid ? (
+    <table>
+      {widths.length > 0 && (
+        <colgroup>
+          {widths.map((w, k) => (
+            <col key={cols[k]} style={{ width: w }} />
+          ))}
+        </colgroup>
+      )}
+      {head.length > 0 && <thead>{row(head[0], true)}</thead>}
+      {rows.length > head.length && (
+        <tbody>{rows.slice(head.length).map((r) => row(r, false))}</tbody>
+      )}
+    </table>
+  ) : null;
   if (editable)
     return (
       <div data-container-id={table.id} data-table="">
@@ -141,7 +165,13 @@ export function RichTextTable({
     );
   return (
     grid && (
-      <div role="region" aria-label={t('richText.table')} tabIndex={0} data-table-scroll="">
+      <div
+        ref={scrollRef}
+        role={overflows ? 'region' : undefined}
+        aria-label={overflows ? t('richText.table') : undefined}
+        tabIndex={overflows ? 0 : undefined}
+        data-table-scroll=""
+      >
         {grid}
       </div>
     )
