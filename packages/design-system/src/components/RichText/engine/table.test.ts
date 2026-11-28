@@ -422,6 +422,8 @@ describe('table grid ops', () => {
       sel,
     );
     expect(w.doc.blocks[0].colWidths).toEqual({ c1: 0.3, c2: 0.7 });
+    const big = setColumnWidths(d, 'T', { c1: 5, c2: -1, x: 0.5 }, sel);
+    expect(big.doc.blocks[0].colWidths).toEqual({ c1: 1 });
     expect('colWidths' in setColumnWidths(w.doc, 'T', {}, sel).doc.blocks[0]).toBe(false);
     const gone = deleteTable(d, 'T');
     expect(ids(gone.doc)).toEqual(['x']);

@@ -304,7 +304,8 @@ export function toggleHeaderRow(doc: RichDoc, tableId: string, selection: Range)
 
 /**
  * Store column widths (fractions keyed by column id) on table `tableId`. Keys
- * that are not columns and non-positive / non-finite values are dropped; none
+ * that are not columns and non-positive / non-finite values are dropped, values
+ * over 1 are clamped to 1; none
  * left removes `colWidths` (auto widths). `selection` comes back as is. Same-ref
  * no-op for an unknown table.
  */
@@ -317,9 +318,9 @@ export function setColumnWidths(
   const found = findTable(doc, tableId);
   if (!found) return { doc, selection };
   const cols = new Set(idList(found.t.colIds));
-  const kept = Object.entries(widths).filter(
-    ([k, v]) => cols.has(k) && Number.isFinite(v) && v > 0,
-  );
+  const kept = Object.entries(widths)
+    .filter(([k, v]) => cols.has(k) && Number.isFinite(v) && v > 0)
+    .map(([k, v]) => [k, Math.min(1, v)]);
   const t = withWidths(found.t, kept.length ? Object.fromEntries(kept) : undefined);
   return { doc: patchTable(doc, found.i, t), selection };
 }
