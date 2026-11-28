@@ -52,6 +52,7 @@ const BLOCK_TAGS = new Set([
   'FIGCAPTION',
   'DETAILS',
   'SUMMARY',
+  'TABLE',
 ]);
 
 // Tags whose entire subtree is dropped (no text extracted).
@@ -71,13 +72,6 @@ const DROP_TAGS = new Set([
   'OBJECT',
   'EMBED',
   'CANVAS',
-  'TABLE',
-  'THEAD',
-  'TBODY',
-  'TFOOT',
-  'TR',
-  'TD',
-  'TH',
   'COLGROUP',
   'COL',
   'HR',
@@ -375,9 +369,14 @@ function emitBlock(el: HTMLElement, out: Block[], listDepth: number, d: number):
     emitContainer(block, el, out, d, summary);
     return;
   }
+  if (tag === 'TABLE') {
+    emitTable(el, out, d);
+    return;
+  }
   // The editor's own toggle markup (`div[data-container-id]`: chevron, summary
-  // `<p>`, body `<div>`), from a native copy out of an editor.
-  if (tag === 'DIV' && el.hasAttribute('data-container-id')) {
+  // `<p>`, body `<div>`), from a native copy out of an editor. Its table markup
+  // (`[data-table]`) unwraps to the `<table>` inside.
+  if (tag === 'DIV' && el.hasAttribute('data-container-id') && !el.hasAttribute('data-table')) {
     const summary = Array.from(el.children).find((c) => c.tagName === 'P');
     const segments: Inline[][] = [[]];
     if (summary) walkInline(summary, [], segments, d + 1);
@@ -386,6 +385,128 @@ function emitBlock(el: HTMLElement, out: Block[], listDepth: number, d: number):
   }
   // Unknown block container (incl. a stray <summary>) → unwrap.
   collectBlocks(el, out, listDepth, undefined, d + 1);
+}
+
+// Merged cells are not modelled: a span expands into empty cells. Capped so a
+// hostile colspan can't mint thousands of columns (HTML's own cap is 1000).
+const MAX_COLSPAN = 64;
+
+/** A `colspan` / `rowspan` value: an integer in [1, max], anything else 1. */
+function span(el: Element, attr: string, max: number): number {
+  const n = Number.parseInt(el.getAttribute(attr) ?? '', 10);
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, max) : 1;
+}
+
+const childrenTagged = (el: Element, tags: string[]): Element[] =>
+  Array.from(el.children).filter((c) => tags.includes(c.tagName));
+
+/** A table's rows: `<thead>` rows first, then `<tbody>` / bare rows in order, `<tfoot>` last. */
+function tableRows(table: Element): Element[] {
+  const rows = (tags: string[]) =>
+    childrenTagged(table, tags).flatMap((s) =>
+      s.tagName === 'TR' ? [s] : childrenTagged(s, ['TR']),
+    );
+  return [...rows(['THEAD']), ...rows(['TBODY', 'TR']), ...rows(['TFOOT'])];
+}
+
+/** A width (`style` first, then the `width` attribute) as px, or a percentage; undefined when invalid. */
+function widthOf(el: Element): { v: number; pct: boolean } | undefined {
+  const raw = (el as HTMLElement).style?.width || el.getAttribute('width') || '';
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(px|pt|%)?\s*$/i.exec(raw);
+  if (!m) return undefined;
+  const unit = (m[2] ?? 'px').toLowerCase();
+  const v = Number(m[1]) * (unit === 'pt' ? 4 / 3 : 1);
+  return Number.isFinite(v) && v > 0 ? { v, pct: unit === '%' } : undefined;
+}
+
+/**
+ * Column widths as fractions (summing to 1) keyed by column id, from `<colgroup>`
+ * `<col>`s or else each column's first unspanned cell. Only when every column
+ * has a valid width in one kind of unit (absolute or %); otherwise undefined.
+ */
+function tableWidths(
+  table: Element,
+  grid: (Element | null)[][],
+  colIds: string[],
+): Record<string, number> | undefined {
+  let ws: ({ v: number; pct: boolean } | undefined)[] = childrenTagged(table, ['COLGROUP'])
+    .flatMap((g) => childrenTagged(g, ['COL']))
+    .flatMap((col) => Array(span(col, 'span', MAX_COLSPAN)).fill(widthOf(col)));
+  if (ws.length === 0)
+    ws = colIds.map((_, c) => {
+      const cell = grid.find((row) => row[c] && span(row[c]!, 'colspan', 2) === 1)?.[c];
+      return cell ? widthOf(cell) : undefined;
+    });
+  if (ws.length < colIds.length) return undefined;
+  const known = ws.slice(0, colIds.length);
+  if (!known.every((w) => w && w.pct === known[0]!.pct)) return undefined;
+  const sum = known.reduce((t, w) => t + w!.v, 0);
+  if (!Number.isFinite(sum) || sum <= 0) return undefined;
+  return Object.fromEntries(colIds.map((id, c) => [id, known[c]!.v / sum]));
+}
+
+/**
+ * Push a table: the block, then each cell's content row-major as its children
+ * (`parent` + `cell`; an empty cell gets one empty paragraph). The first row is
+ * the header row when it sits in `<thead>` or is all `<th>`. A `<caption>`
+ * becomes paragraphs before the table; a table with no rows / cells, nothing.
+ * A table inside a cell (anywhere below a `<td>`/`<th>`) is flattened into
+ * that cell: one paragraph per row, its cells' text joined by a space.
+ */
+function emitTable(el: HTMLElement, out: Block[], d: number): void {
+  const trs = tableRows(el);
+  const cellsOf = (tr: Element) => childrenTagged(tr, ['TD', 'TH']);
+  if (el.parentElement?.closest('td, th')) {
+    for (const tr of trs) {
+      const t = cellsOf(tr)
+        .map((c) => flatText(c).trim())
+        .filter(Boolean)
+        .join(' ');
+      if (t) out.push(blockFrom('paragraph', [{ text: t, marks: [] }]));
+    }
+    return;
+  }
+  for (const cap of childrenTagged(el, ['CAPTION'])) collectBlocks(cap, out, 0, undefined, d + 1);
+  // Grid slots: the cell element at its top-left slot, null where a span covers.
+  const grid: (Element | null)[][] = trs.map(() => []);
+  trs.forEach((tr, r) => {
+    let c = 0;
+    for (const td of cellsOf(tr)) {
+      while (grid[r][c] !== undefined) c += 1;
+      const cs = span(td, 'colspan', MAX_COLSPAN);
+      const rs = span(td, 'rowspan', trs.length - r);
+      for (let y = 0; y < rs; y += 1)
+        for (let x = 0; x < cs; x += 1) grid[r + y][c + x] = x === 0 && y === 0 ? td : null;
+      c += cs;
+    }
+  });
+  const ncols = grid.reduce((m, row) => Math.max(m, row.length), 0);
+  if (ncols === 0) return;
+  const rowIds = trs.map(() => nextId());
+  const colIds = Array.from({ length: ncols }, () => nextId());
+  const first = cellsOf(trs[0]);
+  const table: Block = { ...blockFrom('table', []), rowIds, colIds };
+  if (
+    trs[0].parentElement?.tagName === 'THEAD' ||
+    (first.length > 0 && first.every((c) => c.tagName === 'TH'))
+  )
+    table.headerRow = true;
+  const widths = tableWidths(el, grid, colIds);
+  if (widths) table.colWidths = widths;
+  out.push(table);
+  grid.forEach((row, r) => {
+    for (let c = 0; c < ncols; c += 1) {
+      const cell = `${rowIds[r]}:${colIds[c]}`;
+      const inner: Block[] = [];
+      const td = row[c];
+      // Sheets formats the cell itself (`<td style="font-weight:bold">`): its CSS
+      // marks apply to the cell's loose inline content.
+      if (td) collectBlocks(td, inner, 0, undefined, d + 1, applyCssMarks(td as HTMLElement, []));
+      if (inner.length === 0) inner.push(blockFrom('paragraph', []));
+      for (const b of inner)
+        out.push(b.parent === undefined ? { ...b, parent: table.id, cell } : b);
+    }
+  });
 }
 
 /**
@@ -413,6 +534,7 @@ function collectBlocks(
   listDepth: number,
   skip: Node | undefined,
   d: number,
+  marks: Mark[] = [],
 ): void {
   if (d >= MAX_HTML_DEPTH) {
     // Too deep to keep structure: the whole subtree becomes one paragraph of text.
@@ -433,7 +555,7 @@ function collectBlocks(
     if (child === skip) continue;
     if (isText(child)) {
       const t = collapseWs(child.nodeValue ?? '');
-      if (t) buffer[buffer.length - 1].push({ text: t, marks: [] });
+      if (t) buffer[buffer.length - 1].push({ text: t, marks });
       continue;
     }
     if (!isElement(child)) continue;
@@ -475,11 +597,13 @@ function collectBlocks(
       continue;
     }
     if (DROP_TAGS.has(child.tagName) || isChrome(child)) continue;
-    if (BLOCK_TAGS.has(child.tagName)) {
+    // An inline wrapper around a table (Google Docs' `<b id="docs-internal-guid-…">`,
+    // Sheets' `<google-sheets-html-origin>`) unwraps like an unknown block.
+    if (BLOCK_TAGS.has(child.tagName) || child.querySelector('table')) {
       flush();
       emitBlock(child, out, listDepth, d);
     } else {
-      walkInline(child, [], buffer, d); // unknown inline element → into the buffer
+      walkInline(child, marks, buffer, d); // unknown inline element → into the buffer
     }
   }
   flush();
@@ -491,8 +615,12 @@ function collectBlocks(
  * formatting; `<aside>` (ours, generic → info) and GitHub alert markup become
  * callouts, `<details>` (and the editor's own toggle markup) becomes a toggle
  * (children get `parent`; nesting past `MAX_CONTAINER_DEPTH` is flattened, text
- * kept); `aria-hidden` and rendered chrome (a callout's tone label) are skipped;
- * unknown containers unwrap (text kept); script/style/table/etc. are dropped.
+ * kept); any `<table>` (ours, Sheets / Docs / Word / web) becomes a table: cells
+ * row-major with `parent` + `cell`, `<thead>` / an all-`<th>` first row →
+ * `headerRow`, `<colgroup>` / cell widths → `colWidths`, spans expanded into
+ * empty cells, a table nested in a cell flattened to paragraphs; `aria-hidden`
+ * and rendered chrome (a callout's tone label) are skipped; unknown containers
+ * unwrap (text kept); script/style/etc. are dropped.
  * Hrefs are sanitized via `safeHref`. Requires a DOM environment.
  *
  * @example

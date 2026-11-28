@@ -11,7 +11,15 @@ import { textColorVar, bgColorVar } from './colorMarks';
 import { isListItem, effectiveDepths } from './listDepths';
 import { attachmentIsImage } from './attachment';
 import { MARK_ORDER } from './marks';
-import { calloutIcon, calloutTone, isContainer, resolveTree } from './containers';
+import type { Tree } from './containers';
+import {
+  calloutIcon,
+  calloutTone,
+  cellUnits,
+  gridIds,
+  isContainer,
+  resolveTree,
+} from './containers';
 
 /** Wrap an already-escaped HTML string in one mark's tag. */
 function wrapMark(type: MarkType, mark: Mark, inner: string): string {
@@ -154,18 +162,70 @@ export function toHtml(doc: RichDoc): string {
     0,
     doc.blocks.length,
     effectiveDepths(doc.blocks),
-    resolveTree(doc.blocks).depth,
+    resolveTree(doc.blocks),
   );
 }
 
-/** Serialize the sibling sequence `[start, end)`; a container recurses into its subtree. */
-function seqHtml(
+/**
+ * INTERNAL. Content of table `index`'s cell `key`: a single paragraph as its
+ * inline HTML only, anything else as block HTML. Adjacent units are serialized
+ * together, so a list split over several blocks stays one list.
+ */
+function cellHtml(
   blocks: Block[],
-  start: number,
-  end: number,
+  units: [number, number][] | undefined,
   eff: number[],
-  depth: number[],
+  tree: Tree,
 ): string {
+  if (!units) return '';
+  const [s0, e0] = units[0];
+  if (units.length === 1 && e0 === s0 + 1 && blocks[s0].type === 'paragraph')
+    return inlines(blocks[s0]);
+  const runs: [number, number][] = [];
+  for (const [s, e] of units) {
+    const last = runs[runs.length - 1];
+    if (last && last[1] === s) last[1] = e;
+    else runs.push([s, e]);
+  }
+  return runs.map(([s, e]) => seqHtml(blocks, s, e, eff, tree)).join('');
+}
+
+/** A stored column width (a fraction of the table) as a CSS percentage, or '' when invalid. */
+function colWidth(widths: unknown, col: string): string {
+  const v = widths && typeof widths === 'object' ? (widths as Record<string, unknown>)[col] : 0;
+  return typeof v === 'number' && v > 0 && v <= 1 ? `${+(v * 100).toFixed(2)}%` : '';
+}
+
+/**
+ * INTERNAL. Table `index` as `<table data-table>`: an optional `<colgroup>`, the
+ * header row in `<thead>` with `<th scope="col">`, the rest in `<tbody>`, cells
+ * row-major (stale-cell blocks are not emitted). No rows or columns → ''.
+ */
+function tableHtml(blocks: Block[], index: number, eff: number[], tree: Tree): string {
+  const t = blocks[index];
+  const { rows, cols } = gridIds(t);
+  if (rows.length === 0 || cols.length === 0) return '';
+  const units = cellUnits(tree, index);
+  const row = (r: string, th: boolean) =>
+    `<tr>${cols
+      .map((c) => {
+        const inner = cellHtml(blocks, units.get(`${r}:${c}`), eff, tree);
+        return th ? `<th scope="col">${inner}</th>` : `<td>${inner}</td>`;
+      })
+      .join('')}</tr>`;
+  const widths = cols.map((c) => colWidth(t.colWidths, c));
+  const colgroup = widths.some(Boolean)
+    ? `<colgroup>${widths.map((w) => (w ? `<col style="width:${w}">` : '<col>')).join('')}</colgroup>`
+    : '';
+  const head = t.headerRow === true ? `<thead>${row(rows[0], true)}</thead>` : '';
+  const body = rows.slice(head ? 1 : 0);
+  const tbody = body.length ? `<tbody>${body.map((r) => row(r, false)).join('')}</tbody>` : '';
+  return `<table data-table>${colgroup}${head}${tbody}</table>`;
+}
+
+/** Serialize the sibling sequence `[start, end)`; a container recurses into its subtree. */
+function seqHtml(blocks: Block[], start: number, end: number, eff: number[], tree: Tree): string {
+  const { depth } = tree;
   let out = '';
   let i = start;
   while (i < end) {
@@ -177,7 +237,12 @@ function seqHtml(
     } else if (isContainer(b)) {
       let stop = i + 1;
       while (stop < end && depth[stop] > depth[i]) stop += 1;
-      const body = seqHtml(blocks, i + 1, stop, eff, depth);
+      if (b.type === 'table') {
+        out += tableHtml(blocks, i, eff, tree);
+        i = stop;
+        continue;
+      }
+      const body = seqHtml(blocks, i + 1, stop, eff, tree);
       if (b.type === 'callout') {
         const icon = calloutIcon(b.icon);
         out += `<aside data-callout data-tone="${calloutTone(b.tone)}"${icon ? ` data-icon="${escapeAttr(icon)}"` : ''}>${body}</aside>`;

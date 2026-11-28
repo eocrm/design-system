@@ -53,10 +53,15 @@ export function isCellOf(table: Block, cell: string): boolean {
   return false;
 }
 
+/** INTERNAL. A table's row and column ids, read tolerantly (see `idList`), duplicates once. */
+export function gridIds(table: Block): { rows: string[]; cols: string[] } {
+  return { rows: [...new Set(idList(table.rowIds))], cols: [...new Set(idList(table.colIds))] };
+}
+
 /** INTERNAL. Every cell key of `table`, row-major, duplicate row / column ids read once. */
 export function gridCells(table: Block): string[] {
-  const cols = [...new Set(idList(table.colIds))];
-  return [...new Set(idList(table.rowIds))].flatMap((r) => cols.map((c) => `${r}:${c}`));
+  const { rows, cols } = gridIds(table);
+  return rows.flatMap((r) => cols.map((c) => `${r}:${c}`));
 }
 
 /**
@@ -218,6 +223,24 @@ export function textDescendant(blocks: Block[], tree: Tree, index: number, last:
     } else if (holdsText(blocks[k])) return k;
   }
   return box.type === 'toggle' ? index : -1;
+}
+
+/**
+ * INTERNAL. Table `tableIdx`'s direct children grouped by live cell key: each a
+ * `[start, end)` unit (the child and its subtree), document order within a
+ * cell. Hidden children (a missing row / column) are left out.
+ */
+export function cellUnits(tree: Tree, tableIdx: number): Map<string, [number, number][]> {
+  const units = new Map<string, [number, number][]>();
+  const end = endIn(tree.depth, tableIdx);
+  for (let k = tableIdx + 1; k < end; k = endIn(tree.depth, k)) {
+    const c = tree.cell[k];
+    if (c === undefined) continue;
+    const list = units.get(c) ?? [];
+    list.push([k, endIn(tree.depth, k)]);
+    units.set(c, list);
+  }
+  return units;
 }
 
 /** Indexes of table `tableIdx`'s direct children in cell `cellKey`, in document order. */
@@ -442,11 +465,7 @@ function liftContainers(doc: RichDoc, drop: (b: Block, index: number) => boolean
         continue;
       }
       const end = endIn(tree.depth, i);
-      const units = new Map<string, [number, number][]>();
-      for (let k = i + 1; k < end; k = endIn(tree.depth, k)) {
-        const c = tree.cell[k];
-        if (c !== undefined) units.set(c, [...(units.get(c) ?? []), [k, endIn(tree.depth, k)]]);
-      }
+      const units = cellUnits(tree, i);
       items.push({ b, i });
       for (const c of gridCells(b)) {
         const us = units.get(c);

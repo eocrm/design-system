@@ -1,7 +1,8 @@
 // mdToHtml.ts — minimal Markdown → HTML-subset converter (INTERNAL). Emits only
 // the tags fromHtml understands (h1-6, p, pre>code, blockquote, ul/ol/li,
 // aside (GitHub `> [!NOTE]` alerts), details/summary (raw `<details>` blocks,
-// summary passed through for fromHtml to sanitize), and inline
+// summary passed through for fromHtml to sanitize), table (GFM pipe tables, and
+// raw `<table>` blocks passed through for fromHtml to sanitize), and inline
 // strong/em/del/code/a), so fromMarkdown = fromHtml(mdToHtml(md)) reuses
 // one mapping. CommonMark + GFM strikethrough subset. Never throws.
 
@@ -59,6 +60,62 @@ function summaryHtml(raw: string): string {
       .join('')
   );
 }
+// Raw `<table>` HTML block opener (0–3 spaces of indent, as for <details>).
+const TABLE_OPEN_RE = /^ {0,3}<table\b/i;
+// Tags a raw table block passes through to fromHtml (which maps / sanitizes them).
+// Any other `<` is escaped, so a raw-text or comment tag (`<plaintext>`,
+// `<script>`, `<!--`…) can't swallow or restructure what follows the table.
+const RAW_TABLE_TAG_RE =
+  /<\/?(?:table|caption|colgroup|col|thead|tbody|tfoot|tr|td|th|p|h[1-6]|pre|blockquote|ul|ol|li|input|figure|img|aside|details|summary|div|hr|strong|b|em|i|u|s|del|strike|code|a|span|br)(?:\s+[\w-]+(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'<>=`]+))?)*\s*\/?>/gi;
+// GFM delimiter row: `---` cells (alignment colons ignored) with at least one `|`.
+const DELIM_RE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/** One raw-table line with every `<` that doesn't open a passed-through tag escaped. */
+function rawTableLine(line: string): string {
+  let out = '';
+  let last = 0;
+  for (const m of line.matchAll(RAW_TABLE_TAG_RE)) {
+    out += line.slice(last, m.index).replace(/</g, '&lt;') + m[0];
+    last = m.index + m[0].length;
+  }
+  return out + line.slice(last).replace(/</g, '&lt;');
+}
+
+/** GFM row cells: outer pipes dropped, split at unescaped `|`, `\|` read as `|`. */
+function rowCells(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  const cells: string[] = [];
+  let cur = '';
+  for (let k = 0; k < s.length; k += 1) {
+    if (s[k] === '\\' && s[k + 1] === '|') {
+      cur += '|';
+      k += 1;
+    } else if (s[k] === '\\' && k + 1 < s.length) {
+      cur += s[k] + s[k + 1];
+      k += 1;
+    } else if (s[k] === '|') {
+      cells.push(cur.trim());
+      cur = '';
+    } else cur += s[k];
+  }
+  if (cur.trim() !== '') cells.push(cur.trim());
+  return cells;
+}
+
+/** True when `line` starts a block other than a paragraph (ends a paragraph / table). */
+function startsBlock(line: string): boolean {
+  return (
+    /^(```|~~~)/.test(line) ||
+    HR_RE.test(line) ||
+    /^#{1,6}\s/.test(line) ||
+    /^>\s?/.test(line) ||
+    DETAILS_OPEN_RE.test(line) ||
+    TABLE_OPEN_RE.test(line) ||
+    LIST_RE.test(line)
+  );
+}
+
 const ALERT_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i;
 // GitHub alert type → our callout tone.
 const ALERT_TONE: Record<string, string> = {
@@ -283,23 +340,67 @@ function convert(md: string, d: number): string {
       out.push(`<details${open}><summary>${summary}</summary>${convert(body, d + 1)}</details>`);
       continue;
     }
+    if (TABLE_OPEN_RE.test(line)) {
+      // Raw <table> block: passed through (see RAW_TABLE_TAG_RE) up to its
+      // matching </table>, blank lines included (an HTML block's content is not
+      // Markdown, so fences inside it aren't parsed either). Text after the close
+      // on that line goes back to the loop; unterminated → runs to the end.
+      const chunk: string[] = [];
+      let nest = 0;
+      while (i < lines.length) {
+        let cut = -1;
+        for (const m of lines[i].matchAll(RAW_TABLE_TAG_RE)) {
+          if (!/^<\/?table\b/i.test(m[0])) continue;
+          nest += m[0][1] === '/' ? -1 : 1;
+          if (nest <= 0) {
+            cut = m.index + m[0].length;
+            break;
+          }
+        }
+        if (cut === -1) {
+          chunk.push(rawTableLine(lines[i]));
+          i += 1;
+          continue;
+        }
+        chunk.push(rawTableLine(lines[i].slice(0, cut)));
+        lines[i] = lines[i].slice(cut);
+        break;
+      }
+      out.push(chunk.join('\n'));
+      continue;
+    }
     if (LIST_RE.test(line)) {
       const [html, consumed] = parseList(lines, i, LIST_RE.exec(line)![1].length, d);
       out.push(html);
       i = consumed;
       continue;
     }
-    const buf: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() !== '' &&
-      !/^(```|~~~)/.test(lines[i]) &&
-      !HR_RE.test(lines[i]) &&
-      !/^#{1,6}\s/.test(lines[i]) &&
-      !/^>\s?/.test(lines[i]) &&
-      !DETAILS_OPEN_RE.test(lines[i]) &&
-      !LIST_RE.test(lines[i])
+    // GFM table: a header row and a delimiter row with the same cell count, both
+    // with a `|`; body rows run to a blank line or another block, each padded /
+    // truncated to the header's width.
+    const header = line.includes('|') ? rowCells(line) : [];
+    const next = lines[i + 1] ?? '';
+    if (
+      header.length > 0 &&
+      next.includes('|') &&
+      DELIM_RE.test(next) &&
+      rowCells(next).length === header.length
     ) {
+      const row = (cells: string[], tag: string) =>
+        '<tr>' +
+        header.map((_, k) => `<${tag}>${inline(cells[k] ?? '')}</${tag}>`).join('') +
+        '</tr>';
+      let html = `<table><thead>${row(header, 'th')}</thead><tbody>`;
+      i += 2;
+      while (i < lines.length && lines[i].trim() !== '' && !startsBlock(lines[i])) {
+        html += row(rowCells(lines[i]), 'td');
+        i += 1;
+      }
+      out.push(html + '</tbody></table>');
+      continue;
+    }
+    const buf: string[] = [];
+    while (i < lines.length && lines[i].trim() !== '' && !startsBlock(lines[i])) {
       buf.push(lines[i].trim());
       i += 1;
     }

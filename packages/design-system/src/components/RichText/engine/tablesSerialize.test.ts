@@ -1,0 +1,383 @@
+// @vitest-environment jsdom
+import { toHtml } from './toHtml';
+import { toMarkdown } from './toMarkdown';
+import { fromHtml } from './fromHtml';
+import { fromMarkdown } from './fromMarkdown';
+import { mdToHtml } from './mdToHtml';
+import { createBlock } from './model';
+import type { Block, BlockType, RichDoc } from './model';
+
+const b = (type: BlockType, id: string, parent?: string, cell?: string, text = id): Block =>
+  createBlock(type, text, { id, parent, cell });
+const p = (id: string, cell: string, text = id, parent = 't') =>
+  b('paragraph', id, parent, cell, text);
+const table = (id: string, rows: string[], cols: string[], extra: Partial<Block> = {}): Block => ({
+  ...createBlock('table', '', { id }),
+  rowIds: rows,
+  colIds: cols,
+  ...extra,
+});
+const doc = (...blocks: Block[]): RichDoc => ({ blocks });
+const text = (x: Block) => x.inlines.map((r) => r.text).join('');
+
+// Parsers mint fresh ids: compare structure with parents mapped to the parent's
+// index and cells to [row, column] indexes in their table.
+const shape = (d: RichDoc) => {
+  const at = new Map(d.blocks.map((x, i) => [x.id, i]));
+  const byId = new Map(d.blocks.map((x) => [x.id, x]));
+  return d.blocks.map((x) => {
+    const t = x.parent !== undefined ? byId.get(x.parent) : undefined;
+    const [r, c] = x.cell?.split(':') ?? [];
+    return {
+      type: x.type,
+      text: x.type === 'table' ? '' : text(x),
+      ...(x.parent !== undefined ? { parent: at.get(x.parent) } : {}),
+      ...(t?.type === 'table' ? { cell: [t.rowIds!.indexOf(r), t.colIds!.indexOf(c)] } : {}),
+      ...(x.type === 'table'
+        ? { rows: x.rowIds!.length, cols: x.colIds!.length, headerRow: x.headerRow === true }
+        : {}),
+      ...(x.depth ? { depth: x.depth } : {}),
+    };
+  });
+};
+/** Cell texts of the first table, row-major: each cell's blocks' texts joined by '/'. */
+const grid = (d: RichDoc): string[][] => {
+  const t = d.blocks.find((x) => x.type === 'table')!;
+  return t.rowIds!.map((r) =>
+    t.colIds!.map((c) =>
+      d.blocks
+        .filter((x) => x.parent === t.id && x.cell === `${r}:${c}`)
+        .map(text)
+        .join('/'),
+    ),
+  );
+};
+
+const T22 = doc(
+  table('t', ['r1', 'r2'], ['c1', 'c2'], { headerRow: true }),
+  p('a', 'r1:c1', 'Name'),
+  p('b', 'r1:c2', 'Qty'),
+  p('c', 'r2:c1', 'Apples'),
+  p('d', 'r2:c2', '3'),
+);
+
+describe('toHtml — tables', () => {
+  it('emits thead with scoped th for the header row and inline-only plain cells', () => {
+    expect(toHtml(T22)).toBe(
+      '<table data-table><thead><tr><th scope="col">Name</th><th scope="col">Qty</th></tr></thead>' +
+        '<tbody><tr><td>Apples</td><td>3</td></tr></tbody></table>',
+    );
+  });
+  it('emits a colgroup from valid colWidths only', () => {
+    const d = doc(
+      table('t', ['r'], ['c1', 'c2', 'c3'], {
+        colWidths: { c1: 0.25, c2: Number.NaN, c3: 'x' as unknown as number },
+      }),
+    );
+    expect(toHtml(d)).toBe(
+      '<table data-table><colgroup><col style="width:25%"><col><col></colgroup>' +
+        '<tbody><tr><td></td><td></td><td></td></tr></tbody></table>',
+    );
+    const none = doc(table('t', ['r'], ['c'], { colWidths: { c: -1 } }));
+    expect(toHtml(none)).not.toContain('colgroup');
+  });
+  it('keeps rich cell content as block HTML and groups cells row-major whatever the flat order', () => {
+    const d = doc(
+      table('t', ['r1', 'r2'], ['c1']),
+      p('z', 'r2:c1', 'second'),
+      b('bullet_item', 'l1', 't', 'r1:c1', 'one'),
+      b('bullet_item', 'l2', 't', 'r1:c1', 'two'),
+    );
+    expect(toHtml(d)).toBe(
+      '<table data-table><tbody><tr><td><ul><li>one</li><li>two</li></ul></td></tr>' +
+        '<tr><td>second</td></tr></tbody></table>',
+    );
+  });
+  it('reads malformed grids tolerantly: stale cells hidden, duplicate ids once, no cell = first cell', () => {
+    const d = doc(
+      table('t', ['r', 'r'], ['c', 'c', 'd']),
+      p('gone', 'x:c'),
+      b('paragraph', 'nocell', 't', undefined, 'first'),
+      p('e', 'r:d'),
+    );
+    expect(toHtml(d)).toBe(
+      '<table data-table><tbody><tr><td>first</td><td>e</td></tr></tbody></table>',
+    );
+  });
+  it('a table with no rows or columns emits nothing (its content is hidden, as rendered)', () => {
+    const d = doc(b('paragraph', 'x'), table('t', [], ['c']), p('a', ':c'), b('paragraph', 'y'));
+    expect(toHtml(d)).toBe('<p>x</p><p>y</p>');
+    expect(toHtml(doc({ ...table('t', [], []), rowIds: 'bad' as unknown as string[] }))).toBe('');
+  });
+  it('escapes cell text and drops unsafe links', () => {
+    const d = doc(table('t', ['r'], ['c']), {
+      ...p('a', 'r:c'),
+      inlines: [{ text: '<b>', marks: [{ type: 'link', href: 'javascript:alert(1)' }] }],
+    });
+    expect(toHtml(d)).toBe('<table data-table><tbody><tr><td>&lt;b&gt;</td></tr></tbody></table>');
+  });
+});
+
+describe('fromHtml — table import', () => {
+  it('round-trips toHtml output (header row, widths, rich cells)', () => {
+    const d = doc(
+      table('t', ['r1', 'r2'], ['c1', 'c2'], {
+        headerRow: true,
+        colWidths: { c1: 0.25, c2: 0.75 },
+      }),
+      p('a', 'r1:c1', 'H1'),
+      p('b', 'r1:c2', 'H2'),
+      b('bullet_item', 'l1', 't', 'r2:c1', 'one'),
+      b('paragraph', 'l2', 't', 'r2:c1', 'after'),
+      p('d', 'r2:c2', ''),
+      b('paragraph', 'x'),
+    );
+    const back = fromHtml(toHtml(d));
+    expect(shape(back)).toEqual(shape(d));
+    const t = back.blocks[0];
+    expect(Object.values(t.colWidths!)).toEqual([0.25, 0.75]);
+  });
+  it('drops nothing of the old table-tag drop list besides colgroup', () => {
+    const d = fromHtml('<p>a</p><table><tr><td>t</td></tr></table><p>b</p>');
+    expect(d.blocks.map((x) => x.type)).toEqual(['paragraph', 'table', 'paragraph', 'paragraph']);
+    expect(grid(d)).toEqual([['t']]);
+  });
+  it('imports a Google Sheets clipboard table (wrapper element, colgroup px widths, no header)', () => {
+    const html =
+      '<meta charset="utf-8"><google-sheets-html-origin><style type="text/css"><!--td {border: 1px solid #cccccc;}--></style>' +
+      '<table xmlns="http://www.w3.org/1999/xhtml" cellspacing="0" cellpadding="0" dir="ltr" border="1" style="table-layout:fixed;font-size:10pt">' +
+      '<colgroup><col width="100"/><col width="300"/></colgroup><tbody>' +
+      '<tr style="height:21px;"><td style="overflow:hidden;padding:2px 3px" data-sheets-value="{&quot;1&quot;:2,&quot;2&quot;:&quot;Name&quot;}">Name</td>' +
+      '<td style="font-weight:bold;">Qty</td></tr>' +
+      '<tr style="height:21px;"><td>Apples</td><td data-sheets-value="{&quot;1&quot;:3,&quot;3&quot;:3}">3</td></tr>' +
+      '</tbody></table></google-sheets-html-origin>';
+    const d = fromHtml(html);
+    expect(d.blocks[0].type).toBe('table');
+    expect(d.blocks[0].headerRow).toBeUndefined();
+    expect(Object.values(d.blocks[0].colWidths!)).toEqual([0.25, 0.75]);
+    expect(grid(d)).toEqual([
+      ['Name', 'Qty'],
+      ['Apples', '3'],
+    ]);
+    const qty = d.blocks.find((x) => text(x) === 'Qty')!;
+    expect(qty.inlines[0].marks).toEqual([{ type: 'bold' }]);
+  });
+  it('imports a Google Docs clipboard table (font-weight:normal <b> wrapper, cell paragraphs)', () => {
+    const html =
+      '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1a2b"><div dir="ltr" style="margin-left:0pt;" align="left">' +
+      '<table style="border:none;border-collapse:collapse;"><colgroup><col width="301" /><col width="301" /></colgroup><tbody>' +
+      '<tr style="height:0pt"><td style="border-left:solid #000000 1pt;padding:5pt"><p dir="ltr" style="line-height:1.2"><span style="font-weight:700;">Head</span></p></td>' +
+      '<td><p dir="ltr"><span style="font-weight:400;">Two</span></p></td></tr>' +
+      '<tr><td><p dir="ltr"><a href="https://example.com"><span>link</span></a></p><p dir="ltr"><span>more</span></p></td><td><br></td></tr>' +
+      '</tbody></table></div></b>';
+    const d = fromHtml(html);
+    expect(d.blocks[0].type).toBe('table');
+    expect(grid(d)).toEqual([
+      ['Head', 'Two'],
+      ['link/more', ''],
+    ]);
+    const head = d.blocks.find((x) => text(x) === 'Head')!;
+    expect(head.inlines[0].marks).toEqual([{ type: 'bold' }]);
+    const two = d.blocks.find((x) => text(x) === 'Two')!;
+    expect(two.inlines[0].marks).toEqual([]); // the wrapper <b> is not bold
+    const link = d.blocks.find((x) => text(x) === 'link')!;
+    expect(link.inlines[0].marks).toEqual([{ type: 'link', href: 'https://example.com' }]);
+    expect(Object.values(d.blocks[0].colWidths!)).toEqual([0.5, 0.5]);
+  });
+  it('imports a Word clipboard table (td width + pt style, MsoNormal paragraphs, o:p)', () => {
+    const html =
+      '<table class=MsoTableGrid border=1 cellspacing=0 cellpadding=0 style="border-collapse:collapse;border:none">' +
+      '<tr><td width=200 valign=top style="width:150pt;border:solid windowtext 1.0pt"><p class=MsoNormal><b>H1<o:p></o:p></b></p></td>' +
+      '<td width=400 valign=top style="width:300pt"><p class=MsoNormal><b>H2</b><o:p></o:p></p></td></tr>' +
+      '<tr><td width=200 style="width:150pt"><p class=MsoNormal>x<o:p></o:p></p></td><td width=400 style="width:300pt"><p class=MsoNormal><o:p>&nbsp;</o:p></p></td></tr>' +
+      '</table>';
+    const d = fromHtml(html);
+    expect(d.blocks[0].type).toBe('table');
+    const w = Object.values(d.blocks[0].colWidths!);
+    expect(w[0]).toBeCloseTo(1 / 3);
+    expect(w[1]).toBeCloseTo(2 / 3);
+    expect(grid(d)[0]).toEqual(['H1', 'H2']);
+    expect(grid(d)[1][0]).toBe('x');
+  });
+  it('a first row of <th> or a <thead> sets headerRow; a plain first row does not', () => {
+    expect(
+      fromHtml('<table><tr><th>a</th><th>b</th></tr><tr><td>c</td><td>d</td></tr></table>')
+        .blocks[0].headerRow,
+    ).toBe(true);
+    expect(
+      fromHtml(
+        '<table><thead><tr><td>a</td></tr></thead><tbody><tr><td>c</td></tr></tbody></table>',
+      ).blocks[0].headerRow,
+    ).toBe(true);
+    expect(
+      fromHtml('<table><tr><th>a</th><td>b</td></tr></table>').blocks[0].headerRow,
+    ).toBeUndefined();
+  });
+  it('reads thead before tbody before tfoot and keeps a caption as a paragraph before the table', () => {
+    const d = fromHtml(
+      '<table><caption>Cap</caption><tfoot><tr><td>f</td></tr></tfoot><tbody><tr><td>b</td></tr></tbody><thead><tr><th>h</th></tr></thead></table>',
+    );
+    expect(d.blocks.slice(0, 2).map((x) => x.type)).toEqual(['paragraph', 'table']);
+    expect(text(d.blocks[0])).toBe('Cap');
+    expect(grid(d)).toEqual([['h'], ['b'], ['f']]);
+  });
+  it('expands colspan / rowspan into empty cells (merged cells are not modelled)', () => {
+    const d = fromHtml(
+      '<table><tr><td colspan="2">a</td></tr><tr><td rowspan="2">b</td><td>c</td></tr><tr><td>d</td></tr><tr><td rowspan="9">e</td><td colspan="0">f</td></tr></table>',
+    );
+    expect(grid(d)).toEqual([
+      ['a', ''],
+      ['b', 'c'],
+      ['', 'd'],
+      ['e', 'f'],
+    ]);
+    // Every cell holds at least one block (well-formed import).
+    const t = d.blocks[0];
+    for (const r of t.rowIds!)
+      for (const c of t.colIds!)
+        expect(d.blocks.some((x) => x.parent === t.id && x.cell === `${r}:${c}`)).toBe(true);
+  });
+  it('caps a hostile colspan', () => {
+    const d = fromHtml('<table><tr><td colspan="100000">a</td></tr></table>');
+    expect(d.blocks[0].colIds!.length).toBeLessThanOrEqual(64);
+  });
+  it('flattens a table nested in a cell to paragraphs (one per row, cells space-joined)', () => {
+    const d = fromHtml(
+      '<table><tr><td>x<table><tr><td>1</td><td><b>2</b></td></tr><tr><td>3</td><td>4</td></tr></table></td></tr></table>',
+    );
+    expect(d.blocks.filter((x) => x.type === 'table')).toHaveLength(1);
+    expect(grid(d)).toEqual([['x/1 2/3 4']]);
+    // Also below a container inside the cell.
+    const deep = fromHtml(
+      '<table><tr><td><aside><table><tr><td>q</td></tr></table></aside></td></tr></table>',
+    );
+    expect(deep.blocks.filter((x) => x.type === 'table')).toHaveLength(1);
+    expect(deep.blocks.map((x) => x.type)).toEqual(['table', 'callout', 'paragraph']);
+    expect(text(deep.blocks[2])).toBe('q');
+  });
+  it('images in cells become attachments in cells; unsafe image / link targets are dropped', () => {
+    const d = fromHtml(
+      '<table><tr><td><img src="https://x.test/a.png" alt="A"></td><td><img src="javascript:1"><a href="javascript:alert(1)">t</a></td></tr></table>',
+    );
+    const img = d.blocks.find((x) => x.type === 'attachment')!;
+    expect(img).toMatchObject({ parent: d.blocks[0].id, src: 'https://x.test/a.png', alt: 'A' });
+    expect(img.cell).toBe(`${d.blocks[0].rowIds![0]}:${d.blocks[0].colIds![0]}`);
+    expect(d.blocks.filter((x) => x.type === 'attachment')).toHaveLength(1);
+    expect(d.blocks.find((x) => text(x) === 't')!.inlines[0].marks).toEqual([]);
+  });
+  it('ignores invalid / mixed widths', () => {
+    const bad = [
+      '<table><colgroup><col width="abc"><col width="10"></colgroup><tr><td>a</td><td>b</td></tr></table>',
+      '<table><tr><td width="-5">a</td><td width="5">b</td></tr></table>',
+      '<table><tr><td width="50%">a</td><td width="100">b</td></tr></table>',
+      `<table><tr><td width="${'9'.repeat(400)}">a</td><td width="1">b</td></tr></table>`,
+      '<table><tr><td width="10">a</td><td>b</td></tr></table>',
+    ];
+    for (const html of bad) expect(fromHtml(html).blocks[0].colWidths).toBeUndefined();
+  });
+  it('reads a table inside a toggle with the right parents, and an empty table not at all', () => {
+    const d = fromHtml('<details><summary>S</summary><table><tr><td>a</td></tr></table></details>');
+    expect(shape(d)).toEqual([
+      { type: 'toggle', text: 'S' },
+      { type: 'table', text: '', parent: 0, rows: 1, cols: 1, headerRow: false },
+      { type: 'paragraph', text: 'a', parent: 1, cell: [0, 0] },
+    ]);
+    expect(fromHtml('<p>x</p><table></table>').blocks.map((x) => x.type)).toEqual(['paragraph']);
+  });
+  it("imports the editor's own table markup (not as a toggle)", () => {
+    const d = fromHtml(
+      '<div data-container-id="t1" data-table><div role="region" aria-label="Table" tabindex="0"><table><tbody><tr><td data-cell="r:c"><p data-block-id="x">v</p></td></tr></tbody></table></div></div>',
+    );
+    expect(d.blocks.map((x) => x.type)).toEqual(['table', 'paragraph']);
+    expect(grid(d)).toEqual([['v']]);
+  });
+  it('a table under the container depth cap is lifted, text kept', () => {
+    const html =
+      '<aside>'.repeat(20) + '<table><tr><td>deep</td></tr></table>' + '</aside>'.repeat(20);
+    const d = fromHtml(html);
+    expect(d.blocks.some((x) => text(x) === 'deep')).toBe(true);
+  });
+});
+
+describe('Markdown — tables', () => {
+  it('writes a GFM pipe table when the header row is on and every cell is a plain paragraph', () => {
+    const d = doc(
+      table('t', ['r1', 'r2'], ['c1', 'c2'], { headerRow: true }),
+      p('a', 'r1:c1', 'Name'),
+      p('b', 'r1:c2', 'a|b'),
+      { ...p('c', 'r2:c1'), inlines: [{ text: 'x|y', marks: [{ type: 'code' }] }] },
+      p('d', 'r2:c2', ''),
+    );
+    expect(toMarkdown(d)).toBe('| Name | a\\|b |\n| --- | --- |\n| `x\\|y` |  |');
+    const back = fromMarkdown(toMarkdown(d));
+    expect(shape(back)).toEqual(shape(d));
+    expect(back.blocks[3].inlines[0]).toEqual({ text: 'x|y', marks: [{ type: 'code' }] });
+  });
+  it('writes raw HTML for a header-less or rich table, and both import back', () => {
+    const plain = doc(table('t', ['r'], ['c1', 'c2']), p('a', 'r:c1'), p('b', 'r:c2'));
+    expect(toMarkdown(plain)).toBe(toHtml(plain));
+    expect(shape(fromMarkdown(toMarkdown(plain)))).toEqual(shape(plain));
+    const rich = doc(
+      b('paragraph', 'before'),
+      table('t', ['r1', 'r2'], ['c'], { headerRow: true }),
+      p('h', 'r1:c'),
+      b('bullet_item', 'l', 't', 'r2:c', 'item'),
+      b('code_block', 'k', 't', 'r2:c', '```\n\n</table>\n  x'),
+      b('paragraph', 'after'),
+    );
+    const md = toMarkdown(rich);
+    expect(md).toContain('<table data-table>');
+    expect(shape(fromMarkdown(md))).toEqual(shape(rich));
+  });
+  it('keeps a raw table inside a callout', () => {
+    const d = doc(
+      { ...createBlock('callout', '', { id: 'k' }), tone: 'info' },
+      { ...table('t', ['r'], ['c']), parent: 'k' },
+      p('a', 'r:c'),
+    );
+    expect(shape(fromMarkdown(toMarkdown(d)))).toEqual(shape(d));
+  });
+});
+
+describe('mdToHtml — tables', () => {
+  it('converts a GFM table (alignment ignored, rows padded / truncated to the header)', () => {
+    expect(mdToHtml('| a | *b* |\n|:--|--:|\n| 1 |\n| 2 | 3 | 4 |\nafter\n\nnext')).toBe(
+      '<table><thead><tr><th>a</th><th><em>b</em></th></tr></thead><tbody>' +
+        '<tr><td>1</td><td></td></tr><tr><td>2</td><td>3</td></tr><tr><td>after</td><td></td></tr></tbody></table><p>next</p>',
+    );
+    expect(mdToHtml('a | b\n--- | ---')).toBe(
+      '<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody></tbody></table>',
+    );
+  });
+  it('needs a matching delimiter row with a pipe', () => {
+    expect(mdToHtml('a | b\nc | d')).toBe('<p>a | b c | d</p>');
+    expect(mdToHtml('a\n---')).toBe('<p>a</p><hr>');
+    expect(mdToHtml('| a | b |\n| --- |')).toBe('<p>| a | b | | --- |</p>');
+  });
+  it('passes a raw <table> block through, ending at its matching close', () => {
+    expect(
+      mdToHtml('<table><tr><td><table><tr><td>i</td></tr></table></td></tr></table>tail\n\n*x*'),
+    ).toBe(
+      '<table><tr><td><table><tr><td>i</td></tr></table></td></tr></table><p>tail</p><p><em>x</em></p>',
+    );
+    expect(mdToHtml('<table>\n<tr><td>a</td></tr>\n\n<tr><td>b</td></tr>')).toBe(
+      '<table>\n<tr><td>a</td></tr>\n\n<tr><td>b</td></tr>',
+    );
+  });
+  it('escapes tags a raw table could use to swallow what follows', () => {
+    const html = mdToHtml(
+      '<table><tr><td><plaintext><!--<script>x</script></td></tr></table>\n\nafter',
+    );
+    expect(html).not.toMatch(/<(plaintext|script|!--)/i);
+    const d = fromMarkdown('<table><tr><td><plaintext></td></tr></table>\n\nafter');
+    expect(d.blocks.map(text)).toContain('after');
+  });
+  it('a <table> inside a fenced code block stays code', () => {
+    expect(mdToHtml('```\n<table>\n```')).toBe('<pre><code>&lt;table&gt;</code></pre>');
+  });
+  it('a raw table interrupts a paragraph', () => {
+    expect(mdToHtml('para\n<table><tr><td>a</td></tr></table>')).toBe(
+      '<p>para</p><table><tr><td>a</td></tr></table>',
+    );
+  });
+});
