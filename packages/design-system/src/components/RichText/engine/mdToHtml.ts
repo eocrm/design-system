@@ -93,8 +93,20 @@ interface TableTags {
 function tableTags(lines: string[]): TableTags {
   const t: TableTags = { line: [], start: [], end: [], close: [], match: [], byLine: [] };
   const open: number[] = [];
+  // Fenced lines (delimiters included) hold no tags: a `</table>` in a later
+  // code block must not close an unterminated table above it.
+  let fence: string | null = null;
   lines.forEach((l, j) => {
     t.byLine.push([]);
+    if (fence !== null) {
+      if (l.startsWith(fence)) fence = null;
+      return;
+    }
+    const f = /^(```|~~~)/.exec(l);
+    if (f) {
+      fence = f[1];
+      return;
+    }
     for (const m of l.matchAll(RAW_TABLE_TAG_RE)) {
       if (!TABLE_TAG_RE.test(m[0])) continue;
       const k = t.line.length;
@@ -390,10 +402,9 @@ function convert(md: string, d: number): string {
     if (TABLE_OPEN_RE.test(line)) {
       // Raw <table> block: passed through (see RAW_TABLE_TAG_RE; a tag split
       // over lines is escaped to text) up to its matching </table>, blank lines
-      // included (an HTML block's content is not Markdown, so fences inside it
-      // aren't parsed either). Text after the close on that line goes back to
-      // the loop. Unterminated → it ends at the first blank line (CommonMark
-      // type 6).
+      // included. Text after the close on that line goes back to the loop.
+      // Unterminated → it ends at the first blank line (CommonMark type 6). A
+      // </table> in a fenced block never matches (tableTags skips fenced lines).
       tags ??= tableTags(lines);
       // This opener: the first table tag left on line i (an earlier table may
       // have cut the line's start off).

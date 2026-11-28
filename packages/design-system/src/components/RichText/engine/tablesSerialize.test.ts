@@ -388,6 +388,12 @@ describe('mdToHtml — tables', () => {
   it('a <table> inside a fenced code block stays code', () => {
     expect(mdToHtml('```\n<table>\n```')).toBe('<pre><code>&lt;table&gt;</code></pre>');
   });
+  it('an unclosed <table> does not pair with a </table> inside a later fence', () => {
+    const html = mdToHtml('<table>…\n\n# Heading\n\ntext\n\n```html\n</table>\n```');
+    expect(html).toBe(
+      '<table>…</table><h1>Heading</h1><p>text</p><pre><code class="language-html">&lt;/table&gt;</code></pre>',
+    );
+  });
   it('a raw table interrupts a paragraph', () => {
     expect(mdToHtml('para\n<table><tr><td>a</td></tr></table>')).toBe(
       '<p>para</p><table><tr><td>a</td></tr></table>',
