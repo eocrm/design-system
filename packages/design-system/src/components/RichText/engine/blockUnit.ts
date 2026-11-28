@@ -157,8 +157,9 @@ export function insertEmptyBlockBelow(
 /**
  * Move the unit anchored at `blockId` so its first block lands at array index
  * `target` (coordinates of the CURRENT array), as a child of container
- * `parentId` (undefined = top level). Only the unit's head is re-parented;
- * descendants keep their `parent`. The caller picks a `target` inside
+ * `parentId` (undefined = top level). The unit's top level is re-parented (the
+ * head, plus a list head's deeper items, which share its parent); blocks nested
+ * inside a moved container keep their `parent`. The caller picks a `target` inside
  * `parentId`'s body. The moved unit's top depth is clamped to a value valid
  * for its new predecessor in that sibling group (`prevListDepth + 1`, else 0);
  * descendants shift by the same delta. No-op (same doc ref) when `target` falls
@@ -186,7 +187,12 @@ export function moveBlockUnitToIndex(
     return { doc, selection: collapsed(blockId) };
   }
 
-  let adjusted = [withParent(moving[0], parentId), ...moving.slice(1)];
+  // Re-parent the unit's top level: the head plus any block sharing its old
+  // effective parent (a list head's deeper items are siblings, not children).
+  const oldParent = resolveTree(blocks).parent;
+  let adjusted = moving.map((b, k) =>
+    oldParent[u.start + k] === oldParent[u.start] ? withParent(b, parentId) : b,
+  );
   if (isListItem(moving[0])) {
     const prev = insertAt - 1;
     // Clamp against the predecessor's EFFECTIVE depth (what the renderer shows),

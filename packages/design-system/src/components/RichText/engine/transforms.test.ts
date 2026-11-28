@@ -660,4 +660,43 @@ describe('container-aware transforms', () => {
     const d: RichDoc = { blocks: [{ ...blk('toggle', 't'), defaultOpen: true }] };
     expect(setBlockType(d, 't', { type: 'paragraph' }).doc.blocks[0].defaultOpen).toBeUndefined();
   });
+  it('deleteRange starting on a callout snaps to its first text descendant', () => {
+    const d: RichDoc = {
+      blocks: [
+        blk('callout', 'c'),
+        blk('paragraph', 'a', 'c'),
+        blk('paragraph', 'x', undefined, 'xyz'),
+      ],
+    };
+    const r = deleteRange(d, span(at('c', 0), at('x', 1)));
+    expect(ids(r.doc)).toEqual(['c', 'a', 'x']);
+    expect(texts(r.doc)).toEqual(['', '', 'yz']);
+    expect(r.doc.blocks[0].inlines).toEqual(d.blocks[0].inlines);
+    expect(r.selection).toEqual(collapsedAt('a', 0));
+  });
+  it('deleteRange ending on a callout snaps to its last text descendant', () => {
+    const d: RichDoc = {
+      blocks: [
+        blk('paragraph', 's'),
+        blk('callout', 'c'),
+        blk('paragraph', 'a', 'c'),
+        blk('paragraph', 'b', 'c'),
+      ],
+    };
+    const r = deleteRange(d, span(at('s', 0), at('c', 0)));
+    expect(ids(r.doc)).toEqual(['s', 'c', 'b']);
+    expect(texts(r.doc)).toEqual(['', '', '']);
+  });
+  it('deleteRange starting on a text-less callout never merges into it', () => {
+    const d: RichDoc = {
+      blocks: [
+        blk('callout', 'c'),
+        blk('divider', 'v', 'c'),
+        blk('paragraph', 'x', undefined, 'xyz'),
+      ],
+    };
+    const r = deleteRange(d, span(at('c', 0), at('x', 1)));
+    expect(r.doc.blocks.find((b) => b.id === 'c')!.inlines).toEqual(d.blocks[0].inlines);
+    expect(texts(r.doc)).toContain('yz');
+  });
 });

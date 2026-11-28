@@ -14,7 +14,7 @@ import {
 } from './position';
 import { isVoidBlock } from './attachment';
 import { isListItem } from './listDepths';
-import { isContainer, parentChain, resolveTree, withParent } from './containers';
+import { isContainer, parentChain, resolveTree, subtreeEnd, withParent } from './containers';
 
 function collapsed(point: Point): Range {
   return collapsedRange(point.blockId, point.offset);
@@ -108,9 +108,35 @@ export function deleteRange(doc: RichDoc, range: Range): { doc: RichDoc; selecti
   if (start.blockId === end.blockId && start.offset === end.offset) {
     return { doc, selection: collapsed(start) };
   }
-  const si = findBlockIndex(doc, start.blockId);
-  const ei = findBlockIndex(doc, end.blockId);
+  let si = findBlockIndex(doc, start.blockId);
+  let ei = findBlockIndex(doc, end.blockId);
   if (si === -1 || ei === -1) return { doc, selection: collapsed(start) };
+  // A callout holds no text: an endpoint on one snaps to its first (start) / last
+  // (end) text descendant, as if the user had selected that text. Without one
+  // (or if snapping would cross the other end) the callout end stays put and
+  // nothing is merged into it.
+  const textIn = (i: number, last: boolean): number => {
+    const end = subtreeEnd(doc, i);
+    const isText = (b: Block) => !isVoidBlock(b) && b.type !== 'callout';
+    for (let k = last ? end - 1 : i + 1; k > i && k < end; k += last ? -1 : 1) {
+      if (isText(doc.blocks[k])) return k;
+    }
+    return -1;
+  };
+  if (doc.blocks[si].type === 'callout') {
+    const t = textIn(si, false);
+    if (t !== -1 && t <= ei) {
+      si = t;
+      start = { blockId: doc.blocks[t].id, offset: 0 };
+    }
+  }
+  if (doc.blocks[ei].type === 'callout') {
+    const t = textIn(ei, true);
+    if (t !== -1 && t >= si) {
+      ei = t;
+      end = { blockId: doc.blocks[t].id, offset: blockLength(doc.blocks[t]) };
+    }
+  }
   // Snap endpoints out of any mention run they bisect, so a partial selection (or
   // a one-char backspace/forward-delete at a chip edge) removes the whole chip.
   start = { ...start, offset: snapStartOffset(doc.blocks[si], start.offset) };
@@ -125,7 +151,9 @@ export function deleteRange(doc: RichDoc, range: Range): { doc: RichDoc; selecti
     : sliceInlines(endBlock.inlines, end.offset, blockLength(endBlock));
   const selection = collapsed({ blockId: startBlock.id, offset: startVoid ? 0 : start.offset });
   const { parent } = resolveTree(doc.blocks);
-  const merge = si === ei || (parent[si] === parent[ei] && !isContainer(endBlock));
+  const merge =
+    si === ei ||
+    (parent[si] === parent[ei] && !isContainer(endBlock) && startBlock.type !== 'callout');
 
   if (!merge) {
     // Keep the containers that enclose the end block; everything else between goes.
@@ -136,7 +164,9 @@ export function deleteRange(doc: RichDoc, range: Range): { doc: RichDoc; selecti
       .map((b) => (blockLength(b) > 0 ? { ...b, inlines: [{ text: '', marks: [] }] } : b));
     const startTrim: Block = startVoid
       ? withParent(createBlock('paragraph', '', { id: startBlock.id }), startBlock.parent)
-      : { ...startBlock, inlines: normalizeInlines(startInlines) };
+      : startBlock.type === 'callout'
+        ? startBlock
+        : { ...startBlock, inlines: normalizeInlines(startInlines) };
     const endTrim: Block[] = endVoid
       ? []
       : [{ ...endBlock, inlines: normalizeInlines(endInlines) }];

@@ -258,4 +258,28 @@ describe('container units', () => {
     const r = insertEmptyBlockBelow(base(), 'a');
     expect(r.doc.blocks[2].parent).toBe('c');
   });
+  it('a nested list moved into a callout keeps its descendants with it', () => {
+    const d = doc([
+      callout('c'),
+      cp('a', 'c'),
+      cp('b', 'c'),
+      createBlock('bullet_item', 'l0', { id: 'l0', depth: 0 }),
+      createBlock('bullet_item', 'l1', { id: 'l1', depth: 1 }),
+    ]);
+    const r = moveBlockUnitToIndex(d, 'l0', 2, 'c');
+    expect(ids(r.doc)).toEqual(['c', 'a', 'l0', 'l1', 'b']);
+    expect(parents(r.doc)).toEqual([undefined, 'c', 'c', 'c', 'c']);
+  });
+  it('a nested list moved out of a callout takes its descendants along', () => {
+    const d = doc([
+      callout('c'),
+      createBlock('bullet_item', 'l0', { id: 'l0', depth: 0, parent: 'c' }),
+      createBlock('bullet_item', 'l1', { id: 'l1', depth: 1, parent: 'c' }),
+      cp('b', 'c'),
+      cp('x'),
+    ]);
+    const r = moveBlockUnitToIndex(d, 'l0', 5);
+    expect(ids(r.doc)).toEqual(['c', 'b', 'x', 'l0', 'l1']);
+    expect(parents(r.doc)).toEqual([undefined, 'c', undefined, undefined, undefined]);
+  });
 });
