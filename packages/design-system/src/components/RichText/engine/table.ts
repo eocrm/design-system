@@ -16,6 +16,7 @@ import {
   bodyOf,
   calloutCaret,
   cellCaret,
+  MIN_COLUMN_WIDTH,
   idList,
   isContainer,
   outermostTable,
@@ -280,4 +281,20 @@ export function deleteTable(doc: RichDoc, tableId: string): Result {
   return findTable(doc, tableId)
     ? removeBlockUnit(doc, tableId)
     : { doc, selection: collapsedRange(tableId) };
+}
+
+/**
+ * INTERNAL. Move the border between column `k` and column `k + 1` by `delta` (a
+ * fraction of the table; positive = column `k` wider): the two columns trade
+ * width, both clamped at `MIN_COLUMN_WIDTH`, so the total is unchanged. The
+ * last column has no such border (the table edge): `widths` come back as is.
+ */
+export function resizeColumn(widths: number[], k: number, delta: number): number[] {
+  if (k < 0 || k + 1 >= widths.length) return widths;
+  const pair = widths[k] + widths[k + 1];
+  const grown = Math.min(pair - MIN_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, widths[k] + delta));
+  const out = widths.slice();
+  out[k] = grown;
+  out[k + 1] = pair - grown;
+  return out;
 }

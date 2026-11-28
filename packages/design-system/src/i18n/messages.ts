@@ -1184,7 +1184,7 @@ export interface Messages {
     checklistItem: string;
     /** Hidden accessible name of a read-only toggle whose summary line is empty. */
     toggleUntitled: string;
-    /** Accessible name of a read-only table's horizontally scrolling, focusable region. */
+    /** "Table": a read-only table's scroll region name, the editor's table toolbar name, and the toolbar dropdown / slash-menu item. */
     table: string;
     /** Visually hidden name of a read-only table header cell with no text (never an unnamed header). */
     tableEmptyHeader: string;
@@ -1347,6 +1347,28 @@ export interface Messages {
     slashCalloutHint: string;
     /** Slash-menu hint under "Toggle". */
     slashToggleHint: string;
+    /** Slash-menu hint under "Table". */
+    slashTableHint: string;
+    /** ⠿ block-menu item that inserts a table below the block. */
+    blockInsertTable: string;
+    /** Table toolbar: add a row above the caret's row. */
+    tableAddRowAbove: string;
+    /** Table toolbar: add a row below the caret's row. */
+    tableAddRowBelow: string;
+    /** Table toolbar: add a column to the left of the caret's column (physical; in RTL that is after it). */
+    tableAddColumnLeft: string;
+    /** Table toolbar: add a column to the right of the caret's column (physical; in RTL that is before it). */
+    tableAddColumnRight: string;
+    /** Table toolbar: delete the caret's row (the last one deletes the table). */
+    tableDeleteRow: string;
+    /** Table toolbar: delete the caret's column (the last one deletes the table). */
+    tableDeleteColumn: string;
+    /** Table toolbar toggle (aria-pressed): the first row is a header row. */
+    tableHeaderRow: string;
+    /** Table toolbar: delete the whole table. */
+    tableDelete: string;
+    /** aria-label of a column-resize separator on a column's inline-end border. */
+    tableResizeColumn: string;
     /** Block-menu item on a callout / toggle that lifts its blocks out and removes it. */
     unwrap: string;
     /** Block-menu submenu on a callout: its tone. */

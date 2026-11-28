@@ -418,3 +418,52 @@
 .codeLanguagePicker {
   z-index: var(--z-overlay-floating);
 }
+
+// The table toolbar (RichTextTableToolbar), shown above the caret's table.
+// Positioned by Floating UI's inline `floatingStyles` (so `position`/offsets
+// are NOT set here); a compact bordered bar like the main toolbar.
+.tableToolbar {
+  @include touch-dense-group;
+
+  z-index: var(--z-overlay-floating);
+  display: flex;
+  align-items: center;
+  gap: var(--space-05);
+  padding: var(--space-05);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-md);
+}
+
+// Column-resize handle (RichTextTable `resizable`): a thin strip straddling a
+// first-row cell's inline-end border, the full cell height. The cell is its
+// internal anchor (`position: relative`); the handle's `inset-*` is its own
+// anchoring inside the table chrome (like `.gutter`), not in-flow layout. Its
+// size comes from padding (no `width`, Rule 4); no text, so caret mapping
+// never sees it.
+.root [data-table-scroll] :is(th, td):has(> [data-col-resize]) {
+  position: relative;
+}
+
+.root [data-col-resize] {
+  @include touch-hit-area;
+
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: calc(-1 * var(--space-05));
+  z-index: 1;
+  padding-inline: var(--space-05);
+  cursor: col-resize;
+  touch-action: none; // claim touch drags so the page doesn't scroll instead
+}
+
+.root [data-col-resize]:hover {
+  background: var(--color-accent);
+}
+
+.root [data-col-resize]:focus-visible {
+  @include focus-ring(var(--ring-accent));
+
+  background: var(--color-accent);
+}

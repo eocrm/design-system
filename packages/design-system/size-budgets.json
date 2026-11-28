@@ -16,18 +16,18 @@
   },
   "rte": {
     "code": "import { RichTextEditor } from '@eocrm/design-system'; console.log(RichTextEditor);",
-    "jsGzip": 120000,
+    "jsGzip": 126000,
     "cssGzip": 12700
   },
   "i18n-en": {
     "code": "import { I18nProvider, Button } from '@eocrm/design-system'; console.log(I18nProvider, Button);",
-    "jsGzip": 9150,
+    "jsGzip": 9280,
     "cssGzip": 1920,
     "mustNotContain": ["Закрыть"]
   },
   "all": {
     "code": "import * as DS from '@eocrm/design-system'; console.log(DS);",
-    "jsGzip": 390600,
+    "jsGzip": 397400,
     "cssGzip": 88100
   },
   "global-css": {

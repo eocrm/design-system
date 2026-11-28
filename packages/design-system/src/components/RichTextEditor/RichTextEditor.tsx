@@ -25,6 +25,8 @@ import type {
 import { nextId, createBlock } from '../RichText/engine/model';
 import {
   calloutTone,
+  cellPos,
+  columnFractions,
   degradeContainers,
   gridIds,
   idList,
@@ -125,7 +127,18 @@ import {
   removeBlockUnit,
   insertEmptyBlockBelow,
 } from '../RichText/engine/blockUnit';
-import { addRow } from '../RichText/engine/table';
+import {
+  addColumn,
+  addRow,
+  createTable,
+  deleteColumn,
+  deleteRow,
+  deleteTable,
+  resizeColumn,
+  setColumnWidths,
+  toggleHeaderRow,
+} from '../RichText/engine/table';
+import { RichTextTableToolbar, type TableAction } from './RichTextTableToolbar';
 import { RichTextBlockControls } from './RichTextBlockControls';
 import { RichTextAttachmentConfig } from './RichTextAttachmentConfig';
 import { RichTextCalloutIconPicker } from './RichTextCalloutIconPicker';
@@ -536,9 +549,10 @@ export interface RichTextEditorProps extends Omit<
    * Which container block types the user can CREATE (toolbar, block menu, slash
    * menu, input rules; pasted content of a disabled type degrades to its text).
    * `callout`: a toned note box holding blocks. `toggle`: a collapsible block —
-   * an editable summary line and a body of blocks. `table`: reserved; currently
-   * has no effect. Callouts and toggles already in `value` always render and
-   * stay editable whatever the flags. Turn a type on only once everything that
+   * an editable summary line and a body of blocks. `table`: a grid of cells,
+   * each holding blocks (inserted 3 × 3 with a header row; a table toolbar and
+   * column-resize handles appear while editing one). Containers already in
+   * `value` always render and stay editable whatever the flags. Turn a type on only once everything that
    * stores or syncs the doc handles it (`parent` links, the new block types).
    * @default {} (all off)
    */
@@ -593,6 +607,22 @@ function emptyContainerAtSelection(root: HTMLElement): EmptyBox | null {
   const node = root.ownerDocument.getSelection()?.anchorNode;
   return node ? emptyContainerAt(root, node) : null;
 }
+
+/** The table and cell holding the DOM selection's anchor (an empty cell's virtual paragraph too), or null. */
+function tableCaretAt(root: HTMLElement): { tableId: string; cell: string } | null {
+  const cell = cellElementAt(root, root.ownerDocument.getSelection()?.anchorNode ?? null);
+  const key = cell?.getAttribute('data-cell');
+  const tableId = cell?.closest('[data-table]')?.getAttribute('data-container-id');
+  return key != null && tableId ? { tableId, cell: key } : null;
+}
+
+const sameTableCaret = (
+  a: { tableId: string; cell: string } | null,
+  b: { tableId: string; cell: string } | null,
+) => a === b || (!!a && !!b && a.tableId === b.tableId && a.cell === b.cell);
+
+/** Whether `el` lays out right-to-left. */
+const isRtl = (el: Element) => getComputedStyle(el).direction === 'rtl';
 
 /**
  * Insert `text` at `point` carrying exactly `marks` (staged pending marks). The
@@ -795,6 +825,16 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // selection seen in it — restored when a pick commits (the picker holds focus).
     const [codeBlockId, setCodeBlockId] = useState<string | null>(null);
     const codeSelRef = useRef<RichRange | null>(null);
+    // The table cell holding the caret (drives the table toolbar), plus the last
+    // selection seen in a table — the toolbar's actions run against them while it
+    // holds focus (the live selection then reads null).
+    const [tableCaret, setTableCaret] = useState<{ tableId: string; cell: string } | null>(null);
+    const tableSelRef = useRef<RichRange | null>(null);
+    // Column-resize drag preview: the widths shown (not committed) mid-drag.
+    const [tablePreview, setTablePreview] = useState<{
+      tableId: string;
+      widths: Record<string, number>;
+    } | null>(null);
     // Escape arms this; the next Tab is then left to the browser (focus moves out).
     // Ref for the keydown handler, state for the floating-surface registration below.
     const escapeTabRef = useRef(false);
@@ -1283,12 +1323,12 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       const defaults = defaultSlashItems({
         t,
         hasUpload: !!upload,
-        containers: { callout: enabled.callout, toggle: enabled.toggle },
+        containers: { callout: enabled.callout, toggle: enabled.toggle, table: enabled.table },
       });
       return typeof slashMenu === 'object' && slashMenu.items
         ? slashMenu.items(defaults)
         : defaults;
-    }, [slashMenu, t, upload, enabled.callout, enabled.toggle]);
+    }, [slashMenu, t, upload, enabled.callout, enabled.toggle, enabled.table]);
     // Open the upload picker; `image` narrows the dialog to images unless `upload.accept` is set.
     const openPicker = useCallback((kind?: 'image' | 'file') => {
       const input = uploadInputRef.current;
@@ -1885,14 +1925,20 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           const inCode = b?.type === 'code_block' && sel.anchor.blockId === sel.focus.blockId;
           if (inCode) codeSelRef.current = sel;
           setCodeBlockId(inCode ? b.id : null);
+          const at = root ? tableCaretAt(root) : null;
+          if (at) tableSelRef.current = sel;
+          setTableCaret((prev) => (sameTableCaret(prev, at) ? prev : at));
           // A table cell captures Tab too (cell navigation), like a list item.
-          setCaretInList(
-            (!!b && isListItem(b)) ||
-              (!!root &&
-                !!cellElementAt(root, root.ownerDocument.getSelection()?.anchorNode ?? null)),
-          );
-        } else if (root && emptyContainerAtSelection(root)?.cell !== undefined)
-          setCaretInList(true);
+          setCaretInList((!!b && isListItem(b)) || !!at);
+        } else if (root) {
+          // No model point: an empty cell's virtual paragraph, else focus is
+          // elsewhere (the table toolbar) — keep the toolbar's cell.
+          const at = tableCaretAt(root);
+          if (at) {
+            setTableCaret((prev) => (sameTableCaret(prev, at) ? prev : at));
+            setCaretInList(true);
+          }
+        }
         if (toolbarOn) {
           setSelection(sel);
           if (sel != null) lastSelectionRef.current = sel;
@@ -2063,6 +2109,140 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       };
     }, [readOnly, usesShell, imageFigureIdAt]);
 
+    // Column resize (DS-97): `[data-col-resize]` separators on the first row's
+    // inner column borders. Keys and drags move the border between that column
+    // and the next (`resizeColumn`), each a single 'other' commit of `colWidths`
+    // that keeps the DOM selection (focus stays on the handle).
+    const resizeTarget = useCallback((handle: Element) => {
+      const box = handle.closest('[data-table]');
+      const tableId = box?.getAttribute('data-container-id');
+      const col = handle.getAttribute('data-col-resize');
+      const tbl = latest.current.value.blocks.find((b) => b.id === tableId && b.type === 'table');
+      if (!box || !tbl || col == null) return null;
+      const { cols } = gridIds(tbl);
+      const k = cols.indexOf(col);
+      return k === -1 ? null : { box, tbl, cols, k, rtl: isRtl(box) };
+    }, []);
+    const commitWidths = useCallback(
+      (tableId: string, cols: string[], widths: number[]) => {
+        const root = rootRef.current;
+        const selection =
+          (root ? readSelection(root) : null) ?? tableSelRef.current ?? collapsedRange(tableId);
+        // Rounded to 0.01% so stored fractions stay readable.
+        const w = Object.fromEntries(cols.map((c, i) => [c, Math.round(widths[i] * 1e4) / 1e4]));
+        commit(setColumnWidths(latest.current.value, tableId, w, selection), 'other', {
+          keepSelection: true,
+        });
+      },
+      [commit],
+    );
+    // ArrowLeft / ArrowRight: 5% per press, the border moving with the arrow
+    // (so in RTL, where the inline-end border is on the left, they flip).
+    const onResizeKey = useCallback(
+      (e: React.KeyboardEvent) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        const r = resizeTarget(e.target as Element);
+        if (!r) return;
+        e.preventDefault();
+        const step = (e.key === 'ArrowRight' ? 0.05 : -0.05) * (r.rtl ? -1 : 1);
+        commitWidths(r.tbl.id, r.cols, resizeColumn(columnFractions(r.tbl), r.k, step));
+      },
+      [resizeTarget, commitWidths],
+    );
+    // Pointer drag: a live preview (rendered, never committed) while moving; one
+    // commit on release, none on cancel.
+    const onResizePointerDown = useCallback(
+      (e: React.PointerEvent) => {
+        const handle = (e.target as Element).closest?.('[data-col-resize]');
+        if (!handle || e.button !== 0) return;
+        // No caret move / focus change under the handle.
+        e.preventDefault();
+        const r = resizeTarget(handle);
+        const width = r?.box.querySelector('table')?.getBoundingClientRect().width;
+        if (!r || !width) return;
+        const start = columnFractions(r.tbl);
+        const x0 = e.clientX;
+        let widths = start;
+        const doc = handle.ownerDocument;
+        const keyed = (ws: number[]) => Object.fromEntries(r.cols.map((c, i) => [c, ws[i]]));
+        const move = (ev: PointerEvent) => {
+          widths = resizeColumn(start, r.k, ((ev.clientX - x0) * (r.rtl ? -1 : 1)) / width);
+          setTablePreview({ tableId: r.tbl.id, widths: keyed(widths) });
+        };
+        const end = (ev: PointerEvent) => {
+          doc.removeEventListener('pointermove', move);
+          doc.removeEventListener('pointerup', end);
+          doc.removeEventListener('pointercancel', end);
+          setTablePreview(null);
+          if (ev.type === 'pointerup' && widths !== start) commitWidths(r.tbl.id, r.cols, widths);
+        };
+        doc.addEventListener('pointermove', move);
+        doc.addEventListener('pointerup', end);
+        doc.addEventListener('pointercancel', end);
+      },
+      [resizeTarget, commitWidths],
+    );
+
+    // Table toolbar actions: on the caret's row / column / table, one 'other'
+    // commit each; focus goes back to the editor (the caret in the result).
+    const tableCaretRef = useRef(tableCaret);
+    tableCaretRef.current = tableCaret;
+    const onTableAction = useCallback(
+      (action: TableAction) => {
+        const root = rootRef.current;
+        const at = (root && tableCaretAt(root)) || tableCaretRef.current;
+        if (!root || !at) return;
+        const v = latest.current.value;
+        const tbl = v.blocks.find((b) => b.id === at.tableId && b.type === 'table');
+        const pos = tbl && cellPos(tbl, at.cell);
+        if (!tbl || !pos) return;
+        const { rows, cols } = gridIds(tbl);
+        const row = rows[pos[0]];
+        const col = cols[pos[1]];
+        if (row === undefined || col === undefined) return;
+        const selection = readSelection(root) ?? tableSelRef.current ?? collapsedRange(tbl.id);
+        const id = tbl.id;
+        const edit =
+          action === 'rowAbove' || action === 'rowBelow'
+            ? addRow(v, id, row, action === 'rowAbove' ? 'above' : 'below')
+            : action === 'colBefore' || action === 'colAfter'
+              ? addColumn(v, id, col, action === 'colBefore' ? 'left' : 'right')
+              : action === 'deleteRow'
+                ? deleteRow(v, id, row)
+                : action === 'deleteColumn'
+                  ? deleteColumn(v, id, col)
+                  : action === 'toggleHeader'
+                    ? toggleHeaderRow(v, id, selection)
+                    : deleteTable(v, id);
+        commit(edit, 'other');
+        // After a menu's own close, which refocuses its trigger synchronously.
+        if (!root.contains(root.ownerDocument.activeElement)) queueMicrotask(() => root.focus());
+      },
+      [commit],
+    );
+    // Escape in the table toolbar: back to the editor, at the caret it left.
+    const onTableEscape = useCallback(() => {
+      const root = rootRef.current;
+      if (!root) return;
+      root.focus();
+      const at = tableSelRef.current;
+      if (at) writeSelection(root, at);
+    }, []);
+    // Hide the table toolbar once focus leaves both the editable and the toolbar.
+    const onTableFocusLeave = useCallback((to: Element | null) => {
+      const root = rootRef.current;
+      const kept = to && (root?.contains(to) || to.closest('[data-rte-table-toolbar]'));
+      if (!kept) setTableCaret(null);
+    }, []);
+    const getTableRect = useCallback(() => {
+      const id = tableCaretRef.current?.tableId;
+      const el = id
+        ? rootRef.current?.querySelector<HTMLElement>(`[data-container-id="${CSS.escape(id)}"]`)
+        : null;
+      const r = el?.getBoundingClientRect();
+      return r ? { top: r.top, left: r.left, width: r.width, height: r.height } : null;
+    }, []);
+
     // Table cell navigation (DS-97), read from the DOM — it IS the visual order:
     // cells row-major, a cell's blocks top to bottom, over-cap content after the
     // table outside every [data-cell] (so ordinary blocks, never cells). Tab /
@@ -2203,6 +2383,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         // as does a toggle's chevron button (Enter/Space); never run editor key
         // handling against the text caret behind them.
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return;
+        // A focused column-resize handle owns its keys too.
+        if (e.target instanceof Element && e.target.hasAttribute('data-col-resize')) {
+          onResizeKey(e);
+          return;
+        }
         const range = readSelection(root);
         if (!range) {
           // An empty table cell's virtual paragraph: only cell navigation applies.
@@ -2432,6 +2617,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         setEscapeArmed,
         toggleOpenNow,
         tableKey,
+        onResizeKey,
       ],
     );
 
@@ -2588,6 +2774,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       },
       [commit],
     );
+    const onToolbarInsertTable = useCallback(() => {
+      const root = rootRef.current;
+      const range = (root ? readSelection(root) : null) ?? lastSelectionRef.current;
+      if (range) commit(createTable(latest.current.value, range.focus), 'other');
+    }, [commit]);
     const onToolbarInsertDivider = useCallback(() => {
       const root = rootRef.current;
       const range = (root ? readSelection(root) : null) ?? lastSelectionRef.current;
@@ -2614,6 +2805,17 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       (id: string) => {
         const below = insertEmptyBlockBelow(latest.current.value, id);
         commit(runInsertDivider(below.doc, below.selection), 'other');
+        setBlockMenuOpen(false);
+      },
+      [commit],
+    );
+    // "Insert table below": after the block's unit (an empty text block is
+    // replaced; in a table cell, after the table — see createTable).
+    const onBlockInsertTable = useCallback(
+      (id: string) => {
+        const v = latest.current.value;
+        const b = v.blocks.find((x) => x.id === id);
+        commit(createTable(v, { blockId: id, offset: b ? blockLength(b) : 0 }), 'other');
         setBlockMenuOpen(false);
       },
       [commit],
@@ -2720,8 +2922,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     const menuBoxType = menuBox?.type;
     const menuTone = menuBox?.type === 'callout' ? calloutTone(menuBox.tone) : undefined;
     const containerFlags = useMemo(
-      () => ({ callout: enabled.callout, toggle: enabled.toggle }),
-      [enabled.callout, enabled.toggle],
+      () => ({ callout: enabled.callout, toggle: enabled.toggle, table: enabled.table }),
+      [enabled.callout, enabled.toggle, enabled.table],
     );
     const containerMenu = useMemo(() => {
       const callout = menuBoxType === 'callout' ? menuBoxId : undefined;
@@ -2888,7 +3090,16 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       }
       // Forget toggles that left the doc: a later one with the same id starts fresh.
       for (const id of defaults.keys()) if (!toggles.has(id)) defaults.delete(id);
-      return renderDoc(value, {
+      // A column-resize drag shows its widths without committing them.
+      const shown = tablePreview
+        ? setColumnWidths(
+            value,
+            tablePreview.tableId,
+            tablePreview.widths,
+            collapsedRange(tablePreview.tableId),
+          ).doc
+        : value;
+      return renderDoc(shown, {
         editable: true,
         idPrefix,
         renderLink,
@@ -2901,8 +3112,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         onToggleOpen,
         // readOnly has no caret (no Mod+Enter): chevrons must stay Tab stops.
         caretToggles: !readOnly,
+        resizableTables: !readOnly,
       });
     }, [
+      tablePreview,
       value,
       renderLink,
       renderMention,
@@ -2974,11 +3187,16 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           setEditableFocused(false);
           setEscapeArmed(false);
           onCodeFocusLeave(e.relatedTarget as Element | null);
+          onTableFocusLeave(e.relatedTarget as Element | null);
           rest.onBlur?.(e);
         }}
         onMouseDown={(e) => {
           setEscapeArmed(false);
           rest.onMouseDown?.(e);
+        }}
+        onPointerDown={(e) => {
+          onResizePointerDown(e);
+          rest.onPointerDown?.(e);
         }}
       >
         {content}
@@ -3015,6 +3233,22 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         layoutKey={value}
         onChange={onCodeLanguage}
         onFocusLeave={onCodeFocusLeave}
+      />
+    ) : null;
+
+    const caretTable =
+      !readOnly && tableCaret
+        ? value.blocks.find((b) => b.id === tableCaret.tableId && b.type === 'table')
+        : undefined;
+    const tableToolbarEl = caretTable ? (
+      <RichTextTableToolbar
+        headerRow={caretTable.headerRow === true}
+        rtl={!!rootRef.current && isRtl(rootRef.current)}
+        getTableRect={getTableRect}
+        layoutKey={value}
+        onAction={onTableAction}
+        onEscape={onTableEscape}
+        onFocusLeave={onTableFocusLeave}
       />
     ) : null;
 
@@ -3071,6 +3305,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         onAction={onBlockAction}
         onTurnInto={onBlockTurnInto}
         onInsertDivider={onBlockInsertDivider}
+        onInsertTable={enabled.table ? onBlockInsertTable : undefined}
         onReorder={onBlockReorder}
         onConfigure={canConfigure ? onConfigOpen : undefined}
         onColor={onBlockColor}
@@ -3225,6 +3460,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         onSetBlock={onToolbarSetBlock}
         containers={containerFlags}
         onWrap={onToolbarWrap}
+        onInsertTable={onToolbarInsertTable}
         onInsertDivider={onToolbarInsertDivider}
         onToggleList={onToolbarToggleList}
         linkActive={toolbarLinkActive}
@@ -3279,6 +3515,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           {uploadStatus}
           {editable}
           {codePicker}
+          {tableToolbarEl}
           {uploadInput}
           {linkBubble}
           {mentionMenu}
@@ -3300,6 +3537,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         {uploadStatus}
         {editable}
         {codePicker}
+        {tableToolbarEl}
         {presence && <RichTextPresenceOverlay presence={presence} doc={value} />}
         {footer}
         {linkBubble}

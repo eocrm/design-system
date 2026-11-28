@@ -160,6 +160,20 @@ function grid(table: Block): Grid {
   return g;
 }
 
+/** Narrowest a column can be resized to, as a fraction of the table (10%). */
+export const MIN_COLUMN_WIDTH = 0.1;
+
+/**
+ * INTERNAL. The table's rendered (capped) columns' widths as fractions summing
+ * to 1: the stored `colWidths` as `colPercents` reads them, else equal shares.
+ */
+export function columnFractions(table: Block): number[] {
+  const { cols } = gridIds(table);
+  const pct = colPercents(table.colWidths, cols).map((w) => parseFloat(w));
+  const sum = pct.reduce((s, v) => s + v, 0);
+  return sum > 0 ? pct.map((v) => v / sum) : cols.map(() => 1 / cols.length);
+}
+
 /** INTERNAL. Every cell key of `table`, row-major, duplicate row / column ids read once. */
 export function gridCells(table: Block): string[] {
   const { rows, cols } = gridIds(table);

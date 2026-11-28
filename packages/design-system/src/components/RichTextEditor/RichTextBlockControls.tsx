@@ -64,6 +64,8 @@ export interface RichTextBlockControlsProps {
   onTurnInto: (blockId: string, choice: BlockChoice) => void;
   /** Insert a divider below the block (the ⠿ menu's "Insert divider below"). */
   onInsertDivider: (blockId: string) => void;
+  /** Insert a table below the block (the ⠿ menu's "Insert table below", with `containerMenu.containers.table`). */
+  onInsertTable?: (blockId: string) => void;
   /**
    * Open the block's configuration affordance (e.g. attachment settings). When
    * set, a "Configure" item is added to the ⠿ block menu and fires with the
@@ -175,6 +177,7 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
   onAction,
   onTurnInto,
   onInsertDivider,
+  onInsertTable,
   onConfigure,
   onColor,
   containerMenu,
@@ -433,6 +436,7 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
           onAction={(a) => onAction(activeBlockId, a)}
           onTurnInto={(c) => onTurnInto(activeBlockId, c)}
           onInsertDivider={() => onInsertDivider(activeBlockId)}
+          onInsertTable={onInsertTable ? () => onInsertTable(activeBlockId) : undefined}
           blockType={activeBlockType}
           onConfigure={onConfigure ? () => onConfigure(activeBlockId) : undefined}
           onColor={onColor ? (type, key) => onColor(activeBlockId, type, key) : undefined}

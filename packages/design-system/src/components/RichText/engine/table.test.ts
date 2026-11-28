@@ -2,6 +2,8 @@ import { createBlock } from './model';
 import type { Block, BlockType, RichDoc } from './model';
 import {
   bodyKey,
+  columnFractions,
+  MIN_COLUMN_WIDTH,
   cellBlocks,
   calloutCaret,
   degradeContainers,
@@ -33,6 +35,7 @@ import {
   deleteColumn,
   deleteRow,
   deleteTable,
+  resizeColumn,
   setColumnWidths,
   toggleHeaderRow,
 } from './table';
@@ -519,5 +522,36 @@ describe('table model — visual (row-major) order, not array order', () => {
     expect(Object.values(w).reduce((s, v) => s + v, 0)).toBeLessThanOrEqual(1 + 1e-9);
     const nc = Object.keys(w).find((k) => k !== 'c1')!;
     expect(w[nc]).toBeCloseTo(w.c1);
+  });
+});
+
+describe('columnFractions / resizeColumn (DS-97 column resize)', () => {
+  const tbl = (colWidths?: Record<string, number>): Block => ({
+    ...createBlock('table', '', { id: 'T' }),
+    rowIds: ['r'],
+    colIds: ['a', 'b', 'c', 'd'],
+    ...(colWidths ? { colWidths } : {}),
+  });
+  const close = (xs: number[], ys: number[]) =>
+    xs.forEach((x, i) => expect(x).toBeCloseTo(ys[i], 6));
+
+  it('reads equal shares with no stored widths, else the stored fractions normalized', () => {
+    close(columnFractions(tbl()), [0.25, 0.25, 0.25, 0.25]);
+    close(columnFractions(tbl({ a: 0.4, b: 0.2, c: 0.2, d: 0.2 })), [0.4, 0.2, 0.2, 0.2]);
+  });
+
+  it('moves a border: the column grows, its next neighbour shrinks, the total stays', () => {
+    close(resizeColumn([0.25, 0.25, 0.25, 0.25], 1, 0.05), [0.25, 0.3, 0.2, 0.25]);
+  });
+
+  it('the last column (its end is the table edge) and a single column are unchanged', () => {
+    close(resizeColumn([0.25, 0.25, 0.25, 0.25], 3, 0.05), [0.25, 0.25, 0.25, 0.25]);
+    close(resizeColumn([1], 0, 0.2), [1]);
+  });
+
+  it('clamps both columns at the 10% minimum', () => {
+    close(resizeColumn([0.25, 0.25, 0.25, 0.25], 0, 0.5), [0.4, 0.1, 0.25, 0.25]);
+    close(resizeColumn([0.25, 0.25, 0.25, 0.25], 0, -0.5), [0.1, 0.4, 0.25, 0.25]);
+    expect(MIN_COLUMN_WIDTH).toBe(0.1); // the documented minimum
   });
 });

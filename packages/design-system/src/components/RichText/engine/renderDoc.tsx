@@ -87,6 +87,11 @@ export interface RenderDocOptions {
    * Unset (e.g. a read-only editor): chevrons stay Tab stops.
    */
   caretToggles?: boolean;
+  /**
+   * Editable only: tables get column-resize separators (the editor handles
+   * their keys and pointer drags). Unset (e.g. a read-only editor): none.
+   */
+  resizableTables?: boolean;
 }
 
 // Resolved options threaded through the render call chain (never module state).
@@ -101,6 +106,7 @@ interface ResolvedOptions {
   toggleOpen?: (blockId: string) => boolean;
   onToggleOpen?: (blockId: string, open: boolean) => void;
   caretToggles?: boolean;
+  resizableTables?: boolean;
   // Read-only toggle summary: links render as styled text, not `<a>` (a
   // `<summary>` must hold no interactive content).
   plainLinks?: boolean;
@@ -594,7 +600,15 @@ function renderTable(ctx: RenderCtx, index: number): ReactElement {
     };
   };
   const table = ctx.blocks[index];
-  return <RichTextTable key={table.id} table={table} cell={cell} editable={ctx.opts.editable} />;
+  return (
+    <RichTextTable
+      key={table.id}
+      table={table}
+      cell={cell}
+      editable={ctx.opts.editable}
+      resizable={ctx.opts.resizableTables === true}
+    />
+  );
 }
 
 // Not cached: the output depends on the children. An empty body (malformed peer
@@ -751,6 +765,7 @@ export function renderDoc(doc: RichDoc, options: RenderDocOptions = {}): ReactNo
     toggleOpen: options.toggleOpen,
     onToggleOpen: options.onToggleOpen,
     caretToggles: options.caretToggles,
+    resizableTables: options.resizableTables,
   };
   return renderRange(
     { blocks: doc.blocks, eff: effectiveDepths(doc.blocks), tree: resolveTree(doc.blocks), opts },

@@ -51,10 +51,12 @@ export interface RichTextToolbarProps {
    * toggle summary only `paragraph` is offered; the editor unwraps the toggle.
    */
   onSetBlock: (choice: BlockChoice) => void;
-  /** Container types the block dropdown offers ("Callout", "Toggle"); all off by default. */
-  containers?: { callout?: boolean; toggle?: boolean };
+  /** Container types the block dropdown offers ("Callout", "Toggle", "Table"); all off by default. */
+  containers?: { callout?: boolean; toggle?: boolean; table?: boolean };
   /** Wrap the selection in a new container (the block dropdown's "Callout" / "Toggle"). */
   onWrap?: (type: 'callout' | 'toggle') => void;
+  /** Insert a 3 × 3 table at the selection (the block dropdown's "Table" item, with `containers.table`). */
+  onInsertTable?: () => void;
   /** Insert a divider at the selection (the block dropdown's "Divider" item). */
   onInsertDivider: () => void;
   /** Toggle the selected blocks into/out of a bullet, numbered or checklist list. */
@@ -130,6 +132,7 @@ function RichTextToolbarImpl({
   onSetBlock,
   containers = {},
   onWrap,
+  onInsertTable,
   onInsertDivider,
   onToggleList,
   linkActive = false,
@@ -267,6 +270,11 @@ function RichTextToolbarImpl({
           {containers.toggle && (
             <DropdownMenu.Item onSelect={() => onWrap?.('toggle')}>
               {t('richTextEditor.toggle')}
+            </DropdownMenu.Item>
+          )}
+          {containers.table && (
+            <DropdownMenu.Item onSelect={() => onInsertTable?.()}>
+              {t('richText.table')}
             </DropdownMenu.Item>
           )}
           <DropdownMenu.Separator />

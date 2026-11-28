@@ -18,8 +18,10 @@ export type BlockAction = 'duplicate' | 'moveUp' | 'moveDown' | 'delete';
 
 /** The block menu's container entries, each already bound to its block / container. */
 export interface RichTextBlockContainerMenu {
-  /** Container types "Turn into" may wrap the block in. All off by default. */
-  containers?: { callout?: boolean; toggle?: boolean };
+  /** Container types "Turn into" may wrap the block in (`table`: an "Insert table below" item). All off by default. */
+  containers?: { callout?: boolean; toggle?: boolean; table?: boolean };
+  /** "Insert table below" (shown with `containers.table`). */
+  onInsertTable?: () => void;
   /** When set, an "Unwrap" item lifts the nearest container's blocks out. */
   onUnwrap?: () => void;
   /** Tone of the nearest callout (checks its "Tone ▸" radio item). */
@@ -78,6 +80,7 @@ export const RichTextBlockMenu = forwardRef<HTMLButtonElement, RichTextBlockMenu
       onColor,
       blockType,
       containers = {},
+      onInsertTable,
       onUnwrap,
       calloutTone,
       onCalloutTone,
@@ -227,6 +230,11 @@ export const RichTextBlockMenu = forwardRef<HTMLButtonElement, RichTextBlockMenu
           <DropdownMenu.Item onSelect={onInsertDivider}>
             {t('richTextEditor.blockInsertDivider')}
           </DropdownMenu.Item>
+          {containers.table && onInsertTable && (
+            <DropdownMenu.Item onSelect={onInsertTable}>
+              {t('richTextEditor.blockInsertTable')}
+            </DropdownMenu.Item>
+          )}
           <DropdownMenu.Separator />
           <DropdownMenu.Item shortcut="⌘D" onSelect={() => onAction('duplicate')}>
             {t('richTextEditor.blockDuplicate')}
