@@ -19,7 +19,7 @@ import {
   gridIds,
   isContainer,
   resolveTree,
-  strayUnits,
+  overflowUnits,
 } from './containers';
 
 /** Wrap an already-escaped HTML string in one mark's tag. */
@@ -187,8 +187,8 @@ function cellHtml(
     .join('');
 }
 
-/** INTERNAL. `[start, end)` units with adjacent ones joined (so a list split over units stays one list). */
-export function mergeRuns(units: [number, number][]): [number, number][] {
+/** `[start, end)` units with adjacent ones joined (so a list split over units stays one list). */
+function mergeRuns(units: [number, number][]): [number, number][] {
   const runs: [number, number][] = [];
   for (const [s, e] of units) {
     const last = runs[runs.length - 1];
@@ -261,9 +261,9 @@ function seqHtml(blocks: Block[], start: number, end: number, eff: number[], tre
       let stop = i + 1;
       while (stop < end && depth[stop] > depth[i]) stop += 1;
       if (b.type === 'table') {
-        // Content in no live cell (stale, past the caps) follows the table: export never drops text.
+        // Over-cap content follows the table, row-major (export never drops it); stale content is hidden.
         out += tableHtml(blocks, i, eff, tree);
-        for (const [s, e] of mergeRuns(strayUnits(tree, i)))
+        for (const [s, e] of overflowUnits(blocks, tree, i))
           out += seqHtml(blocks, s, e, eff, tree);
         i = stop;
         continue;

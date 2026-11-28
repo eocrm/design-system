@@ -13,6 +13,7 @@ import {
   calloutTone,
   calloutIcon,
   cellUnits,
+  overflowUnits,
   type Tree,
 } from './containers';
 import { MARK_ORDER, marksSignature } from './marks';
@@ -540,6 +541,10 @@ function renderRange(ctx: RenderCtx, start: number, end: number): ReactNode[] {
           ? renderTable(ctx, i)
           : renderContainer(block, renderRange(ctx, i + 1, bodyEnd), opts),
       );
+      // Over-cap table content (past MAX_TABLE_*) shows as blocks after the table.
+      if (block.type === 'table')
+        for (const [s, e] of overflowUnits(blocks, ctx.tree, i))
+          out.push(...renderRange(ctx, s, e));
       i = bodyEnd;
     } else {
       out.push(renderBlock(block, opts));

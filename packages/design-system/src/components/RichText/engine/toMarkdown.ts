@@ -13,9 +13,9 @@ import {
   gridIds,
   isContainer,
   resolveTree,
-  strayUnits,
+  overflowUnits,
 } from './containers';
-import { inlines as inlinesHtml, mergeRuns, toHtml } from './toHtml';
+import { inlines as inlinesHtml, toHtml } from './toHtml';
 
 // Callout tone → GitHub alert type.
 const ALERT: Record<string, string> = {
@@ -136,7 +136,7 @@ function tableMd(blocks: Block[], index: number, tree: Tree): string {
   };
   const grid = rows.map((r) => cols.map((c) => plain(`${r}:${c}`)));
   if (t.headerRow !== true || grid.some((row) => row.includes(undefined))) {
-    // The table alone (its live cells' units); stray content is Markdown after it.
+    // The table alone (its live cells' units); over-cap content is Markdown after it.
     const live = [...units.values()].flat().sort((a, b) => a[0] - b[0]);
     return toHtml({ blocks: [t, ...live.flatMap(([s, e]) => blocks.slice(s, e))] });
   }
@@ -153,6 +153,8 @@ function seqMd(blocks: Block[], start: number, end: number, eff: number[], tree:
   let i = start;
   while (i < end) {
     const b = blocks[i];
+    const mark = out.length;
+    const before = prev;
     if (prev) {
       // Consecutive list items stay in one list (single newline) — a blank line
       // ends the whole list, flattening any deeper item that follows. Only a
@@ -172,11 +174,17 @@ function seqMd(blocks: Block[], start: number, end: number, eff: number[], tree:
     let stop = i + 1;
     while (stop < end && depth[stop] > depth[i]) stop += 1;
     if (b.type === 'table') {
-      // Content in no live cell (stale, past the caps) follows as Markdown: export never drops text.
+      // Over-cap content follows as Markdown, row-major (export never drops it); stale content is hidden.
       const parts = [tableMd(blocks, i, tree)];
-      for (const [s, e] of mergeRuns(strayUnits(tree, i)))
+      for (const [s, e] of overflowUnits(blocks, tree, i))
         parts.push(seqMd(blocks, s, e, eff, tree));
-      out += parts.filter(Boolean).join('\n\n');
+      const md = parts.filter(Boolean).join('\n\n');
+      if (md) out += md;
+      else {
+        // Nothing to write (an empty grid): no separator either.
+        out = out.slice(0, mark);
+        prev = before;
+      }
       i = stop;
       continue;
     }

@@ -43,12 +43,38 @@ export function firstCell(table: Block): string | undefined {
   return rows.length === 0 || cols.length === 0 ? undefined : `${rows[0]}:${cols[0]}`;
 }
 
-/** INTERNAL. Whether `cell` names a row × column of `table` within the caps (ids may contain ':'). */
+/**
+ * INTERNAL. Where `cell` sits in `table`'s full (uncapped) grid, as
+ * `[rowIndex, colIndex]` over the distinct ids, or `undefined` when its row or
+ * column doesn't exist (stale). Ids may contain ':'. O(length of `cell`).
+ */
+export function cellPos(table: Block, cell: string): [number, number] | undefined {
+  const { rowIndex, colIndex } = grid(table);
+  for (let k = cell.indexOf(':'); k !== -1; k = cell.indexOf(':', k + 1)) {
+    const r = rowIndex.get(cell.slice(0, k));
+    const c = colIndex.get(cell.slice(k + 1));
+    if (r !== undefined && c !== undefined) return [r, c];
+  }
+  return undefined;
+}
+
+/**
+ * INTERNAL. How a table child's `cell` reads — the one classification every
+ * renderer, serializer and degrade shares: `'live'` (in the capped grid),
+ * `'overflow'` (its row / column exists but lies past the `MAX_TABLE_*` caps:
+ * shown everywhere as blocks after the table) or `'stale'` (its row / column is
+ * gone: hidden everywhere).
+ */
+export function cellKind(table: Block, cell: string): 'live' | 'overflow' | 'stale' {
+  const pos = cellPos(table, cell);
+  if (!pos) return 'stale';
+  const { rows, cols } = grid(table);
+  return pos[0] < rows.length && pos[1] < cols.length ? 'live' : 'overflow';
+}
+
+/** INTERNAL. Whether `cell` names a row × column of `table` within the caps (a live cell). */
 export function isCellOf(table: Block, cell: string): boolean {
-  const { rowSet, colSet } = grid(table); // a cell past the caps reads as missing (hidden)
-  for (let k = cell.indexOf(':'); k !== -1; k = cell.indexOf(':', k + 1))
-    if (rowSet.has(cell.slice(0, k)) && colSet.has(cell.slice(k + 1))) return true;
-  return false;
+  return cellKind(table, cell) === 'live';
 }
 
 /** Most columns a table is read / imported with; later columns are not enumerated. */
@@ -70,38 +96,44 @@ export function gridIds(table: Block): { rows: string[]; cols: string[] } {
   return { rows: rows.slice(), cols: cols.slice() };
 }
 
-/** The first `max` distinct string ids of a stored list (non-arrays read as `[]`). */
-function cappedIds(v: unknown, max: number): Set<string> {
-  const out = new Set<string>();
-  if (!Array.isArray(v)) return out;
-  for (const x of v) {
-    if (out.size >= max) break;
-    if (typeof x === 'string') out.add(x);
-  }
+/** Each distinct string id of a stored list → its index among them (non-arrays read as empty). */
+function idIndex(v: unknown): Map<string, number> {
+  const out = new Map<string, number>();
+  if (Array.isArray(v))
+    for (const x of v) if (typeof x === 'string' && !out.has(x)) out.set(x, out.size);
   return out;
 }
 
 interface Grid {
+  /** The capped grid (see `gridIds`). */
   rows: string[];
   cols: string[];
-  rowSet: Set<string>;
-  colSet: Set<string>;
+  /** The full grid: distinct id → index, so a lookup is O(1). */
+  rowIndex: Map<string, number>;
+  colIndex: Map<string, number>;
 }
-// Blocks are immutable, so a table's capped grid is computed once per block
-// object: resolveTree's cell lookups are O(1) whatever the stored id lists hold.
+// Blocks are immutable, so a table's grid is computed once per block object (one
+// linear pass over its id lists): resolveTree's cell lookups are O(1) whatever
+// the stored lists hold.
 const grids = new WeakMap<Block, Grid>();
 
-/** The capped grid of `table` (see `gridIds`), memoized per block object. */
+/** The capped grid of `table` and its full id indexes, memoized per block object. */
 function grid(table: Block): Grid {
   let g = grids.get(table);
   if (!g) {
-    const colSet = cappedIds(table.colIds, MAX_TABLE_COLS);
+    const rowIndex = idIndex(table.rowIds);
+    const colIndex = idIndex(table.colIds);
+    const cols = [...colIndex.keys()].slice(0, MAX_TABLE_COLS);
     const maxRows = Math.min(
       MAX_TABLE_ROWS,
-      Math.floor(MAX_TABLE_CELLS / Math.max(1, colSet.size)),
+      Math.floor(MAX_TABLE_CELLS / Math.max(1, cols.length)),
     );
-    const rowSet = cappedIds(table.rowIds, maxRows);
-    g = { rows: [...rowSet], cols: [...colSet], rowSet, colSet };
+    const rows: string[] = [];
+    for (const r of rowIndex.keys()) {
+      if (rows.length >= maxRows) break;
+      rows.push(r);
+    }
+    g = { rows, cols, rowIndex, colIndex };
     grids.set(table, g);
   }
   return g;
@@ -128,8 +160,14 @@ export interface Tree {
   depth: number[];
   /** Effective cell per index: only when the effective parent is a table and the cell exists. */
   cell: (string | undefined)[];
-  /** True for a block that is not rendered: in a missing row/column, or inside one that is. */
+  /** True for a block that is not rendered (nor exported): in a missing row/column (stale), or inside one that is. */
   hidden: boolean[];
+  /**
+   * True for a table child whose row / column exists but lies past the
+   * `MAX_TABLE_*` caps: not in a cell (`cell` undefined), shown — and
+   * exported, kept by degrade — as a block after the table (see `overflowUnits`).
+   */
+  overflow: boolean[];
   /** Body key per index: effective parent ⊕ cell. Equal keys = the same container body. */
   body: string[];
   /** The `cell` a block created in this block's body takes (a hidden block's stale one included). */
@@ -144,7 +182,15 @@ export interface Tree {
  * container that does count.
  */
 export function resolveTree(blocks: Block[]): Tree {
-  const tree: Tree = { parent: [], depth: [], cell: [], hidden: [], body: [], bodyCell: [] };
+  const tree: Tree = {
+    parent: [],
+    depth: [],
+    cell: [],
+    hidden: [],
+    overflow: [],
+    body: [],
+    bodyCell: [],
+  };
   // Open containers. The first `MAX_CONTAINER_DEPTH` entries count as parents;
   // any above them are capped pass-throughs (a capped entry is always above every
   // real one, so the real entries are exactly the stack's prefix).
@@ -163,17 +209,22 @@ export function resolveTree(blocks: Block[]): Tree {
     let cell: string | undefined;
     let bodyCell: string | undefined;
     let body = p ?? '';
+    let overflow = false;
     if (box?.type === 'table') {
-      cell = b.cell === undefined ? firstCell(box) : isCellOf(box, b.cell) ? b.cell : undefined;
+      const kind = b.cell === undefined ? undefined : cellKind(box, b.cell);
+      cell = b.cell === undefined ? firstCell(box) : kind === 'live' ? b.cell : undefined;
+      overflow = kind === 'overflow';
       bodyCell = cell ?? b.cell;
-      if (cell === undefined) hidden = true;
-      // \u0000 separates the cell; \u0001 marks a stale one, so it never equals a live cell.
-      body = `${body}\u0000${cell ?? `\u0001${b.cell ?? ''}`}`;
+      if (cell === undefined && !overflow) hidden = true;
+      // \u0000 separates the cell; \u0001 marks a stale one, so it never equals a
+      // live cell. An over-cap cell keeps its own key (it is a real cell).
+      body = `${body}\u0000${cell ?? (overflow ? b.cell : `\u0001${b.cell ?? ''}`)}`;
     }
     tree.parent.push(p);
     tree.depth.push(real);
     tree.cell.push(cell);
     tree.hidden.push(hidden);
+    tree.overflow.push(overflow);
     tree.body.push(body);
     tree.bodyCell.push(bodyCell);
     if (isContainer(b)) {
@@ -293,17 +344,27 @@ export function cellUnits(tree: Tree, tableIdx: number): Map<string, [number, nu
 }
 
 /**
- * INTERNAL. Table `tableIdx`'s direct children that are in no live cell (a
- * missing row / column, or past the caps), as `[start, end)` units in document
- * order. Hidden when rendered, but anything that writes or exports (serializers,
- * `degradeContainers`) keeps them, after the table, so no text is lost.
+ * INTERNAL. Table `tableIdx`'s over-cap children (`Tree.overflow`) as
+ * `[start, end)` runs (child + subtree; adjacent ones joined), ordered
+ * row-major by their cell in the full grid, document order within a cell.
+ * Every renderer, serializer and degrade places them after the table, so
+ * content past the caps is never lost; stale children are not included.
  */
-export function strayUnits(tree: Tree, tableIdx: number): [number, number][] {
-  const out: [number, number][] = [];
+export function overflowUnits(blocks: Block[], tree: Tree, tableIdx: number): [number, number][] {
+  const table = blocks[tableIdx];
+  const units: { s: number; e: number; at: [number, number] }[] = [];
   const end = endIn(tree.depth, tableIdx);
   for (let k = tableIdx + 1; k < end; k = endIn(tree.depth, k))
-    if (tree.cell[k] === undefined) out.push([k, endIn(tree.depth, k)]);
-  return out;
+    if (tree.overflow[k])
+      units.push({ s: k, e: endIn(tree.depth, k), at: cellPos(table, blocks[k].cell!)! });
+  units.sort((x, y) => x.at[0] - y.at[0] || x.at[1] - y.at[1]); // stable: doc order in a cell
+  const runs: [number, number][] = [];
+  for (const { s: from, e: to } of units) {
+    const last = runs[runs.length - 1];
+    if (last && last[1] === from) last[1] = to;
+    else runs.push([from, to]);
+  }
+  return runs;
 }
 
 /** Indexes of table `tableIdx`'s direct children in cell `cellKey`, in document order. */
@@ -481,8 +542,9 @@ export function calloutIcon(value: unknown): string | undefined {
  * an editor that has the type gated off): a callout is replaced by its
  * children, a toggle by its summary paragraph followed by its children, a
  * table by its cells' content row-major (a cell with no blocks → one empty
- * paragraph; blocks in no live cell — a missing row/column, or past the
- * `MAX_TABLE_*` caps — follow in document order, so no text is lost), `cell` dropped. The lifted children take the removed container's own
+ * paragraph; blocks past the `MAX_TABLE_*` caps follow, row-major (see
+ * `overflowUnits`); blocks of a missing row/column are dropped, as they are not
+ * shown), `cell` dropped. The lifted children take the removed container's own
  * body (parent and cell) and keep their order. A stale `parent` ref to a
  * removed container (a block outside its run) is re-pointed the same way, so a
  * later block that reuses the id (ids are per-session counters) can't silently
@@ -535,8 +597,8 @@ function liftContainers(doc: RichDoc, drop: (b: Block, index: number) => boolean
         if (!us) items.push({ b: createBlock('paragraph', '', { parent: b.id, cell: c }), i: -1 });
         else for (const [s, e] of us) walk(s, e);
       }
-      // Content in no live cell (stale or past the caps) follows: a write never drops text.
-      for (const [s, e] of strayUnits(tree, i)) walk(s, e);
+      // Over-cap content follows, row-major (a write never drops it); stale content is dropped.
+      for (const [s, e] of overflowUnits(doc.blocks, tree, i)) walk(s, e);
       i = end;
     }
   };

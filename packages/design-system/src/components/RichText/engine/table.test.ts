@@ -276,7 +276,7 @@ describe('table model — moves', () => {
 });
 
 describe('table model — degrade / unwrap', () => {
-  it('degrade: cell content row-major, empty cell → empty paragraph, stale content kept after, no cell left', () => {
+  it('degrade: cell content row-major, empty cell → empty paragraph, no cell left', () => {
     const d = doc(
       table('T', ['r1', 'r2'], ['c1', 'c2']),
       b('paragraph', 'd', 'T', 'r2:c2'),
@@ -292,10 +292,9 @@ describe('table model — degrade / unwrap', () => {
       'kk',
       'b',
       'd',
-      'h', // a stale cell's content follows the cells: a write never drops text
       'x',
     ]);
-    expect(r.blocks).toHaveLength(7); // + one empty paragraph for r2:c1
+    expect(r.blocks).toHaveLength(6); // + one empty paragraph for r2:c1
     expect(r.blocks.every((x) => x.cell === undefined)).toBe(true);
     expect(r.blocks.find((x) => x.id === 'kk')!.parent).toBe('k');
   });

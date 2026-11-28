@@ -103,22 +103,22 @@ describe('toHtml — tables', () => {
         '<tr><td>second</td></tr></tbody></table>',
     );
   });
-  it('reads malformed grids tolerantly: stale cells kept after the table, duplicate ids once, no cell = first cell', () => {
+  it('reads malformed grids tolerantly: stale cells hidden, duplicate ids once, no cell = first cell', () => {
     const d = doc(
       table('t', ['r', 'r'], ['c', 'c', 'd']),
       p('gone', 'x:c'),
       b('paragraph', 'nocell', 't', undefined, 'first'),
       p('e', 'r:d'),
     );
-    // Export never drops text: a stale cell's blocks follow the table.
+    // A stale cell (its row / column was deleted) is hidden, as rendered.
     expect(toHtml(d)).toBe(
-      '<table data-table><tbody><tr><td>first</td><td>e</td></tr></tbody></table><p>gone</p>',
+      '<table data-table><tbody><tr><td>first</td><td>e</td></tr></tbody></table>',
     );
   });
-  it('a table with no rows or columns emits no table, only its content as blocks', () => {
+  it('a table with no rows or columns emits nothing (its content is stale, as rendered)', () => {
     const d = doc(b('paragraph', 'x'), table('t', [], ['c']), p('a', ':c'), b('paragraph', 'y'));
-    expect(toHtml(d)).toBe('<p>x</p><p>a</p><p>y</p>');
-    expect(toMarkdown(d)).toBe('x\n\na\n\ny');
+    expect(toHtml(d)).toBe('<p>x</p><p>y</p>');
+    expect(toMarkdown(d)).toBe('x\n\ny');
     expect(toHtml(doc({ ...table('t', [], []), rowIds: 'bad' as unknown as string[] }))).toBe('');
   });
   it('escapes cell text and drops unsafe links', () => {
@@ -566,15 +566,27 @@ describe('fix round 2 — cost and no text loss past the caps', () => {
     ).toContain('x2999');
     expect(toHtml(d)).toContain('x2999');
   });
-  it('degrade keeps stale-cell content too', () => {
-    const d = doc(table('t', ['r'], ['c']), p('a', 'r:c'), p('gone', 'x:c'));
-    expect(degradeContainers(d, {}).blocks.map(text)).toEqual(['a', 'gone']);
+  // Rows r0 … r2999 exist; MAX_TABLE_ROWS of them are in the grid, the rest over-cap.
+  const big = (...cells: [string, string][]) =>
+    doc(table('t', ids(3000, 'r'), ['c']), ...cells.map(([x, c]) => p(x, c)));
+  it('degrade drops stale content and keeps over-cap content after the cells, row-major', () => {
+    const d = big(['a', 'r0:c'], ['late', 'r2500:c'], ['gone', 'x:c'], ['early', 'r2100:c']);
+    const out = degradeContainers(d, {}).blocks.map(text);
+    expect(out.slice(0, 2)).toEqual(['a', '']); // r0, then r1's empty paragraph …
+    expect(out.slice(-2)).toEqual(['early', 'late']);
+    expect(out).not.toContain('gone');
   });
-  it('a raw-HTML Markdown table keeps stray content as Markdown after it', () => {
-    const d = doc(table('t', ['r'], ['c']), p('a', 'r:c'), p('gone', 'x:c'));
+  it('HTML and Markdown (raw and GFM) drop stale content and keep over-cap content after the table, row-major', () => {
+    const d = big(['a', 'r0:c'], ['late', 'r2500:c'], ['gone', 'x:c'], ['early', 'r2100:c']);
+    const html = toHtml(d);
+    expect(html).not.toContain('gone');
+    expect(html.endsWith('</table><p>early</p><p>late</p>')).toBe(true);
     const md = toMarkdown(d);
-    expect(md).toBe('<table data-table><tbody><tr><td>a</td></tr></tbody></table>\n\ngone');
-    expect(fromMarkdown(md).blocks.map(text)).toEqual(['', 'a', 'gone']);
+    expect(md).not.toContain('gone');
+    expect(md.endsWith('</table>\n\nearly\n\nlate')).toBe(true);
+    expect(fromMarkdown(md).blocks.slice(-2).map(text)).toEqual(['early', 'late']);
+    const gfm = toMarkdown({ blocks: [{ ...d.blocks[0], headerRow: true }, ...d.blocks.slice(1)] });
+    expect(gfm.endsWith('|\n\nearly\n\nlate')).toBe(true);
   });
   it('addRow / addColumn refuse past the caps', () => {
     const tall = doc(table('t', ids(MAX_TABLE_ROWS, 'r'), ['c']));
