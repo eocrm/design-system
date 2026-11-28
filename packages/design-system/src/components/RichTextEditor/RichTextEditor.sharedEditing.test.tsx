@@ -13,6 +13,10 @@ import type { Range, RichDoc } from '../RichText/engine/model';
 import { I18nProvider } from '../../i18n';
 import { ru } from '../../i18n/ru';
 
+// The editor's other live regions (not the table-selection count, always mounted).
+const statusRegion = () =>
+  screen.getAllByRole('status').find((r) => !r.hasAttribute('data-table-selection-status'))!;
+
 const para = (id: string, text: string) => ({
   id,
   type: 'paragraph' as const,
@@ -69,10 +73,15 @@ function setup(initial: RichDoc, props: Partial<RichTextEditorProps> = {}, label
 }
 
 describe('RichTextEditor shared editing: defaults', () => {
-  it('with none of the props set, the editable is the only root', () => {
+  it('with none of the props set, the editable is the only root (beside its status region)', () => {
     const { container } = render(<RichTextEditor value={doc2('a', 'b')} onChange={() => {}} />);
-    expect(container.childElementCount).toBe(1);
     expect(container.firstElementChild).toHaveAttribute('role', 'textbox');
+    // The always-mounted table-selection live region is its only sibling (no wrapper).
+    expect(
+      Array.from(container.children)
+        .slice(1)
+        .map((c) => c.hasAttribute('data-table-selection-status')),
+    ).toEqual([true]);
     expect(container.querySelector('[data-presence]')).toBeNull();
     expect(container.querySelector('[data-sync-status]')).toBeNull();
   });
@@ -744,7 +753,7 @@ describe('RichTextEditor shared editing: syncStatus', () => {
     );
     const { rerender } = render(ui('synced'));
     const toolbar = screen.getByRole('toolbar');
-    const region = screen.getByRole('status');
+    const region = statusRegion();
     expect(toolbar).toHaveTextContent('Synced');
     expect(toolbar.querySelector('[data-sync-status] svg')).toHaveAttribute('aria-hidden', 'true');
     // The initial status is not announced.
@@ -781,7 +790,7 @@ describe('RichTextEditor shared editing: syncStatus', () => {
     expect(ref.current!.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(statusRegion()).toBeInTheDocument();
   });
 });
 

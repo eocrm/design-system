@@ -161,7 +161,7 @@ export function parseTsv(text: string): string[][] | null {
         cell += '"';
         i += 1;
       } else quoted = false;
-    } else if (ch === '"' && cell === '') quoted = true;
+    } else if (ch === '"' && cell === '' && closesAt(s, i)) quoted = true;
     else if (ch === '\t') {
       rows[rows.length - 1].push(cell);
       cell = '';
@@ -174,6 +174,16 @@ export function parseTsv(text: string): string[][] | null {
   }
   rows[rows.length - 1].push(cell);
   return rows;
+}
+
+/** Whether the quote opening a field at `i` closes (before a tab, line break or the end); else it is literal. */
+function closesAt(s: string, i: number): boolean {
+  for (let j = i + 1; j < s.length; j += 1) {
+    if (s[j] !== '"') continue;
+    if (s[j + 1] === '"') j += 1;
+    else return j + 1 === s.length || /[\t\r\n]/.test(s[j + 1]);
+  }
+  return false;
 }
 
 /** A text grid as cell contents: one paragraph per line of each cell. */
@@ -292,6 +302,36 @@ export function fillCells(
   }
   blocks.push(...d.blocks.slice(end));
   return { doc: { blocks }, selection: caret };
+}
+
+/** Spreadsheet-style column name of 0-based column `k`: A … Z, AA, AB … */
+function columnName(k: number): string {
+  let name = '';
+  for (let n = k + 1; n > 0; n = Math.floor((n - 1) / 26))
+    name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
+  return name;
+}
+
+/**
+ * The rectangle's size and corners for an announcement: `count` cells, `from`
+ * its top-left and `to` its bottom-right as column letter + row number ("B1").
+ * Null when `sel` no longer resolves.
+ */
+export function rectCorners(
+  doc: RichDoc,
+  sel: CellSelection,
+): { count: number; from: string; to: string } | null {
+  const r = resolve(doc, sel);
+  if (!r) return null;
+  const { rows, cols } = gridIds(r.table);
+  const label = (row: string, col: string) =>
+    `${columnName(cols.indexOf(col))}${rows.indexOf(row) + 1}`;
+  const { rows: rr, cols: rc } = r.rect;
+  return {
+    count: rr.length * rc.length,
+    from: label(rr[0], rc[0]),
+    to: label(rr[rr.length - 1], rc[rc.length - 1]),
+  };
 }
 
 /** The rectangle's top-left cell key, or null when `sel` no longer resolves. */

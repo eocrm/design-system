@@ -145,6 +145,7 @@ import {
   moveCell,
   parseTsv,
   rectCells,
+  rectCorners,
   rectFragment,
   rectRange,
   rectTopLeft,
@@ -882,8 +883,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     const cellCaretRef = useRef<{ node: Node | null; offset: number } | null>(null);
     // True while a pointer drag across cells is selecting them.
     const cellDragRef = useRef(false);
-    // A Shift+click that made a rectangle: its mousedown must not extend the native selection.
-    const shiftClickRef = useRef(false);
+    // The DOM selection a rectangle started from: shrinking back to one cell restores it.
+    const preRectRef = useRef<{ a: Node; ao: number; f: Node; fo: number } | null>(null);
     const setCellSel = useCallback((next: CellSelection | null) => {
       cellSelRef.current = next;
       setCellSelState(next);
@@ -893,7 +894,24 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       (next: CellSelection | null) => {
         const root = rootRef.current;
         const one = next && next.anchor === next.focus;
+        const s0 = root?.ownerDocument.getSelection();
+        if (!cellSelRef.current && next && !one)
+          preRectRef.current = s0?.anchorNode
+            ? { a: s0.anchorNode, ao: s0.anchorOffset, f: s0.focusNode!, fo: s0.focusOffset }
+            : null;
+        const shrunk = one && !!cellSelRef.current;
         setCellSel(one ? null : next);
+        if (shrunk && root && next) {
+          // Back to one cell: the selection it started from, else the anchor cell's end.
+          const pre = preRectRef.current;
+          if (pre && root.contains(pre.a) && root.contains(pre.f))
+            s0?.setBaseAndExtent(pre.a, pre.ao, pre.f, pre.fo);
+          else {
+            const a = cellElement(root, next.tableId, next.anchor);
+            if (a) caretToCell(root, latest.current.value, a, true);
+          }
+          return;
+        }
         const el = root && next ? cellElement(root, next.tableId, next.focus) : null;
         if (!root || !el || one) return;
         caretToCell(root, latest.current.value, el, true);
@@ -1120,6 +1138,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           keepSelection?: boolean;
           /** Place the DOM caret AFTER this void block's figure on the re-render. */
           caretAfterVoid?: string;
+          /** Its own undo step: never merged into the same-kind step before it. */
+          ownStep?: boolean;
         },
       ) => {
         // No-op transforms (e.g. Backspace at the very start of the document)
@@ -1140,6 +1160,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         reconcile();
         const prevHistory = historyRef.current;
         if (!ext) {
+          if (options?.ownStep) historyRef.current = { ...historyRef.current, lastKind: null };
           historyRef.current = historyRecord(
             historyRef.current,
             { doc: result.doc, selection: result.selection },
@@ -1327,12 +1348,12 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     );
 
     const onUndo = useCallback(() => {
+      setCellSel(null);
       if (sync.current.external) {
         clearPendingMarks();
         return sync.current.onUndo?.();
       }
       reconcile();
-      setCellSel(null);
       const h = historyRef.current;
       if (!historyCanUndo(h)) return;
       const next = historyUndo(h);
@@ -1347,12 +1368,12 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     }, [syncHistoryFlags, clearPendingMarks, emit, reconcile, setCellSel]);
 
     const onRedo = useCallback(() => {
+      setCellSel(null);
       if (sync.current.external) {
         clearPendingMarks();
         return sync.current.onRedo?.();
       }
       reconcile();
-      setCellSel(null);
       const h = historyRef.current;
       if (!historyCanRedo(h)) return;
       const next = historyRedo(h);
@@ -1868,10 +1889,14 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           if (start) {
             const plain = e.clipboardData?.getData('text/plain') ?? '';
             const rows = parseTsv(plain);
+            // HTML decides when present (IDE code and Word tab stops are not
+            // tables): a table, else TSV only if the raw HTML holds a <table> fromHtml
+            // dropped. TSV alone only without HTML.
+            const hasHtml = !!html?.trim();
             const matrix =
-              (html?.trim() &&
-                tableMatrix(degradeContainers(fromHtml(html), latest.current.enabled))) ||
-              (rows && textMatrix(rows)) ||
+              (hasHtml &&
+                tableMatrix(degradeContainers(fromHtml(html!), latest.current.enabled))) ||
+              (rows && (!hasHtml || /<table[\s>]/i.test(html!)) ? textMatrix(rows) : null) ||
               (corner && plain ? textMatrix([[plain]]) : null);
             if (matrix && (corner || matrix.length > 1 || matrix[0].length > 1)) {
               e.preventDefault();
@@ -2350,7 +2375,6 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             cs?.tableId === tableId ? cs.anchor : at?.tableId === tableId ? at.cell : null;
           if (anchor && anchor !== key) {
             e.preventDefault();
-            shiftClickRef.current = true;
             selectCells({ tableId, anchor, focus: key });
             return;
           }
@@ -2359,7 +2383,9 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         if (!box || !tableId || !key) return;
         const doc = root.ownerDocument;
         const move = (ev: PointerEvent) => {
-          const over = (ev.target as Element | null)?.closest?.('[data-cell]');
+          // Touch / pen are captured to the pointerdown target: read what is under the pointer.
+          const under = doc.elementFromPoint?.(ev.clientX, ev.clientY) ?? (ev.target as Element);
+          const over = under?.closest?.('[data-cell]');
           const k = over?.closest('[data-table]') === box ? over!.getAttribute('data-cell') : null;
           if (k == null || k === cellSelRef.current?.focus) return;
           cellDragRef.current = k !== key;
@@ -2511,6 +2537,17 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             : pt!.offset === (back ? 0 : lengthOf(blockEl));
           if (!edge) return false;
         } else if (!virtualParagraphOf(cell)) return false;
+        // Shift: the neighbouring cell in the grid, clamped (never wrapping a row).
+        if (e.shiftKey) {
+          const tbl = value.blocks.find((b) => b.id === tableId && b.type === 'table');
+          const from = cell.getAttribute('data-cell')!;
+          const step = back ? -1 : 1;
+          const to = tbl && moveCell(tbl, from, vertical ? step : 0, vertical ? 0 : step);
+          if (!to || to === from) return false;
+          e.preventDefault();
+          selectCells({ tableId, anchor: from, focus: to });
+          return true;
+        }
         let target: Element | undefined;
         if (!vertical) target = cells[at + (back ? -1 : 1)];
         else {
@@ -2521,19 +2558,13 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           target =
             trs[trs.indexOf(tr) + (back ? -1 : 1)]?.children[Array.from(tr.children).indexOf(cell)];
         }
-        const targetKey = target?.getAttribute('data-cell');
-        if (target && e.shiftKey && targetKey) {
-          e.preventDefault();
-          selectCells({ tableId, anchor: cell.getAttribute('data-cell')!, focus: targetKey });
-          return true;
-        }
         if (target) {
           e.preventDefault();
           toCell(target, back);
           return true;
         }
-        // Past the first / last cell sideways: the browser's caret move (Shift too).
-        if (!vertical || e.shiftKey) return false;
+        // Past the first / last cell sideways: the browser's caret move.
+        if (!vertical) return false;
         // Out of the table: the nearest visible block before / after it.
         const side = back ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
         const outside = Array.from(root.querySelectorAll<HTMLElement>('[data-block-id]')).filter(
@@ -2599,12 +2630,12 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         }
         if (!latest.current.readOnly && (e.key === 'Backspace' || e.key === 'Delete')) {
           e.preventDefault();
-          commit(clearRect(doc, cs), 'delete');
+          commit(clearRect(doc, cs), 'delete', { ownStep: true });
           return true;
         }
         if (!latest.current.readOnly && [...e.key].length === 1 && !e.metaKey) {
           e.preventDefault();
-          commit(clearRect(doc, cs, e.key), 'type');
+          commit(clearRect(doc, cs, e.key), 'type', { ownStep: true });
           return true;
         }
         setCellSel(null);
@@ -3409,7 +3440,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // layoutKey keep their memoized shells stable.
     const blockOrderKey = useMemo(() => value.blocks.map((b) => b.id).join('|'), [value.blocks]);
 
-    // The cell rectangle's cells: `aria-selected` + the highlight, set on the
+    // The cell rectangle's cells: `data-selected` (the highlight), set on the
     // rendered cells (the memoized doc tree never re-renders for it).
     const selectedCells = useMemo(
       () => (cellSel ? rectCells(value, cellSel) : []),
@@ -3418,11 +3449,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     useLayoutEffect(() => {
       const root = rootRef.current;
       if (!root) return;
-      for (const el of root.querySelectorAll('[data-cell][aria-selected]'))
-        el.removeAttribute('aria-selected');
+      for (const el of root.querySelectorAll('[data-cell][data-selected]'))
+        el.removeAttribute('data-selected');
       if (cellSel)
         for (const k of selectedCells)
-          cellElement(root, cellSel.tableId, k)?.setAttribute('aria-selected', 'true');
+          cellElement(root, cellSel.tableId, k)?.setAttribute('data-selected', '');
     }, [cellSel, selectedCells, content]);
 
     const editable = (
@@ -3486,9 +3517,6 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         }}
         onMouseDown={(e) => {
           setEscapeArmed(false);
-          // A Shift+click that made a cell rectangle: no native selection extension.
-          if (shiftClickRef.current) e.preventDefault();
-          shiftClickRef.current = false;
           rest.onMouseDown?.(e);
         }}
         onPointerDown={(e) => {
@@ -3808,23 +3836,21 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       </LiveRegion>
     ) : null;
 
-    // Mounted with the first table (before any rectangle can exist), so only its
-    // text changes: the selected-cell count (Hard rule 10).
-    const hasTable = value.blocks.some((b) => b.type === 'table');
-    const cellStatus = hasTable ? (
-      <LiveRegion>
-        {selectedCells.length
-          ? t('richTextEditor.tableCellsSelected', { count: selectedCells.length })
-          : ''}
+    // Always mounted, so only its text changes: the selected-cell count and corners
+    // (Hard rule 10; `data-selected` is not ARIA, this is what assistive tech gets).
+    const corners = cellSel && selectedCells.length ? rectCorners(value, cellSel) : null;
+    const cellStatus = (
+      <LiveRegion data-table-selection-status="">
+        {corners ? t('richTextEditor.tableCellsSelected', corners) : ''}
       </LiveRegion>
-    ) : null;
+    );
 
     if (!usesShell) {
       return withUploadOwner(
         <>
           {uploadStatus}
-          {cellStatus}
           {editable}
+          {cellStatus}
           {codePicker}
           {tableToolbarEl}
           {uploadInput}

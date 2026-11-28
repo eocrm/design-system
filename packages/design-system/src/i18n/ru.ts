@@ -743,8 +743,8 @@ export const ru: Messages = {
     tableHeaderRow: 'Строка заголовка',
     tableDelete: 'Удалить таблицу',
     tableResizeColumn: (params) => `Изменить ширину столбца ${params.n}`,
-    tableCellsSelected: ({ count }) =>
-      `${ruPlural(count, ['Выделена', 'Выделено', 'Выделено'])} ${count} ${ruPlural(count, ['ячейка', 'ячейки', 'ячеек'])}`,
+    tableCellsSelected: ({ count, from, to }) =>
+      `${ruPlural(count, ['Выделена', 'Выделено', 'Выделено'])} ${count} ${ruPlural(count, ['ячейка', 'ячейки', 'ячеек'])}, с ${from} по ${to}`,
     unwrap: 'Убрать контейнер',
     calloutTone: 'Тон',
     toneInfo: 'Инфо',

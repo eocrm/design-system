@@ -11,6 +11,7 @@ import {
   moveCell,
   parseTsv,
   rectFragment,
+  rectCorners,
   rectRange,
   tableMatrix,
   textMatrix,
@@ -110,6 +111,12 @@ describe('parseTsv', () => {
       ['c', 'd'],
     ]);
   });
+  it('an unterminated quote is a literal character', () => {
+    expect(parseTsv('"abc\tdef\nx\ty')).toEqual([
+      ['"abc', 'def'],
+      ['x', 'y'],
+    ]);
+  });
   it('Sheets quoting: a quoted cell keeps its newlines, tabs and doubled quotes', () => {
     expect(parseTsv('"x\ny"\t"say ""hi"""\tz')).toEqual([['x\ny', 'say "hi"', 'z']]);
   });
@@ -194,5 +201,23 @@ describe('clearRect', () => {
     expect(cellTexts(r.doc, 'r0:c2')).toEqual(['c']);
     expect(r.selection.focus.offset).toBe(1);
     expect(r.doc.blocks.find((b) => b.id === r.selection.focus.blockId)!.cell).toBe('r1:c1');
+  });
+});
+
+describe('rectCorners', () => {
+  it('count and spreadsheet-style corners', () => {
+    expect(rectCorners(grid(), { tableId: 'T', anchor: 'r2:c2', focus: 'r0:c1' })).toEqual({
+      count: 6,
+      from: 'B1',
+      to: 'C3',
+    });
+  });
+  it('column names past Z', () => {
+    const cols = Array.from({ length: 28 }, (_, i) => `c${i}`);
+    const d: RichDoc = { blocks: [table('T', ['r'], cols)] };
+    expect(rectCorners(d, { tableId: 'T', anchor: 'r:c25', focus: 'r:c27' })).toMatchObject({
+      from: 'Z1',
+      to: 'AB1',
+    });
   });
 });

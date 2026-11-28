@@ -21,6 +21,10 @@ vi.mock('./selection', async () => {
 });
 import { readSelection } from './selection';
 
+// The editor's other live regions (not the table-selection count, always mounted).
+const statusRegion = () =>
+  screen.getAllByRole('status').find((r) => !r.hasAttribute('data-table-selection-status'))!;
+
 const mockReadSelection = vi.mocked(readSelection);
 
 /** Put the native caret inside the editor's (single) attachment figure. */
@@ -2278,7 +2282,7 @@ describe('upload', () => {
       focus: { blockId: firstBlockId(), offset: 0 },
     });
     const box = screen.getByRole('textbox');
-    const region = screen.getByRole('status');
+    const region = statusRegion();
     expect(region).toHaveTextContent('');
     expect(box).not.toContainElement(region);
     pasteFile(box, new File(['x'], 'p.png', { type: 'image/png' }));

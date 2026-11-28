@@ -34,7 +34,7 @@ const grid = (): RichDoc => ({
 
 function setup(
   initial: RichDoc,
-  opts: { readOnly?: boolean; locale?: 'en' | 'ru'; tables?: boolean } = {},
+  opts: { readOnly?: boolean; locale?: 'en' | 'ru'; tables?: boolean; external?: boolean } = {},
 ) {
   const docs: RichDoc[] = [];
   const edits: string[] = [];
@@ -53,6 +53,8 @@ function setup(
         onSelectionChange={(s) => sels.push(s)}
         controller={controller}
         readOnly={opts.readOnly}
+        history={opts.external ? 'external' : undefined}
+        onUndo={opts.external ? () => {} : undefined}
         blocks={{ table: opts.tables ?? true }}
       />
     );
@@ -79,7 +81,7 @@ function select(editor: HTMLElement, id: string, offset: number) {
 const cellEl = (editor: HTMLElement, key: string) =>
   editor.querySelector<HTMLElement>(`[data-cell="${key}"]`)!;
 const selectedCells = (editor: HTMLElement) =>
-  Array.from(editor.querySelectorAll('[data-cell][aria-selected="true"]')).map((c) =>
+  Array.from(editor.querySelectorAll('[data-cell][data-selected]')).map((c) =>
     c.getAttribute('data-cell'),
   );
 function key(editor: HTMLElement, k: string, extra: Record<string, unknown> = {}) {
@@ -132,13 +134,34 @@ describe('making a cell rectangle', () => {
     select(editor, 'a', 2);
     expect(key(editor, 'ArrowRight', { shiftKey: true })).toBe(true);
     expect(selectedCells(editor)).toEqual(['r1:c1', 'r1:c2']);
-    await announced('2 cells selected');
+    await announced('2 cells selected, A1 to B1');
+    // Not ARIA on a plain cell (aria-allowed-attr): the announcement carries it.
+    expect(editor.querySelector('[aria-selected]')).toBeNull();
     expect(key(editor, 'ArrowDown', { shiftKey: true })).toBe(true);
     expect(selectedCells(editor)).toEqual(['r1:c1', 'r1:c2', 'r2:c1', 'r2:c2']);
     key(editor, 'Escape');
     expect(selectedCells(editor)).toEqual([]);
     await waitFor(() => expect(screen.getByRole('status')).toBeEmptyDOMElement());
     expect(docs).toHaveLength(0);
+  });
+  it('the cell-count region is always mounted, even without a table', () => {
+    setup({ blocks: [p('x', 'plain')] });
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+  it('shrinking back to one cell restores the caret where it was', () => {
+    const { editor } = setup(grid());
+    select(editor, 'a', 2);
+    key(editor, 'ArrowRight', { shiftKey: true });
+    key(editor, 'ArrowLeft', { shiftKey: true });
+    expect(selectedCells(editor)).toEqual([]);
+    const s = document.getSelection()!;
+    expect([s.anchorNode, s.anchorOffset]).toEqual([textNode(editor, 'a'), 2]);
+  });
+  it('Shift+Arrow at the last cell of a row clamps (no wrap to the next row)', () => {
+    const { editor } = setup(grid());
+    select(editor, 'b', 2);
+    expect(key(editor, 'ArrowRight', { shiftKey: true })).toBe(false);
+    expect(selectedCells(editor)).toEqual([]);
   });
   it('Shift+Arrow inside a cell stays a text selection', () => {
     const { editor } = setup(grid());
@@ -162,14 +185,34 @@ describe('making a cell rectangle', () => {
       fireEvent.pointerDown(textNode(editor, 'c').parentElement!, { button: 0, shiftKey: true });
     });
     expect(selectedCells(editor)).toHaveLength(4);
+    // Its compatibility mousedown never came: the next plain click is not swallowed.
+    const plain = fireEvent.mouseDown(textNode(editor, 'x').parentElement!);
+    expect(plain).toBe(true);
+  });
+  it('a touch / pen drag (captured to the start cell) reads the cell under the pointer', () => {
+    const { editor } = setup(grid());
+    const d = cellEl(editor, 'r2:c2');
+    const was = document.elementFromPoint;
+    document.elementFromPoint = () => d;
+    try {
+      editor.focus();
+      act(() => {
+        fireEvent.pointerDown(textNode(editor, 'a').parentElement!, { button: 0 });
+        fireEvent.pointerMove(textNode(editor, 'a').parentElement!);
+        fireEvent.pointerUp(textNode(editor, 'a').parentElement!);
+      });
+    } finally {
+      document.elementFromPoint = was;
+    }
+    expect(selectedCells(editor)).toHaveLength(4);
   });
   it('Russian plural forms', async () => {
     const { editor } = setup(grid(), { locale: 'ru' });
     select(editor, 'a', 2);
     key(editor, 'ArrowRight', { shiftKey: true });
-    await announced('Выделено 2 ячейки');
+    await announced('Выделено 2 ячейки, с A1 по B1');
     key(editor, 'ArrowDown', { shiftKey: true });
-    await announced('Выделено 4 ячейки');
+    await announced('Выделено 4 ячейки, с A1 по B2');
   });
   it('public selection: anchor cell start → focus cell end', () => {
     const { editor, controller, sels } = setup(grid());
@@ -196,6 +239,27 @@ describe('editing a cell rectangle', () => {
     expect(selectedCells(editor)).toEqual([]);
     undo(editor);
     expect(last()).toEqual(grid());
+    expect(selectedCells(editor)).toEqual([]);
+  });
+  it('a rectangle clear is its own undo step (never merged with typing before it)', () => {
+    const { editor, last } = setup(grid());
+    select(editor, 'y', 5);
+    const evt = new Event('beforeinput', { bubbles: true, cancelable: true });
+    Object.defineProperty(evt, 'inputType', { value: 'insertText' });
+    Object.defineProperty(evt, 'data', { value: '!' });
+    act(() => {
+      editor.dispatchEvent(evt);
+    });
+    drag(editor, 'a', 'b');
+    key(editor, 'Q');
+    undo(editor);
+    expect(text(last(), 'y')).toBe('after!');
+    expect(text(last(), 'a')).toBe('aa');
+  });
+  it('external history: undo still drops the rectangle', () => {
+    const { editor } = setup(grid(), { external: true });
+    drag(editor, 'a', 'b');
+    undo(editor);
     expect(selectedCells(editor)).toEqual([]);
   });
   it('typing replaces the anchor cell’s content and clears the others, one commit', () => {
@@ -266,6 +330,16 @@ describe('pasting into cells', () => {
     expect(cellTexts(last(), `${rows[2]}:${cols[2]}`)).toEqual(['4']);
     undo(editor);
     expect(last()).toEqual(grid());
+  });
+  it('IDE code (non-table HTML + tab-indented text) is a normal paste', () => {
+    const { editor, last } = setup(grid());
+    select(editor, 'd', 1);
+    clip(editor, 'paste', {
+      'text/html': '<div><span style="color:#569cd6">if</span><span> (x) {</span></div>',
+      'text/plain': '\tfoo',
+    });
+    expect(gridIds(last().blocks.find((b) => b.id === 'T')!).cols).toHaveLength(2);
+    expect(cellTexts(last(), 'r2:c1')).toEqual(['cc']);
   });
   it('plain text without a tab is a normal paste', () => {
     const { editor } = setup(grid());

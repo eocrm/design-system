@@ -1369,8 +1369,11 @@ export interface Messages {
     tableDelete: string;
     /** aria-label of a column-resize separator on column `n`'s inline-end border (1-based). */
     tableResizeColumn: (params: { n: number }) => string;
-    /** Announced (polite live region) when a table cell rectangle is selected or resized: `count` cells. */
-    tableCellsSelected: (params: { count: number }) => string;
+    /**
+     * Announced (polite live region) when a table cell rectangle is selected or resized: `count`
+     * cells, `from` / `to` its top-left / bottom-right corners as column letter + row ("B1").
+     */
+    tableCellsSelected: (params: { count: number; from: string; to: string }) => string;
     /** Block-menu item on a callout / toggle that lifts its blocks out and removes it. */
     unwrap: string;
     /** Block-menu submenu on a callout: its tone. */

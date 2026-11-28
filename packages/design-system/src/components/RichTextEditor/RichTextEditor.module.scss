@@ -469,10 +469,10 @@
   background: var(--color-accent);
 }
 
-// Table cell rectangle (editor state, DS-97): its cells carry `aria-selected`
+// Table cell rectangle (editor state, DS-97): its cells carry `data-selected`
 // and the tint. Meanwhile the parked caret and the browser's own drag selection
 // across the cells are hidden — the rectangle is the selection.
-.root [data-cell][aria-selected='true'] {
+.root [data-cell][data-selected] {
   background: var(--rich-text-table-cell-selected-bg);
 }
 
@@ -482,4 +482,12 @@
 
 .root[data-cell-selection] ::selection {
   background: transparent;
+}
+
+// Forced colours drop the tint (and the hidden selection): outline the cells instead.
+@media (forced-colors: active) {
+  .root [data-cell][data-selected] {
+    outline: var(--border-width-emphasis) solid Highlight;
+    outline-offset: calc(-1 * var(--border-width-emphasis));
+  }
 }

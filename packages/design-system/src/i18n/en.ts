@@ -731,7 +731,8 @@ export const en: Messages = {
     tableHeaderRow: 'Header row',
     tableDelete: 'Delete table',
     tableResizeColumn: (params) => `Resize column ${params.n}`,
-    tableCellsSelected: ({ count }) => `${count} ${count === 1 ? 'cell' : 'cells'} selected`,
+    tableCellsSelected: ({ count, from, to }) =>
+      `${count} ${count === 1 ? 'cell' : 'cells'} selected, ${from} to ${to}`,
     unwrap: 'Unwrap',
     calloutTone: 'Tone',
     toneInfo: 'Info',
