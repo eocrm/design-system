@@ -6354,7 +6354,7 @@
           "type": "{ callout?: boolean; toggle?: boolean; table?: boolean; }",
           "required": false,
           "default": "{} (all off)",
-          "description": "Which container block types the user can CREATE (toolbar, block menu, slash\nmenu, input rules; pasted content of a disabled type degrades to its text).\n`callout`: a toned note box holding blocks. `toggle`: a collapsible block —\nan editable summary line and a body of blocks. `table`: reserved; currently\nhas no effect. Callouts and toggles already in `value` always render and\nstay editable whatever the flags. Turn a type on only once everything that\nstores or syncs the doc handles it (`parent` links, the new block types)."
+          "description": "Which container block types the user can CREATE (toolbar, block menu, slash\nmenu, input rules; pasted content of a disabled type degrades to its text).\n`callout`: a toned note box holding blocks. `toggle`: a collapsible block —\nan editable summary line and a body of blocks. `table`: a grid of cells,\neach holding blocks (inserted 3 × 3 with a header row; a table toolbar and\ncolumn-resize handles appear while editing one). Containers already in\n`value` always render and stay editable whatever the flags. Turn a type on\nonly once everything that stores or syncs the doc handles it (`parent`\nlinks, the new block types; for tables `cell`, `rowIds`, `colIds`,\n`headerRow`, `colWidths`)."
         }
       ]
     },

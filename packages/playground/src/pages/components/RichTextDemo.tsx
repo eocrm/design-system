@@ -55,6 +55,38 @@ const CONTAINER_DOC: RichDoc = {
   ],
 };
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const REGIONS: [string, number][] = [
+  ['North', 42],
+  ['South', 31],
+  ['East', 57],
+  ['West', 24],
+];
+
+// A 13-column read-only table: wider than the page, so it scrolls in its own region.
+const WIDE_TABLE_DOC: RichDoc = {
+  blocks: [
+    createBlock('paragraph', 'Closed deals per region, 2026 (scroll the table sideways):'),
+    {
+      ...createBlock('table', '', { id: 'deals' }),
+      rowIds: ['head', ...REGIONS.map(([r]) => r)],
+      colIds: ['region', ...MONTHS],
+      headerRow: true,
+    },
+    createBlock('paragraph', 'Region', { parent: 'deals', cell: 'head:region' }),
+    ...MONTHS.map((m) => createBlock('paragraph', m, { parent: 'deals', cell: `head:${m}` })),
+    ...REGIONS.flatMap(([r, base]) => [
+      createBlock('paragraph', r, { parent: 'deals', cell: `${r}:region` }),
+      ...MONTHS.map((m, i) =>
+        createBlock('paragraph', `${base + ((i * 7) % 13)}`, {
+          parent: 'deals',
+          cell: `${r}:${m}`,
+        }),
+      ),
+    ]),
+  ],
+};
+
 const IMAGE_DOC: RichDoc = {
   blocks: [
     createBlock('paragraph', 'Site survey photo — click it, or Tab to it and press Enter:'),
@@ -467,6 +499,42 @@ export function Demo() {
 }`}
       >
         <RichText value={CONTAINER_DOC} />
+      </Example>
+
+      <Example
+        title="Tables (wide table, horizontal scroll)"
+        description="A table is a container whose children carry a cell key ('<rowId>:<colId>'); the grid comes from rowIds × colIds and headerRow makes the first row column headers (th scope=col). It renders inside a focusable region named Table: a table wider than its column scrolls sideways in place — Tab to it and use the arrow keys — and never widens the page, even inside a flex item or a popover."
+        code={`import { RichText, createBlock, type RichDoc } from '@eocrm/design-system';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const REGIONS: [string, number][] = [['North', 42], ['South', 31], ['East', 57], ['West', 24]];
+
+const doc: RichDoc = {
+  blocks: [
+    createBlock('paragraph', 'Closed deals per region, 2026 (scroll the table sideways):'),
+    {
+      ...createBlock('table', '', { id: 'deals' }),
+      rowIds: ['head', ...REGIONS.map(([r]) => r)],
+      colIds: ['region', ...MONTHS],
+      headerRow: true,
+    },
+    // Each cell's blocks: parent = the table, cell = '<rowId>:<colId>'.
+    createBlock('paragraph', 'Region', { parent: 'deals', cell: 'head:region' }),
+    ...MONTHS.map((m) => createBlock('paragraph', m, { parent: 'deals', cell: \`head:\${m}\` })),
+    ...REGIONS.flatMap(([r, base]) => [
+      createBlock('paragraph', r, { parent: 'deals', cell: \`\${r}:region\` }),
+      ...MONTHS.map((m, i) =>
+        createBlock('paragraph', \`\${base + ((i * 7) % 13)}\`, { parent: 'deals', cell: \`\${r}:\${m}\` }),
+      ),
+    ]),
+  ],
+};
+
+export function Demo() {
+  return <RichText value={doc} />;
+}`}
+      >
+        <RichText value={WIDE_TABLE_DOC} />
       </Example>
 
       <Example
