@@ -566,8 +566,10 @@ export interface RichTextEditorProps extends Omit<
    * an editable summary line and a body of blocks. `table`: a grid of cells,
    * each holding blocks (inserted 3 × 3 with a header row; a table toolbar and
    * column-resize handles appear while editing one). Containers already in
-   * `value` always render and stay editable whatever the flags. Turn a type on only once everything that
-   * stores or syncs the doc handles it (`parent` links, the new block types).
+   * `value` always render and stay editable whatever the flags. Turn a type on
+   * only once everything that stores or syncs the doc handles it (`parent`
+   * links, the new block types; for tables `cell`, `rowIds`, `colIds`,
+   * `headerRow`, `colWidths`).
    * @default {} (all off)
    */
   blocks?: { callout?: boolean; toggle?: boolean; table?: boolean };

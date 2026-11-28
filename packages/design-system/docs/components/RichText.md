@@ -1,6 +1,6 @@
 # `<RichText>` — read-only rich-text renderer
 
-Renders a `RichDoc` (the in-house rich-text model) read-only: paragraphs, H1–H3, bullet/ordered lists, checklists, blockquotes, code blocks (syntax-highlighted, with a Copy button), dividers, image/file attachments, callouts and toggles (containers holding other blocks), and inline marks (bold/italic/underline/strike/code/link/mention/colour). No editor libraries. Build docs with the exported engine constructors/transforms.
+Renders a `RichDoc` (the in-house rich-text model) read-only: paragraphs, H1–H3, bullet/ordered lists, checklists, blockquotes, code blocks (syntax-highlighted, with a Copy button), dividers, image/file attachments, callouts, toggles and tables (containers holding other blocks), and inline marks (bold/italic/underline/strike/code/link/mention/colour). No editor libraries. Build docs with the exported engine constructors/transforms.
 
 ```tsx
 const doc = {
@@ -69,6 +69,26 @@ const onToggleCheck = useCallback(
 
 **Toggles** render as native `<details>`/`<summary>`: keyboard (Enter/Space on the summary), expanded state and find-in-page come from the browser. They start open only when `defaultOpen` is set; opening/closing is per viewer and never changes `value`. A summary is the button that opens the section, so links and mentions in it render as styled text, not interactive anchors or `renderLink`/`renderMention` chips (nested controls inside `<summary>` are unreachable); put links in the body. An empty summary gets a visually hidden "Toggle" name.
 
+**Tables** render as a semantic `<table>` styled like the DS `Table`, inside a `role="region"` scroll wrapper named "Table" (translated) and focusable with Tab, so a keyboard user can scroll it. A wide table scrolls horizontally inside its region and never widens the page — also inside a flex or grid item, a popover or a narrow column (the region uses `contain: inline-size`). With `headerRow`, the first row is `<th scope="col">` cells; an empty header cell gets a visually hidden "Empty column" name (translated). `colWidths` become `<colgroup>` percentages (absent = equal columns, the table at least the region's width). Merged cells aren't modelled (imports expand them into empty cells). Malformed grids from a shared doc are shown, never repaired: a block in a deleted row / column is hidden, a table child with no `cell` shows in the first cell, duplicate row / column ids are read once, a table with no rows or columns renders nothing, and content past the size caps (128 columns, 2,000 rows, 10,000 cells) renders as blocks after the table.
+
+```tsx
+const doc: RichDoc = {
+  blocks: [
+    {
+      ...createBlock('table', '', { id: 'tb' }),
+      rowIds: ['h', 'r1'],
+      colIds: ['plan', 'price'],
+      headerRow: true,
+    },
+    createBlock('paragraph', 'Plan', { parent: 'tb', cell: 'h:plan' }),
+    createBlock('paragraph', 'Price', { parent: 'tb', cell: 'h:price' }),
+    createBlock('paragraph', 'Team', { parent: 'tb', cell: 'r1:plan' }),
+    createBlock('paragraph', '€12 / seat', { parent: 'tb', cell: 'r1:price' }),
+  ],
+};
+<RichText value={doc} />;
+```
+
 Every block type renders whatever the editor's `blocks` flags (they only gate creation). Malformed structure from a shared doc is shown, never repaired: a block whose `parent` doesn't resolve renders at top level, and nesting is capped at 16 containers (see Stored format in `RichTextEditor.md`).
 
 ```tsx
@@ -90,4 +110,5 @@ When NOT to use: plain text → `Text`. For editing → `<RichTextEditor>`. The 
 - ❌ Asserting highlighted token markup right after the first render (tests, SSR snapshots) — highlighting is lazy; wait for it, or assert on text.
 - ❌ Putting the only link to something in a toggle summary — it renders as text there; put it in the body.
 - ❌ Driving a toggle's open state from app state or writing it into `defaultOpen` on click — it is the viewer's own view state (native `<details>`).
+- ❌ Wrapping `<RichText>` in your own `overflow-x: auto` box to tame wide tables — each table already scrolls in its own region; an outer scroller scrolls the whole document sideways instead.
 - ❌ A delegated `onClick` on the `<RichText>` root to open images — mouse/touch only: the `<img>` isn't focusable, has no button role and leaves nothing to return focus to. Use `onImageActivate`.
