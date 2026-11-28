@@ -417,8 +417,13 @@ function span(el: Element, attr: string, max: number): number {
   return Number.isFinite(n) && n >= 1 ? Math.min(n, max) : 1;
 }
 
-const childrenTagged = (el: Element, tags: string[]): Element[] =>
-  Array.from(el.children).filter((c) => tags.includes(c.tagName));
+function childrenTagged(el: Element, tags: string[]): Element[] {
+  // Sibling walk, not `Array.from(el.children)`: jsdom's HTMLCollection makes that quadratic.
+  const out: Element[] = [];
+  for (let c = el.firstElementChild; c; c = c.nextElementSibling)
+    if (tags.includes(c.tagName)) out.push(c);
+  return out;
+}
 
 /** A table's rows: `<thead>` rows first, then `<tbody>` / bare rows in order, `<tfoot>` last. */
 function tableRows(table: Element): Element[] {
