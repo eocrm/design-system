@@ -295,3 +295,28 @@ describe('RichText — code blocks and checklists (DS-99/104)', () => {
     }
   });
 });
+
+describe('RichText — callout and toggle (DS-100/102)', () => {
+  const doc: RichDoc = {
+    blocks: [
+      { ...createBlock('callout', '', { id: 'c' }), tone: 'warning' },
+      createBlock('paragraph', 'Mind the gap', { id: 'p', parent: 'c' }),
+      createBlock('toggle', 'Details', { id: 't' }),
+      createBlock('paragraph', 'More', { id: 'q', parent: 't' }),
+    ],
+  };
+
+  it('the callout is a complementary landmark whose text starts with its tone label', () => {
+    render(<RichText value={doc} />);
+    expect(screen.getByRole('complementary')).toHaveTextContent(/^Warning:Mind the gap$/);
+  });
+
+  it('ru locale provides the tone label', () => {
+    render(
+      <I18nProvider locale="ru" messages={ru}>
+        <RichText value={doc} />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('complementary')).toHaveTextContent(/^Предупреждение:/);
+  });
+});

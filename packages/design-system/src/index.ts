@@ -706,6 +706,7 @@ export type {
   RichMarkType,
   RichPoint,
   RichRange,
+  CalloutTone,
 } from './components/RichText';
 export type { RichTextLink, RenderLink } from './components/RichText/engine/renderLink';
 export type { RichTextMention, RenderMention } from './components/RichText/engine/renderMention';

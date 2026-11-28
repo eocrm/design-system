@@ -5,7 +5,7 @@ import { I18nProvider } from '../../../i18n';
 import { renderDoc } from './renderDoc';
 import type { RenderDocOptions } from './renderDoc';
 import { createBlock } from './model';
-import type { RichDoc } from './model';
+import type { Block, RichDoc } from './model';
 
 function html(doc: RichDoc): string {
   const { container } = render(<>{renderDoc(doc)}</>);
@@ -844,5 +844,187 @@ describe('renderDoc — wave 2 blocks (DS-99/101/104)', () => {
     expect(container.querySelector('pre')!.outerHTML).toBe('<pre><code>let a = 1;\nb</code></pre>');
     expect(container.querySelectorAll('button')).toHaveLength(1);
     expect(container.querySelector('[data-block-id]')).toBeNull();
+  });
+});
+
+describe('renderDoc — callout and toggle (DS-100/102)', () => {
+  const callout = (id: string, extra: Partial<Block> = {}): Block => ({
+    ...createBlock('callout', '', { id }),
+    ...extra,
+  });
+  const toggle = (id: string, summary: string, extra: Partial<Block> = {}): Block => ({
+    ...createBlock('toggle', summary, { id }),
+    ...extra,
+  });
+  const ed = (doc: RichDoc) => render(<>{renderDoc(doc, { editable: true })}</>).container;
+  const ro = (doc: RichDoc) => render(<>{renderDoc(doc)}</>).container;
+
+  it.each([
+    ['info', 'Note:'],
+    ['success', 'Tip:'],
+    ['neutral', 'Important:'],
+    ['warning', 'Warning:'],
+    ['danger', 'Caution:'],
+  ] as const)(
+    'read-only %s callout: aside with hidden "%s" label + decorative icon',
+    (tone, label) => {
+      const c = ro({
+        blocks: [
+          callout('c', { tone }),
+          createBlock('paragraph', 'Body', { id: 'p', parent: 'c' }),
+        ],
+      });
+      const aside = c.querySelector(`aside[data-tone="${tone}"]`)!;
+      expect(aside).not.toBeNull();
+      expect(aside.textContent).toBe(`${label}Body`);
+      expect(aside.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+      expect(aside.querySelector('p')).toHaveTextContent('Body');
+    },
+  );
+
+  it('a callout without tone reads as info; an emoji replaces the tone icon', () => {
+    const c = ro({
+      blocks: [
+        callout('c', { icon: '🔥' }),
+        createBlock('paragraph', 'B', { id: 'p', parent: 'c' }),
+      ],
+    });
+    const aside = c.querySelector('aside')!;
+    expect(aside).toHaveAttribute('data-tone', 'info');
+    expect(aside.querySelector('svg')).toBeNull();
+    expect(aside.querySelector('[aria-hidden="true"]')).toHaveTextContent('🔥');
+    expect(aside.textContent).toBe('🔥Note:B');
+  });
+
+  it('read-only toggle: native details/summary, open from defaultOpen', () => {
+    const c = ro({
+      blocks: [
+        toggle('t1', 'Open me', { defaultOpen: true }),
+        createBlock('paragraph', 'inside', { id: 'p1', parent: 't1' }),
+        toggle('t2', 'Closed'),
+        createBlock('paragraph', 'hidden', { id: 'p2', parent: 't2' }),
+      ],
+    });
+    const [d1, d2] = [...c.querySelectorAll('details')];
+    expect(d1).toHaveAttribute('open');
+    expect(d2).not.toHaveAttribute('open');
+    expect(d1.querySelector('summary')).toHaveTextContent('Open me');
+    expect(d1.querySelector('summary svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(d1).toHaveTextContent('inside');
+    expect(d2).toHaveTextContent('hidden');
+    expect(c.children).toHaveLength(2);
+  });
+
+  it('a list inside a callout nests by its own depths and does not merge with the list after', () => {
+    const c = ro({
+      blocks: [
+        callout('c'),
+        createBlock('bullet_item', 'a', { id: 'a', parent: 'c', depth: 0 }),
+        createBlock('bullet_item', 'b', { id: 'b', parent: 'c', depth: 1 }),
+        createBlock('bullet_item', 'z', { id: 'z', depth: 0 }),
+      ],
+    });
+    const aside = c.querySelector('aside')!;
+    expect(aside.querySelector('ul > li > ul > li')).toHaveTextContent('b');
+    expect(aside.querySelectorAll('li')).toHaveLength(2);
+    expect([...c.children].map((el) => el.tagName)).toEqual(['ASIDE', 'UL']);
+    expect(c.lastElementChild).toHaveTextContent('z');
+  });
+
+  it('nested containers render inside their parent', () => {
+    const c = ro({
+      blocks: [
+        toggle('t', 'S', { defaultOpen: true }),
+        callout('c', { parent: 't', tone: 'warning' }),
+        createBlock('paragraph', 'deep', { id: 'p', parent: 'c' }),
+        createBlock('paragraph', 'after', { id: 'q', parent: 't' }),
+      ],
+    });
+    expect(c.querySelector('details aside p')).toHaveTextContent('deep');
+    expect(c.querySelector('details > div > p')).toHaveTextContent('after');
+    expect(c.children).toHaveLength(1);
+  });
+
+  it('editable markup: callout and toggle wrappers carry data-container-id', () => {
+    const c = ed({
+      blocks: [
+        callout('c', { tone: 'success' }),
+        createBlock('paragraph', 'x', { id: 'p', parent: 'c' }),
+        toggle('t', 'Sum'),
+        createBlock('paragraph', 'y', { id: 'q', parent: 't' }),
+      ],
+    });
+    expect(c.innerHTML).toBe(
+      '<aside data-container-id="c" data-tone="success"><p data-block-id="p">x</p></aside>' +
+        '<div data-container-id="t"><p data-block-id="t">Sum</p>' +
+        '<div id="t-body"><p data-block-id="q">y</p></div></div>',
+    );
+  });
+
+  it('editable toggle body id uses idPrefix', () => {
+    const { container } = render(
+      <>{renderDoc({ blocks: [toggle('t', 'S')] }, { editable: true, idPrefix: 'r1' })}</>,
+    );
+    expect(container.querySelector('#r1-t-body')).not.toBeNull();
+  });
+
+  // Review Focus 2: malformed docs from a peer.
+  it('empty containers: read-only renders the chrome only, editable adds a virtual empty paragraph', () => {
+    const doc: RichDoc = { blocks: [callout('c'), toggle('t', 'S')] };
+    const r = ro(doc);
+    expect(r.querySelector('aside')!.textContent).toBe('Note:');
+    expect(r.querySelector('details')).toHaveTextContent('S');
+    expect(r.querySelectorAll('p')).toHaveLength(0);
+    const e = ed(doc);
+    expect(e.querySelector('aside > p:not([data-block-id])')!.innerHTML).toBe('<br>');
+    expect(e.querySelector('#t-body > p:not([data-block-id])')!.innerHTML).toBe('<br>');
+  });
+
+  it('orphans (deleted parent, or separated from the container) render at top level', () => {
+    const c = ro({
+      blocks: [
+        createBlock('paragraph', 'orphan', { id: 'o', parent: 'gone' }),
+        callout('c'),
+        createBlock('paragraph', 'in', { id: 'i', parent: 'c' }),
+        createBlock('paragraph', 'between', { id: 'b' }),
+        createBlock('paragraph', 'separated', { id: 's', parent: 'c' }),
+        createBlock('bullet_item', 'li', { id: 'l', parent: 'p-not-container' }),
+      ],
+    });
+    expect([...c.children].map((el) => el.tagName)).toEqual(['P', 'ASIDE', 'P', 'P', 'UL']);
+    expect(c.querySelector('aside')).toHaveTextContent('in');
+    expect(c.querySelector('aside')).not.toHaveTextContent('separated');
+  });
+
+  // Review Focus 5: literal innerHTML captured at 6e1e8aad (before wave-3 rendering).
+  it('pre-existing documents render byte-identical to before wave 3', () => {
+    const doc: RichDoc = {
+      blocks: [
+        {
+          id: 'p1',
+          type: 'paragraph',
+          inlines: [
+            { text: 'a ', marks: [] },
+            { text: 'x', marks: [{ type: 'bold' }, { type: 'link', href: 'https://e.x' }] },
+          ],
+        },
+        createBlock('heading', 'H', { id: 'h1', level: 2 }),
+        createBlock('bullet_item', 'b', { id: 'l1' }),
+        createBlock('bullet_item', 'b2', { id: 'l2', depth: 3 }),
+        createBlock('checklist_item', 'c', { id: 'c1', checked: true }),
+        createBlock('ordered_item', 'o', { id: 'o1' }),
+        createBlock('blockquote', 'Q', { id: 'q1' }),
+        createBlock('divider', '', { id: 'd1' }),
+        createBlock('paragraph', '', { id: 'p2' }),
+      ],
+    };
+    expect(render(<>{renderDoc(doc, { idPrefix: 'x' })}</>).container.innerHTML).toBe(
+      '<p>a <a href="https://e.x" rel="noopener noreferrer"><strong>x</strong></a></p><h2>H</h2><ul><li>b<ul><li>b2</li></ul></li></ul><ul data-type="checklist" role="list"><li><input disabled="" aria-labelledby="x-c1-label" type="checkbox" checked=""><span id="x-c1-label">c</span></li></ul><ol><li>o</li></ol><blockquote>Q</blockquote><hr><p></p>',
+    );
+    expect(
+      render(<>{renderDoc(doc, { editable: true, idPrefix: 'x' })}</>).container.innerHTML,
+    ).toBe(
+      '<p data-block-id="p1">a <a href="https://e.x" rel="noopener noreferrer"><strong>x</strong></a></p><h2 data-block-id="h1">H</h2><ul><li data-block-id="l1">b<ul><li data-block-id="l2">b2</li></ul></li></ul><ul data-type="checklist" role="list"><li data-block-id="c1"><span contenteditable="false"><input disabled="" aria-labelledby="x-c1-label" type="checkbox" checked=""></span><span id="x-c1-label">c</span></li></ul><ol><li data-block-id="o1">o</li></ol><blockquote data-block-id="q1">Q</blockquote><figure data-block-id="d1" contenteditable="false"><hr></figure><p data-block-id="p2"><br></p>',
+    );
   });
 });

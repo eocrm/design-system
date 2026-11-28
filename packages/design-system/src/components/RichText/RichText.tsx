@@ -66,7 +66,7 @@ export interface RichTextProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 /**
- * Read-only renderer for a `RichDoc` (paragraphs, headings, lists, checklists, quotes, code blocks, dividers, inline marks) on the in-house engine.
+ * Read-only renderer for a `RichDoc` (paragraphs, headings, lists, checklists, quotes, code blocks, dividers, callouts, toggles, inline marks) on the in-house engine.
  * @see docs/components/RichText.md
  */
 export const RichText = forwardRef<HTMLDivElement, RichTextProps>(function RichText(

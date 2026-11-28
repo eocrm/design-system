@@ -1182,6 +1182,19 @@ export interface Messages {
     openImage: (params: { name: string }) => string;
     /** Accessible name of a checklist checkbox whose item text is empty. */
     checklistItem: string;
+    /** Visually hidden label that opens a callout, so its tone is not carried by colour alone. */
+    calloutTone: {
+      /** `info` callout (GitHub alert NOTE). */
+      info: string;
+      /** `success` callout (GitHub alert TIP). */
+      success: string;
+      /** `neutral` callout (GitHub alert IMPORTANT). */
+      neutral: string;
+      /** `warning` callout (GitHub alert WARNING). */
+      warning: string;
+      /** `danger` callout (GitHub alert CAUTION). */
+      danger: string;
+    };
   };
   richTextEditor: {
     /** Status indicator text: every change has reached the app's transport. */

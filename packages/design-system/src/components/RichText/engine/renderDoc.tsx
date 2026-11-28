@@ -1,16 +1,19 @@
 // renderDoc.tsx — pure model → React. Read-only; used by <RichText>. The model
 // is flat; this reconstructs list nesting from `depth` at render time.
 import { Fragment, type ReactElement, type ReactNode } from 'react';
+import { ChevronRight } from 'lucide-react';
 import type { RichDoc, Block, Inline, Mark, MarkType } from './model';
 import { runsLength } from './inlines';
 import { safeHref } from './safeHref';
 import { textColorVar, bgColorVar } from './colorMarks';
 import { isListItem, effectiveDepths } from './listDepths';
+import { isContainer, resolveTree, calloutTone, calloutIcon } from './containers';
 import { MARK_ORDER, marksSignature } from './marks';
 import type { RenderLink } from './renderLink';
 import type { RenderMention } from './renderMention';
 import { RichTextAttachment, type RichTextImageActivateHandler } from '../RichTextAttachment';
 import { RichTextCodeBlock } from '../RichTextCodeBlock';
+import { RichTextCallout } from '../RichTextCallout';
 import { useTranslation } from '../../../i18n';
 
 export interface RenderDocOptions {
@@ -72,6 +75,10 @@ interface ResolvedOptions {
 
 const labelId = (block: Block, opts: ResolvedOptions) =>
   opts.idPrefix ? `${opts.idPrefix}-${block.id}-label` : `${block.id}-label`;
+
+/** INTERNAL. DOM id of an editable toggle's body (for the chevron's `aria-controls`). */
+export const toggleBodyId = (blockId: string, idPrefix?: string) =>
+  idPrefix ? `${idPrefix}-${blockId}-body` : `${blockId}-body`;
 
 // Per-block element cache for CONTEXT-INDEPENDENT blocks only (paragraph, heading,
 // blockquote, code_block, attachment). The model is immutable: a block keeps its
@@ -392,6 +399,7 @@ function ChecklistBox({
 function collectList(
   blocks: Block[],
   start: number,
+  end: number,
   eff: number[],
   opts: ResolvedOptions,
 ): { tag: ListTag; items: ListItemNode[]; next: number } {
@@ -400,11 +408,11 @@ function collectList(
   const tag = checklist ? 'checklist' : blocks[start].type === 'ordered_item' ? 'ol' : 'ul';
   const items: ListItemNode[] = [];
   let i = start;
-  while (i < blocks.length && isListItem(blocks[i])) {
+  while (i < end && isListItem(blocks[i])) {
     const d = eff[i];
     if (d < baseDepth) break;
     if (d > baseDepth) {
-      const sub = collectList(blocks, i, eff, opts);
+      const sub = collectList(blocks, i, end, eff, opts);
       if (items.length > 0)
         items[items.length - 1].children.push(
           <Fragment key={blocks[i].id}>{renderListTree(sub.tag, sub.items, opts)}</Fragment>,
@@ -469,6 +477,79 @@ function renderListTree(tag: ListTag, items: ListItemNode[], opts: ResolvedOptio
   );
 }
 
+interface RenderCtx {
+  blocks: Block[];
+  eff: number[];
+  // Container nesting depth per index (resolveTree): a container's body is the
+  // following run of deeper blocks.
+  depth: number[];
+  opts: ResolvedOptions;
+}
+
+// Render the sibling run `[start, end)`: lists grouped (bounded by `end`, so a
+// list never merges across a container edge), containers recurse into their body.
+function renderRange(ctx: RenderCtx, start: number, end: number): ReactNode[] {
+  const { blocks, eff, depth, opts } = ctx;
+  const out: ReactNode[] = [];
+  let i = start;
+  while (i < end) {
+    const block = blocks[i];
+    if (isListItem(block)) {
+      const { tag, items, next } = collectList(blocks, i, end, eff, opts);
+      out.push(<Fragment key={`list-${block.id}`}>{renderListTree(tag, items, opts)}</Fragment>);
+      i = next;
+    } else if (isContainer(block)) {
+      let bodyEnd = i + 1;
+      while (bodyEnd < end && depth[bodyEnd] > depth[i]) bodyEnd += 1;
+      out.push(renderContainer(block, renderRange(ctx, i + 1, bodyEnd), opts));
+      i = bodyEnd;
+    } else {
+      out.push(renderBlock(block, opts));
+      i += 1;
+    }
+  }
+  return out;
+}
+
+// Not cached: the output depends on the children. An empty body (malformed peer
+// doc) renders a virtual empty paragraph in the editor only — never written back.
+function renderContainer(block: Block, body: ReactNode[], opts: ResolvedOptions): ReactElement {
+  if (opts.editable && body.length === 0) {
+    body = [
+      <p key="virtual">
+        <br />
+      </p>,
+    ];
+  }
+  if (block.type === 'callout') {
+    const tone = calloutTone(block.tone);
+    return opts.editable ? (
+      <aside key={block.id} data-container-id={block.id} data-tone={tone}>
+        {body}
+      </aside>
+    ) : (
+      <RichTextCallout key={block.id} tone={tone} icon={calloutIcon(block.icon)}>
+        {body}
+      </RichTextCallout>
+    );
+  }
+  // toggle
+  return opts.editable ? (
+    <div key={block.id} data-container-id={block.id}>
+      <p data-block-id={block.id}>{blockContent(block, opts)}</p>
+      <div id={toggleBodyId(block.id, opts.idPrefix)}>{body}</div>
+    </div>
+  ) : (
+    <details key={block.id} open={block.defaultOpen === true}>
+      <summary>
+        <ChevronRight size={16} aria-hidden="true" data-toggle-chevron="" />
+        {renderInlines(block.inlines, opts)}
+      </summary>
+      <div data-toggle-body="">{body}</div>
+    </details>
+  );
+}
+
 /**
  * Render a `RichDoc` to React nodes.
  *
@@ -478,7 +559,10 @@ function renderListTree(tag: ListTag, items: ListItemNode[], opts: ResolvedOptio
  * lossy-free: depths are normalized gap-free first, so malformed depth jumps
  * never drop items). Inline runs render as nested mark tags in a deterministic
  * order (`link` outermost … `code` innermost). Block `id` is the React key. An
- * empty document renders nothing. `code_block` content renders as plain text,
+ * empty document renders nothing. Containers render their body inside: a
+ * `callout` as an `<aside>` (tone icon or emoji + hidden tone label), a `toggle`
+ * as `<details>`/`<summary>` (`open` from `defaultOpen`); a malformed `parent`
+ * reads as top level. `code_block` content renders as plain text,
  * then syntax-highlighted once the lazy highlighter loads when its `language`
  * is a known one (unknown or absent = plain).
  *
@@ -496,19 +580,10 @@ export function renderDoc(doc: RichDoc, options: RenderDocOptions = {}): ReactNo
     idPrefix: options.idPrefix,
     onCodeHighlight: options.onCodeHighlight,
   };
-  const eff = effectiveDepths(doc.blocks);
-  const out: ReactNode[] = [];
-  let i = 0;
-  while (i < doc.blocks.length) {
-    if (isListItem(doc.blocks[i])) {
-      const startId = doc.blocks[i].id;
-      const { tag, items, next } = collectList(doc.blocks, i, eff, opts);
-      out.push(<Fragment key={`list-${startId}`}>{renderListTree(tag, items, opts)}</Fragment>);
-      i = next;
-    } else {
-      out.push(renderBlock(doc.blocks[i], opts));
-      i += 1;
-    }
-  }
-  return out;
+  const { depth } = resolveTree(doc.blocks);
+  return renderRange(
+    { blocks: doc.blocks, eff: effectiveDepths(doc.blocks), depth, opts },
+    0,
+    doc.blocks.length,
+  );
 }

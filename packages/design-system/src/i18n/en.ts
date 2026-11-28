@@ -635,6 +635,13 @@ export const en: Messages = {
   richText: {
     openImage: ({ name }) => (name ? `Open image: ${name}` : 'Open image'),
     checklistItem: 'Checklist item',
+    calloutTone: {
+      info: 'Note:',
+      success: 'Tip:',
+      neutral: 'Important:',
+      warning: 'Warning:',
+      danger: 'Caution:',
+    },
   },
   richTextEditor: {
     synced: 'Synced',

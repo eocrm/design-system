@@ -22,7 +22,10 @@ export type BlockType =
   | 'callout'
   | 'toggle';
 
-/** Colour tone of a `callout` block. Absent on the block = `'info'`. */
+/**
+ * Colour tone of a `callout` block (Alert's tone colours; `neutral` = a muted
+ * surface with a lightbulb). Absent on the block = `'info'`.
+ */
 export type CalloutTone = 'info' | 'success' | 'warning' | 'danger' | 'neutral';
 
 /**

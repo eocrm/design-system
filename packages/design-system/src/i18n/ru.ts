@@ -645,6 +645,13 @@ export const ru: Messages = {
   richText: {
     openImage: ({ name }) => (name ? `Открыть изображение: ${name}` : 'Открыть изображение'),
     checklistItem: 'Пункт чек-листа',
+    calloutTone: {
+      info: 'Примечание:',
+      success: 'Совет:',
+      neutral: 'Важно:',
+      warning: 'Предупреждение:',
+      danger: 'Осторожно:',
+    },
   },
   richTextEditor: {
     synced: 'Синхронизировано',

@@ -14,6 +14,7 @@ export type {
   MarkType as RichMarkType,
   Point as RichPoint,
   Range as RichRange,
+  CalloutTone,
 } from './engine/model';
 export { emptyDoc, createBlock, docFromText } from './engine/model';
 export {
