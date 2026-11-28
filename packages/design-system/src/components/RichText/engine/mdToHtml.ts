@@ -10,8 +10,11 @@ import { escapeHtml, escapeAttr } from './escape';
 const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const HR_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const TASK_RE = /^\[([ xX])\](?:\s+(.*))?$/;
-const DETAILS_OPEN_RE = /^\s*<details\b([^>]*)>(.*)$/i;
-const DETAILS_CLOSE_RE = /^\s*<\/details>\s*$/i;
+// HTML block lines: up to 3 spaces of indent (4+ is an indented code line).
+const DETAILS_OPEN_RE = /^ {0,3}<details\b([^>]*)>(.*)$/i;
+const DETAILS_CLOSE_RE = /^ {0,3}<\/details>\s*$/i;
+// Tags that could close or open structure from inside a raw <summary>.
+const SUMMARY_STRIP_RE = /<\/?(?:details|summary|aside)\b[^>]*>?/gi;
 const ALERT_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i;
 // GitHub alert type → our callout tone.
 const ALERT_TONE: Record<string, string> = {
@@ -192,15 +195,21 @@ export function mdToHtml(md: string): string {
     }
     const details = DETAILS_OPEN_RE.exec(line);
     if (details) {
-      // Raw <details> block: find its matching close (nesting counted per line;
-      // ponytail: a `<details>` line inside a fenced code block is counted too),
-      // pass <summary> through for fromHtml to sanitize, convert the rest.
+      // Raw <details> block: find its matching close (nesting counted per line,
+      // skipping fenced code — same fence rule as below, so the body parses the
+      // way it was scanned), pass <summary> through for fromHtml to sanitize
+      // (minus container tags), convert the rest.
       const oneLine = /^(.*)<\/details>\s*$/i.exec(details[2]);
       const inner = [oneLine ? oneLine[1] : details[2]];
       let nest = oneLine ? 0 : 1;
       i += 1;
+      let fenceMark = '';
       while (nest > 0 && i < lines.length) {
-        if (DETAILS_OPEN_RE.test(lines[i])) nest += 1;
+        const f = /^(```|~~~)/.exec(lines[i]);
+        if (fenceMark) {
+          if (lines[i].startsWith(fenceMark)) fenceMark = '';
+        } else if (f) fenceMark = f[1];
+        else if (DETAILS_OPEN_RE.test(lines[i])) nest += 1;
         else if (DETAILS_CLOSE_RE.test(lines[i]) && --nest === 0) break;
         inner.push(lines[i]);
         i += 1;
@@ -210,7 +219,7 @@ export function mdToHtml(md: string): string {
       let summary = '';
       const sm = /^\s*<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(body);
       if (sm) {
-        summary = sm[1];
+        summary = sm[1].replace(SUMMARY_STRIP_RE, '');
         body = body.slice(sm[0].length);
       }
       const open = /\bopen\b/i.test(details[1]) ? ' open' : '';

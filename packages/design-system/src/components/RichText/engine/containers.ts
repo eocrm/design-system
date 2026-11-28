@@ -147,16 +147,29 @@ export function calloutIcon(value: unknown): string | undefined {
  * an editor that has the type gated off): a callout is replaced by its
  * children, a toggle by its summary paragraph followed by its children. The
  * lifted children take the removed container's own parent and keep their
- * order. Same ref when nothing is removed.
+ * order. A stale `parent` ref to a removed container (a block outside its run)
+ * is re-pointed the same way, so a later block that reuses the id (ids are
+ * per-session counters) can't silently adopt it. Same ref when nothing is removed.
  */
 export function degradeContainers(
   doc: RichDoc,
   enabled: { callout?: boolean; toggle?: boolean },
 ): RichDoc {
   let out = doc;
+  const removed = new Map<string, string | undefined>(); // id → its own effective parent
   for (const b of doc.blocks) {
-    if (isContainer(b) && !enabled[b.type as 'callout' | 'toggle'])
-      out = unwrapContainer(out, b.id);
+    if (!isContainer(b) || enabled[b.type as 'callout' | 'toggle']) continue;
+    removed.set(b.id, resolveParents(out).get(b.id));
+    out = unwrapContainer(out, b.id);
   }
-  return out;
+  if (removed.size === 0) return doc;
+  const lift = (p: string | undefined): string | undefined => {
+    while (p !== undefined && removed.has(p)) p = removed.get(p);
+    return p;
+  };
+  return {
+    blocks: out.blocks.map((b) =>
+      b.parent !== undefined && removed.has(b.parent) ? withParent(b, lift(b.parent)) : b,
+    ),
+  };
 }

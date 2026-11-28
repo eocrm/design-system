@@ -231,4 +231,33 @@ describe('mdToHtml — containers', () => {
       '<details><summary>S</summary><p>a</p></details>',
     );
   });
+  it('strips container tags from a raw summary so it cannot restructure the doc', () => {
+    expect(mdToHtml('<details>\n<summary>a</details><aside>b</summary>\n\nc\n\n</details>')).toBe(
+      '<details><summary>ab</summary><p>c</p></details>',
+    );
+  });
+  it('an indented (code) <details> line is not an HTML block opener', () => {
+    expect(mdToHtml('    <details>')).toBe('<p>&lt;details&gt;</p>');
+  });
+});
+
+describe('Markdown round trip — fences and literal tags', () => {
+  const code = (id: string, text: string, parent?: string): Block => ({
+    ...b('code_block', id, parent, text),
+  });
+  it.each([
+    ['a </details> line', 'x\n</details>\ny'],
+    ['a <details> line', '<details>'],
+    ['a ~~~ fenced-looking line', '~~~\n<details>'],
+  ])('a code block with %s inside a toggle stays inside', (_n, text) => {
+    const d = doc(toggle('t', false), code('k', text, 't'), b('paragraph', 'after'));
+    expect(shape(fromMarkdown(toMarkdown(d)))).toEqual(shape(d));
+  });
+  it.each(['<details>', '</details>', '<summary>x</summary>'])(
+    'a paragraph whose text is literally %s round-trips',
+    (text) => {
+      const d = doc(b('paragraph', 'p', undefined, text), b('paragraph', 'x'));
+      expect(shape(fromMarkdown(toMarkdown(d)))).toEqual(shape(d));
+    },
+  );
 });

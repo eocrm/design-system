@@ -23,9 +23,9 @@ function escapeMd(s: string): string {
   return s.replace(/[\\*_`[\]]/g, (c) => `\\${c}`);
 }
 
-/** Escape a leading block marker at the very start of the content. */
+/** Escape a leading block marker (or `<`, an HTML block opener) at the very start. */
 function escapeLineStart(s: string): string {
-  return s.replace(/^(\s*)([#>+-]|\d+\.)/, '$1\\$2');
+  return s.replace(/^(\s*)([#>+<-]|\d+\.)/, '$1\\$2');
 }
 
 // Inline marks innermost → outermost (link applied last, outermost).

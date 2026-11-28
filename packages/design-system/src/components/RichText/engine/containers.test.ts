@@ -190,4 +190,39 @@ describe('degradeContainers', () => {
       ['x', 'paragraph', undefined],
     ]);
   });
+  it('re-points stale parent refs to a removed container, so a reused id cannot re-nest them', () => {
+    // `y` claims parent `c` but sits outside its run (orphan); `z` claims the toggle.
+    const d = doc(
+      b('callout', 'c'),
+      b('paragraph', 'a', 'c'),
+      b('paragraph', 'x'),
+      b('paragraph', 'y', 'c'),
+      b('toggle', 't'),
+      b('paragraph', 'q', 't'),
+      b('paragraph', 'w'),
+      b('paragraph', 'z', 't'),
+    );
+    const r = degradeContainers(d, {});
+    expect(parents(r)).toEqual(Array(r.blocks.length).fill(undefined));
+    // A later callout minted with the same id right before `y` must not adopt it.
+    const later = { blocks: [...r.blocks] };
+    later.blocks.splice(2, 0, b('callout', 'c'));
+    expect(resolveParents(later).get('y')).toBeUndefined();
+  });
+  it('a stale ref inside an enclosing callout lifts to that callout', () => {
+    const d = doc(
+      b('callout', 'o'),
+      b('toggle', 't', 'o'),
+      b('paragraph', 'a', 't'),
+      b('paragraph', 'm', 'o'),
+      b('paragraph', 'z', 't'),
+    );
+    expect(parents(degradeContainers(d, { callout: true }))).toEqual([
+      undefined,
+      'o',
+      'o',
+      'o',
+      'o',
+    ]);
+  });
 });
