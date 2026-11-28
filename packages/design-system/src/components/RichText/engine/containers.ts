@@ -77,7 +77,13 @@ export function childRange(doc: RichDoc, containerIndex: number): [number, numbe
 export function parentChain(doc: RichDoc, id: string): string[] {
   const parents = resolveParents(doc);
   const chain: string[] = [];
-  for (let p = parents.get(id); p !== undefined; p = parents.get(p)) chain.push(p);
+  // Hop-bounded: duplicate block ids can make the id-keyed map cyclic.
+  for (
+    let p = parents.get(id);
+    p !== undefined && chain.length < MAX_CONTAINER_DEPTH;
+    p = parents.get(p)
+  )
+    chain.push(p);
   return chain;
 }
 
@@ -169,21 +175,30 @@ export function degradeContainers(
   doc: RichDoc,
   enabled: { callout?: boolean; toggle?: boolean },
 ): RichDoc {
-  let out = doc;
-  const removed = new Map<string, string | undefined>(); // id → its own effective parent
-  for (const b of doc.blocks) {
-    if (!isContainer(b) || enabled[b.type as 'callout' | 'toggle']) continue;
-    removed.set(b.id, resolveParents(out).get(b.id));
-    out = unwrapContainer(out, b.id);
-  }
+  const { parent } = resolveTree(doc.blocks);
+  // id → its fully lifted parent. Filled in document order, and a parent always
+  // precedes its children, so each lookup is already resolved: no chain walk (and
+  // no loop a duplicate-id cycle could trap).
+  const removed = new Map<string, string | undefined>();
+  const lift = (p: string | undefined) => (p !== undefined && removed.has(p) ? removed.get(p) : p);
+  doc.blocks.forEach((b, i) => {
+    if (isContainer(b) && !enabled[b.type as 'callout' | 'toggle'])
+      removed.set(b.id, lift(parent[i]));
+  });
   if (removed.size === 0) return doc;
-  const lift = (p: string | undefined): string | undefined => {
-    while (p !== undefined && removed.has(p)) p = removed.get(p);
-    return p;
-  };
-  return {
-    blocks: out.blocks.map((b) =>
-      b.parent !== undefined && removed.has(b.parent) ? withParent(b, lift(b.parent)) : b,
-    ),
-  };
+  const blocks: Block[] = [];
+  for (const b of doc.blocks) {
+    if (isContainer(b) && !enabled[b.type as 'callout' | 'toggle']) {
+      if (b.type === 'toggle') {
+        // The summary survives as a paragraph (same id) in the toggle's place.
+        const para = { ...createBlock('paragraph', '', { id: b.id }), inlines: b.inlines };
+        blocks.push(withParent(para, removed.get(b.id)));
+      }
+    } else {
+      blocks.push(
+        b.parent !== undefined && removed.has(b.parent) ? withParent(b, lift(b.parent)) : b,
+      );
+    }
+  }
+  return { blocks };
 }

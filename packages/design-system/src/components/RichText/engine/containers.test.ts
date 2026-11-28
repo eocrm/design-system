@@ -251,3 +251,32 @@ describe('container nesting cap (MAX_CONTAINER_DEPTH)', () => {
     expect(Math.max(...depth)).toBe(MAX_CONTAINER_DEPTH);
   });
 });
+
+describe('hostile docs (duplicate-id parent cycles, deep chains)', () => {
+  // a{callout}, b{callout, parent a}, a{callout, parent b}: the id-keyed map reads a→b→a.
+  const cyclic = () => doc(b('callout', 'a'), b('callout', 'b', 'a'), b('callout', 'a', 'b'));
+
+  it('parentChain terminates on a duplicate-id cycle', () => {
+    const chain = parentChain(cyclic(), 'a');
+    expect(chain.length).toBeLessThanOrEqual(MAX_CONTAINER_DEPTH);
+  });
+
+  it('degradeContainers terminates on a duplicate-id cycle', () => {
+    const r = degradeContainers(cyclic(), {});
+    expect(r.blocks.length).toBe(0);
+    const t = doc(b('toggle', 'a'), b('toggle', 'b', 'a'), b('toggle', 'a', 'b'));
+    expect(degradeContainers(t, {}).blocks.length).toBe(3);
+  });
+
+  it('degrades a 10,000-deep callout chain quickly', () => {
+    const blocks: Block[] = [];
+    for (let i = 0; i < 10_000; i += 1)
+      blocks.push(b('callout', `c${i}`, i ? `c${i - 1}` : undefined));
+    blocks.push(b('paragraph', 'leaf', 'c9999'));
+    const t0 = performance.now();
+    const r = degradeContainers(doc(...blocks), {});
+    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(ids(r)).toEqual(['leaf']);
+    expect(r.blocks[0].parent).toBeUndefined();
+  });
+});

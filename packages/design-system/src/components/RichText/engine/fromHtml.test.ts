@@ -336,3 +336,27 @@ describe('fromHtml — checklist shapes', () => {
     ]);
   });
 });
+
+describe('fromHtml — hostile nesting depth', () => {
+  const N = 4000;
+  const deep = (open: string, close: string, core: string) =>
+    open.repeat(N) + core + close.repeat(N);
+  const allText = (d: RichDoc) => d.blocks.map(text).join('|');
+
+  it.each([
+    ['div', deep('<div>', '</div>', 'deep text')],
+    ['details', deep('<details><summary>s</summary>', '</details>', 'deep text')],
+    ['blockquote', deep('<blockquote>', '</blockquote>', 'deep text')],
+    ['b', '<p>' + deep('<b>', '</b>', 'deep text') + '</p>'],
+  ])(
+    '%s ×4,000: no throw, text preserved',
+    (_n, html) => {
+      let d!: RichDoc;
+      expect(() => {
+        d = fromHtml(html);
+      }).not.toThrow();
+      expect(allText(d)).toContain('deep text');
+    },
+    60_000,
+  ); // jsdom's own parse is super-linear at this depth (seconds)
+});
