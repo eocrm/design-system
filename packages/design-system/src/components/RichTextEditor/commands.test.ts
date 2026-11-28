@@ -11,6 +11,13 @@ import {
   runToggleCheck,
   runSetCodeLanguage,
   runCodeIndent,
+  runWrap,
+  runUnwrap,
+  runSetCalloutTone,
+  runSetCalloutIcon,
+  runContainerEnter,
+  runContainerBackspace,
+  runExitContainer,
 } from './commands';
 import { createBlock } from '../RichText/engine/model';
 import type { RichDoc, Range, Inline } from '../RichText/engine/model';
@@ -381,3 +388,246 @@ describe('runCodeIndent', () => {
     expect(runCodeIndent(flat, span(at('c', 1), at('c', 1)), 'out').doc).toBe(flat);
   });
 });
+
+describe('container commands', () => {
+  type B = RichDoc['blocks'][number];
+  const p = (id: string, text: string, parent?: string): B =>
+    createBlock('paragraph', text, { id, parent });
+  const callout = (id: string, parent?: string): B => createBlock('callout', '', { id, parent });
+  const toggle = (id: string, text: string, parent?: string): B =>
+    createBlock('toggle', text, { id, parent });
+  const shape = (d: RichDoc) => d.blocks.map((b) => [b.id, b.type, b.parent]);
+  const caret = (id: string, offset: number) => span(at(id, offset), at(id, offset));
+
+  describe('runWrap', () => {
+    it("wraps the caret's block in a callout (fresh id, caret kept)", () => {
+      const d: RichDoc = { blocks: [p('a', 'one'), p('b', 'two')] };
+      const r = runWrap(d, caret('a', 2), 'callout');
+      const c = r.doc.blocks[0];
+      expect(c).toMatchObject({ type: 'callout' });
+      expect(shape(r.doc)).toEqual([
+        [c.id, 'callout', undefined],
+        ['a', 'paragraph', c.id],
+        ['b', 'paragraph', undefined],
+      ]);
+      expect(r.selection).toEqual(caret('a', 2));
+    });
+
+    it("wraps a list item's whole unit (its nested items come along)", () => {
+      const d: RichDoc = {
+        blocks: [
+          createBlock('bullet_item', 'a', { id: 'a', depth: 0 }),
+          createBlock('bullet_item', 'a1', { id: 'a1', depth: 1 }),
+          createBlock('bullet_item', 'b', { id: 'b', depth: 0 }),
+        ],
+      };
+      const r = runWrap(d, caret('a', 0), 'callout');
+      const c = r.doc.blocks[0].id;
+      expect(shape(r.doc).slice(1)).toEqual([
+        ['a', 'bullet_item', c],
+        ['a1', 'bullet_item', c],
+        ['b', 'bullet_item', undefined],
+      ]);
+    });
+
+    it('wraps every top-level unit a selection touches, also across a container edge', () => {
+      const d: RichDoc = {
+        blocks: [p('x', 'x'), callout('c'), p('a', 'in', 'c'), p('y', 'y'), p('z', 'z')],
+      };
+      const r = runWrap(d, span(at('a', 1), at('y', 1)), 'callout');
+      const w = r.doc.blocks[1].id;
+      expect(shape(r.doc)).toEqual([
+        ['x', 'paragraph', undefined],
+        [w, 'callout', undefined],
+        ['c', 'callout', w],
+        ['a', 'paragraph', 'c'],
+        ['y', 'paragraph', w],
+        ['z', 'paragraph', undefined],
+      ]);
+    });
+
+    it("a toggle takes a first paragraph's text (and id) as its summary, plus one empty child", () => {
+      const d: RichDoc = { blocks: [p('a', 'Title'), p('b', 'x')] };
+      const r = runWrap(d, caret('a', 3), 'toggle');
+      expect(r.doc.blocks[0]).toMatchObject({
+        id: 'a',
+        type: 'toggle',
+        inlines: [{ text: 'Title' }],
+      });
+      expect(r.doc.blocks[1]).toMatchObject({ type: 'paragraph', parent: 'a' });
+      expect(blockLen(r.doc.blocks[1])).toBe(0);
+      expect(r.doc.blocks[2].id).toBe('b');
+      expect(r.selection).toEqual(caret('a', 3));
+    });
+
+    it('a toggle over a non-paragraph keeps the block as its body under an empty summary', () => {
+      const d: RichDoc = { blocks: [createBlock('heading', 'H', { id: 'h', level: 2 })] };
+      const r = runWrap(d, caret('h', 0), 'toggle');
+      const t = r.doc.blocks[0];
+      expect(t).toMatchObject({ type: 'toggle', inlines: [{ text: '' }] });
+      expect(shape(r.doc)).toEqual([
+        [t.id, 'toggle', undefined],
+        ['h', 'heading', t.id],
+      ]);
+    });
+
+    it('keeps the wrap inside the enclosing container', () => {
+      const d: RichDoc = { blocks: [callout('c'), p('a', 'a', 'c'), p('b', 'b', 'c')] };
+      const r = runWrap(d, caret('b', 0), 'toggle');
+      expect(shape(r.doc)).toEqual([
+        ['c', 'callout', undefined],
+        ['a', 'paragraph', 'c'],
+        ['b', 'toggle', 'c'],
+        [r.doc.blocks[3].id, 'paragraph', 'b'],
+      ]);
+    });
+
+    it('is a no-op on a toggle summary turned into a toggle, and on an unknown block', () => {
+      const d: RichDoc = { blocks: [toggle('t', 'S'), p('k', 'k', 't')] };
+      expect(runWrap(d, caret('t', 0), 'toggle').doc).toBe(d);
+      expect(runWrap(d, caret('nope', 0), 'callout').doc).toBe(d);
+    });
+
+    it('never wraps a void-only selection awkwardly: a divider is wrapped like any block', () => {
+      const d: RichDoc = { blocks: [createBlock('divider', '', { id: 'd' }), p('a', 'a')] };
+      const r = runWrap(d, caret('d', 0), 'callout');
+      expect(r.doc.blocks[1]).toMatchObject({ id: 'd', parent: r.doc.blocks[0].id });
+    });
+  });
+
+  describe('runUnwrap', () => {
+    it("lifts a callout's children to its own parent; caret at the first child", () => {
+      const d: RichDoc = {
+        blocks: [callout('o'), callout('c', 'o'), p('a', 'a', 'c'), p('b', 'b', 'c')],
+      };
+      const r = runUnwrap(d, 'c');
+      expect(shape(r.doc)).toEqual([
+        ['o', 'callout', undefined],
+        ['a', 'paragraph', 'o'],
+        ['b', 'paragraph', 'o'],
+      ]);
+      expect(r.selection).toEqual(caret('a', 0));
+    });
+    it('a toggle leaves its summary as a paragraph (same id)', () => {
+      const d: RichDoc = { blocks: [toggle('t', 'Sum'), p('k', 'k', 't')] };
+      const r = runUnwrap(d, 't');
+      expect(shape(r.doc)).toEqual([
+        ['t', 'paragraph', undefined],
+        ['k', 'paragraph', undefined],
+      ]);
+    });
+    it('an empty callout becomes an empty paragraph holding the caret', () => {
+      const d: RichDoc = { blocks: [callout('c'), p('x', 'x')] };
+      const r = runUnwrap(d, 'c');
+      expect(r.doc.blocks).toHaveLength(2);
+      expect(r.doc.blocks[0]).toMatchObject({ type: 'paragraph' });
+      expect(r.doc.blocks[0].parent).toBeUndefined();
+      expect(r.selection).toEqual(caret(r.doc.blocks[0].id, 0));
+    });
+    it('an empty toggle becomes its summary paragraph, caret at its end', () => {
+      const d: RichDoc = { blocks: [toggle('t', 'Sum')] };
+      const r = runUnwrap(d, 't');
+      expect(shape(r.doc)).toEqual([['t', 'paragraph', undefined]]);
+      expect(r.selection).toEqual(caret('t', 3));
+    });
+    it('is a no-op for a non-container', () => {
+      const d: RichDoc = { blocks: [p('a', 'a')] };
+      expect(runUnwrap(d, 'a').doc).toBe(d);
+    });
+  });
+
+  describe('tone and icon', () => {
+    const d: RichDoc = { blocks: [callout('c'), p('a', 'a', 'c')] };
+    it('sets a tone; same ref when unchanged or not a callout', () => {
+      expect(runSetCalloutTone(d, 'c', 'danger').blocks[0].tone).toBe('danger');
+      expect(runSetCalloutTone(d, 'c', 'info')).toBe(d); // absent = info
+      expect(runSetCalloutTone(d, 'a', 'danger')).toBe(d);
+    });
+    it('sets and removes an icon; rejects a non-emoji', () => {
+      const withIcon = runSetCalloutIcon(d, 'c', '🔥');
+      expect(withIcon.blocks[0].icon).toBe('🔥');
+      const removed = runSetCalloutIcon(withIcon, 'c', undefined);
+      expect('icon' in removed.blocks[0]).toBe(false);
+      expect(runSetCalloutIcon(d, 'c', '<b>')).toBe(d);
+      expect(runSetCalloutIcon(d, 'c', undefined)).toBe(d);
+    });
+  });
+
+  describe('Enter / Backspace at container edges', () => {
+    it('Enter on an empty last child moves it after the container (same parent as the container)', () => {
+      const d: RichDoc = {
+        blocks: [callout('o'), callout('c', 'o'), p('a', 'a', 'c'), p('e', '', 'c'), p('x', 'x')],
+      };
+      const r = runContainerEnter(d, caret('e', 0))!;
+      expect(shape(r.doc)).toEqual([
+        ['o', 'callout', undefined],
+        ['c', 'callout', 'o'],
+        ['a', 'paragraph', 'c'],
+        ['e', 'paragraph', 'o'],
+        ['x', 'paragraph', undefined],
+      ]);
+      expect(r.selection).toEqual(caret('e', 0));
+    });
+    it('Enter on an empty only child keeps it (well-formed) and opens a paragraph after', () => {
+      const d: RichDoc = { blocks: [toggle('t', 'S'), p('e', '', 't')] };
+      const r = runContainerEnter(d, caret('e', 0))!;
+      const n = r.doc.blocks[2];
+      expect(shape(r.doc)).toEqual([
+        ['t', 'toggle', undefined],
+        ['e', 'paragraph', 't'],
+        [n.id, 'paragraph', undefined],
+      ]);
+      expect(r.selection).toEqual(caret(n.id, 0));
+    });
+    it('Enter elsewhere is not a container exit', () => {
+      const d: RichDoc = { blocks: [callout('c'), p('e', '', 'c'), p('a', 'a', 'c'), p('x', '')] };
+      expect(runContainerEnter(d, caret('e', 0))).toBeNull(); // not last
+      expect(runContainerEnter(d, caret('a', 1))).toBeNull(); // not empty
+      expect(runContainerEnter(d, caret('x', 0))).toBeNull(); // top level
+    });
+    it('runExitContainer inserts a paragraph after the subtree, at the container level', () => {
+      const d: RichDoc = { blocks: [callout('o'), callout('c', 'o'), p('x', 'x')] };
+      const r = runExitContainer(d, 'c');
+      const n = r.doc.blocks[2];
+      expect(n).toMatchObject({ type: 'paragraph', parent: 'o' });
+      expect(r.selection).toEqual(caret(n.id, 0));
+    });
+    it('Backspace at the start of an empty only child unwraps the container', () => {
+      const d: RichDoc = { blocks: [callout('c'), p('e', '', 'c'), p('x', 'x')] };
+      const r = runContainerBackspace(d, caret('e', 0))!;
+      expect(shape(r.doc)).toEqual([
+        ['e', 'paragraph', undefined],
+        ['x', 'paragraph', undefined],
+      ]);
+      expect(r.selection).toEqual(caret('e', 0));
+    });
+    it('Backspace at an empty toggle summary with an empty body turns it into a paragraph', () => {
+      for (const d of [
+        { blocks: [toggle('t', ''), p('e', '', 't')] },
+        { blocks: [toggle('t', '')] },
+      ] as RichDoc[]) {
+        const r = runContainerBackspace(d, caret('t', 0))!;
+        expect(shape(r.doc)).toEqual([['t', 'paragraph', undefined]]);
+        expect(r.selection).toEqual(caret('t', 0));
+      }
+    });
+    it('Backspace elsewhere is not a container edit', () => {
+      const d: RichDoc = {
+        blocks: [
+          callout('c'),
+          p('e', '', 'c'),
+          p('a', 'a', 'c'),
+          toggle('t', ''),
+          p('k', 'k', 't'),
+        ],
+      };
+      expect(runContainerBackspace(d, caret('e', 0))).toBeNull(); // not the only child
+      expect(runContainerBackspace(d, caret('t', 0))).toBeNull(); // body not empty
+      expect(runContainerBackspace(d, caret('a', 0))).toBeNull();
+    });
+  });
+});
+
+function blockLen(b: RichDoc['blocks'][number]) {
+  return b.inlines.reduce((n, r) => n + r.text.length, 0);
+}

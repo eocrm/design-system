@@ -404,7 +404,10 @@ export function setColorMark(
  * unless a `callout`, `defaultOpen` unless a `toggle`. Returns `{ doc, selection }` with the caret at
  * offset 0 of the block. No-op (returns input) when `blockId` is not found, or
  * when the target is a void block (an attachment can't become a heading/list —
- * converting it would strip the figure rendering and silently lose the file).
+ * converting it would strip the figure rendering and silently lose the file),
+ * and when the type would change to or from a container (`callout` / `toggle`):
+ * a container's body is the following blocks, so retyping one would orphan its
+ * children — wrap / unwrap it instead (`wrapInContainer` / `unwrapContainer`).
  */
 export function setBlockType(
   doc: RichDoc,
@@ -414,6 +417,13 @@ export function setBlockType(
   const idx = findBlockIndex(doc, blockId);
   if (idx === -1) return { doc, selection: collapsed({ blockId, offset: 0 }) };
   if (isVoidBlock(doc.blocks[idx])) return { doc, selection: collapsed({ blockId, offset: 0 }) };
+  const cur = doc.blocks[idx];
+  if (
+    patch.type !== undefined &&
+    patch.type !== cur.type &&
+    (isContainer(cur) || isContainer({ type: patch.type }))
+  )
+    return { doc, selection: collapsed({ blockId, offset: 0 }) };
   const next: Block = { ...doc.blocks[idx], ...patch };
   if (next.type !== 'heading') delete next.level;
   if (!isListItem(next)) delete next.depth;

@@ -3,6 +3,7 @@
 import type {
   RichDoc,
   Block,
+  CalloutTone,
   Mark,
   MarkType,
   BlockType,
@@ -29,6 +30,16 @@ import {
 } from '../RichText/engine/position';
 import { hasMark } from '../RichText/engine/marks';
 import { isListItem } from '../RichText/engine/listDepths';
+import { blockUnitRange } from '../RichText/engine/blockUnit';
+import {
+  calloutIcon,
+  childRange,
+  isContainer,
+  resolveTree,
+  subtreeEnd,
+  unwrapContainer,
+  withParent,
+} from '../RichText/engine/containers';
 
 /** The `{ doc, selection }` pair returned by every command runner. */
 export type CommandResult = { doc: RichDoc; selection: Range };
@@ -452,4 +463,187 @@ export function runInsertDivider(doc: RichDoc, range: Range): CommandResult {
     return { doc: { blocks: at(idx + 1, divider, next) }, selection: collapsedRange(next.id) };
   }
   return insertVoidBlock(d, point, divider) ?? { doc, selection: range };
+}
+
+// ── Containers (callout / toggle) ────────────────────────────────────────────
+
+/** Index of each block's effective container (-1 = top level). Always < the block's own index. */
+function parentIndexes(blocks: Block[]): number[] {
+  const { parent } = resolveTree(blocks);
+  const last = new Map<string, number>();
+  return blocks.map((b, i) => {
+    const p = parent[i] === undefined ? -1 : (last.get(parent[i]!) ?? -1);
+    if (isContainer(b)) last.set(b.id, i);
+    return p;
+  });
+}
+
+/** A text block holding no text (not a void, not a container). */
+function isEmptyText(b: Block | undefined): boolean {
+  return !!b && !isVoidBlock(b) && !isContainer(b) && blockLength(b) === 0;
+}
+
+/**
+ * Wrap the caret's block unit — or every unit the selection touches, at the
+ * level of the nearest container holding both ends — in one new `type`
+ * container. A toggle takes the first wrapped block as its summary (text and
+ * id) when it is a paragraph, else gets an empty summary; a container left with
+ * no body gets one empty paragraph. Ids are kept, so the selection is unchanged.
+ * Same-ref no-op for an unknown block, or a single unit that already is a `type`.
+ *
+ * @example
+ * const { doc, selection } = runWrap(doc, range, 'callout');
+ */
+export function runWrap(doc: RichDoc, range: Range, type: 'callout' | 'toggle'): CommandResult {
+  const same = { doc, selection: range };
+  const { si, ei } = blocksInRange(doc, range);
+  if (si === -1 || ei === -1) return same;
+  const blocks = doc.blocks;
+  const up = parentIndexes(blocks);
+  // Ancestors of the end block; climb the start block until its container is one.
+  const endAncestors = new Set<number>();
+  for (let i = up[ei]; i !== -1; i = up[i]) endAncestors.add(i);
+  let s = si;
+  while (up[s] !== -1 && !endAncestors.has(up[s])) s = up[s];
+  let e = ei;
+  while (up[e] !== up[s]) e = up[e];
+  const end = blockUnitRange(blocks, e).end;
+  const level = up[s] === -1 ? undefined : blocks[up[s]].id;
+  const first = blocks[s];
+  if (first.type === type && end === subtreeEnd(doc, s)) return same;
+  const asSummary = type === 'toggle' && first.type === 'paragraph';
+  const head = withParent(
+    asSummary
+      ? { ...createBlock('toggle', '', { id: first.id }), inlines: first.inlines }
+      : createBlock(type),
+    level,
+  );
+  const from = asSummary ? s + 1 : s;
+  const body = blocks
+    .slice(from, end)
+    .map((b, k) => (up[from + k] === up[s] ? withParent(b, head.id) : b));
+  if (body.length === 0) body.push(createBlock('paragraph', '', { parent: head.id }));
+  return {
+    doc: { blocks: [...blocks.slice(0, s), head, ...body, ...blocks.slice(end)] },
+    selection: range,
+  };
+}
+
+/**
+ * Remove container `id`, lifting its children to its own parent (a toggle's
+ * summary stays as a paragraph, same id). The caret lands at the start of the
+ * first lifted child; an empty callout leaves an empty paragraph for it, an
+ * empty toggle puts it at the end of the summary. Same-ref no-op for a
+ * non-container.
+ *
+ * @example
+ * const { doc, selection } = runUnwrap(doc, 'callout-1');
+ */
+export function runUnwrap(doc: RichDoc, id: string): CommandResult {
+  const idx = findBlockIndex(doc, id);
+  const box = doc.blocks[idx];
+  if (!box || !isContainer(box)) return { doc, selection: collapsedRange(id) };
+  const [cs, ce] = childRange(doc, idx);
+  let d = doc;
+  if (cs === ce && box.type === 'callout') {
+    const blocks = doc.blocks.slice();
+    blocks.splice(idx + 1, 0, createBlock('paragraph', '', { parent: id }));
+    d = { blocks };
+  }
+  const kid = d.blocks[idx + 1];
+  const selection =
+    cs === ce && box.type === 'toggle'
+      ? collapsedRange(id, blockLength(box))
+      : collapsedRange(kid.id);
+  return { doc: unwrapContainer(d, id), selection };
+}
+
+/**
+ * Set a callout's tone. Same-ref no-op when `id` is not a callout or already
+ * has that tone (an absent tone reads as `'info'`).
+ *
+ * @example
+ * const next = runSetCalloutTone(doc, 'callout-1', 'warning');
+ */
+export function runSetCalloutTone(doc: RichDoc, id: string, tone: CalloutTone): RichDoc {
+  const b = doc.blocks.find((x) => x.id === id);
+  if (!b || b.type !== 'callout' || (b.tone ?? 'info') === tone) return doc;
+  return { blocks: doc.blocks.map((x) => (x === b ? { ...b, tone } : x)) };
+}
+
+/**
+ * Set (an emoji) or remove (`undefined`) a callout's icon. Same-ref no-op when
+ * `id` is not a callout, nothing changes, or `icon` is not a short emoji.
+ *
+ * @example
+ * const next = runSetCalloutIcon(doc, 'callout-1', '🔥');
+ */
+export function runSetCalloutIcon(doc: RichDoc, id: string, icon: string | undefined): RichDoc {
+  const b = doc.blocks.find((x) => x.id === id);
+  if (!b || b.type !== 'callout' || b.icon === icon) return doc;
+  if (icon !== undefined && calloutIcon(icon) === undefined) return doc;
+  const { icon: _old, ...rest } = b;
+  const next: Block = icon === undefined ? rest : { ...rest, icon };
+  return { blocks: doc.blocks.map((x) => (x === b ? next : x)) };
+}
+
+/**
+ * Leave container `id`: a new empty paragraph right after its subtree, at the
+ * container's own level, holding the caret. Same-ref no-op for an unknown id.
+ */
+export function runExitContainer(doc: RichDoc, id: string): CommandResult {
+  const idx = findBlockIndex(doc, id);
+  if (idx === -1) return { doc, selection: collapsedRange(id) };
+  const up = parentIndexes(doc.blocks);
+  const p = createBlock('paragraph', '', {
+    parent: up[idx] === -1 ? undefined : doc.blocks[up[idx]].id,
+  });
+  const blocks = doc.blocks.slice();
+  blocks.splice(subtreeEnd(doc, idx), 0, p);
+  return { doc: { blocks }, selection: collapsedRange(p.id) };
+}
+
+/**
+ * Enter on an empty last child of a callout / toggle body exits the container:
+ * the empty block moves to right after it, at the container's level. When it is
+ * the only child it stays (a container keeps ≥1 child) and a new paragraph
+ * opens after the container instead. `null` when the caret is anywhere else.
+ */
+export function runContainerEnter(doc: RichDoc, range: Range): CommandResult | null {
+  if (!isCollapsed(range)) return null;
+  const idx = findBlockIndex(doc, range.anchor.blockId);
+  if (idx === -1 || !isEmptyText(doc.blocks[idx])) return null;
+  const up = parentIndexes(doc.blocks);
+  const box = up[idx];
+  if (box === -1) return null;
+  const end = subtreeEnd(doc, box);
+  if (end !== idx + 1) return null;
+  if (idx === box + 1) return runExitContainer(doc, doc.blocks[box].id);
+  const blocks = doc.blocks.slice();
+  const [b] = blocks.splice(idx, 1);
+  blocks.splice(end - 1, 0, withParent(b, up[box] === -1 ? undefined : doc.blocks[up[box]].id));
+  return { doc: { blocks }, selection: collapsedRange(b.id) };
+}
+
+/**
+ * Backspace at a container edge (caret at offset 0): in the empty only child of
+ * a container → unwrap it; in an empty toggle summary whose body is empty (no
+ * child, or one empty child) → the toggle becomes a paragraph. `null` elsewhere.
+ */
+export function runContainerBackspace(doc: RichDoc, range: Range): CommandResult | null {
+  if (!isCollapsed(range) || range.anchor.offset !== 0) return null;
+  const idx = findBlockIndex(doc, range.anchor.blockId);
+  if (idx === -1) return null;
+  const b = doc.blocks[idx];
+  if (b.type === 'toggle') {
+    if (blockLength(b) > 0) return null;
+    const [cs, ce] = childRange(doc, idx);
+    if (ce > cs + 1 || (ce === cs + 1 && !isEmptyText(doc.blocks[cs]))) return null;
+    const blocks = doc.blocks.filter((_, i) => i < cs || i >= ce);
+    return { doc: unwrapContainer({ blocks }, b.id), selection: collapsedRange(b.id) };
+  }
+  const box = parentIndexes(doc.blocks)[idx];
+  if (box === -1 || idx !== box + 1 || subtreeEnd(doc, box) !== idx + 1 || !isEmptyText(b))
+    return null;
+  return runUnwrap(doc, doc.blocks[box].id);
 }

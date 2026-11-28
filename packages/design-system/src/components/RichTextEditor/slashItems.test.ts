@@ -24,6 +24,22 @@ describe('defaultSlashItems', () => {
     expect(ids(defaults)).toEqual(expect.arrayContaining(['image', 'file']));
   });
 
+  it('offers callout and toggle (Advanced) only when enabled', () => {
+    expect(ids(defaults)).not.toContain('callout');
+    expect(ids(defaults)).not.toContain('toggle');
+    const on = defaultSlashItems({ t, hasUpload: false, containers: { callout: true } });
+    expect(ids(on)).toContain('callout');
+    expect(ids(on)).not.toContain('toggle');
+    const both = defaultSlashItems({
+      t,
+      hasUpload: false,
+      containers: { callout: true, toggle: true },
+    });
+    expect(both.filter((i) => i.id === 'callout' || i.id === 'toggle').map((i) => i.group)).toEqual(
+      ['advanced', 'advanced'],
+    );
+  });
+
   it('labels and hints every item from the catalogue', () => {
     for (const item of defaults) {
       expect(item.label).toBeTruthy();
@@ -121,5 +137,85 @@ describe('applySlashItem', () => {
     );
     expect(upload).toBe('image');
     expect(result.doc.blocks[0].inlines[0].text).toBe('');
+  });
+});
+
+describe('applySlashItem with containers', () => {
+  const enabled = { callout: true, toggle: true };
+  const items = defaultSlashItems({ t, hasUpload: false, containers: enabled });
+  const byId = (id: string) => items.find((i) => i.id === id)!;
+  const doc = (text: string): RichDoc => ({
+    blocks: [{ id: 'k', type: 'paragraph', inlines: [{ text, marks: [] }] }],
+  });
+
+  it('callout wraps the block (routed through wrap, not setBlockType)', () => {
+    const { result } = applySlashItem(
+      doc('hi /call'),
+      { blockId: 'k', from: 3, to: 8, enabled },
+      byId('callout'),
+    );
+    const [c, k] = result.doc.blocks;
+    expect(c.type).toBe('callout');
+    expect(k).toMatchObject({ id: 'k', type: 'paragraph', parent: c.id });
+    expect(k.inlines[0].text).toBe('hi ');
+  });
+
+  it('toggle makes the block its summary with one empty child', () => {
+    const { result } = applySlashItem(
+      doc('/tog'),
+      { blockId: 'k', from: 0, to: 4, enabled },
+      byId('toggle'),
+    );
+    expect(result.doc.blocks.map((b) => [b.type, b.parent])).toEqual([
+      ['toggle', undefined],
+      ['paragraph', 'k'],
+    ]);
+  });
+
+  it('turnInto a disabled container, or from a container, is refused', () => {
+    const item = (type: 'callout' | 'paragraph'): SlashItem => ({
+      id: 'x',
+      group: 'text',
+      label: 'x',
+      run: (api) => api.turnInto({ type }),
+    });
+    const off = applySlashItem(doc('/x'), { blockId: 'k', from: 0, to: 2 }, item('callout'));
+    expect(off.result.doc.blocks.map((b) => b.type)).toEqual(['paragraph']);
+    const tog: RichDoc = {
+      blocks: [
+        { id: 't', type: 'toggle', inlines: [{ text: '/x', marks: [] }] },
+        { id: 'c', type: 'paragraph', parent: 't', inlines: [{ text: 'kid', marks: [] }] },
+      ],
+    };
+    const r = applySlashItem(tog, { blockId: 't', from: 0, to: 2, enabled }, item('paragraph'));
+    expect(r.result.doc.blocks.map((b) => [b.type, b.parent])).toEqual([
+      ['toggle', undefined],
+      ['paragraph', 't'],
+    ]);
+  });
+
+  it('insertBlocks inside a callout keeps the inserted blocks (and their internal refs) inside', () => {
+    const inCallout: RichDoc = {
+      blocks: [
+        { id: 'c', type: 'callout', inlines: [{ text: '', marks: [] }] },
+        { id: 'k', type: 'paragraph', parent: 'c', inlines: [{ text: 'ab /d', marks: [] }] },
+        { id: 'z', type: 'paragraph', parent: 'c', inlines: [{ text: 'z', marks: [] }] },
+      ],
+    };
+    const tpl: SlashItem = {
+      id: 'tpl',
+      group: 'advanced',
+      label: 'T',
+      run: (api) =>
+        api.insertBlocks([
+          createBlock('toggle', 'S', { id: 'tt' }),
+          createBlock('paragraph', 'body', { id: 'bb', parent: 'tt' }),
+        ]),
+    };
+    const { result } = applySlashItem(inCallout, { blockId: 'k', from: 3, to: 5, enabled }, tpl);
+    const [, , t, body, z] = result.doc.blocks;
+    expect(t).toMatchObject({ type: 'toggle', parent: 'c' });
+    expect(body.parent).toBe(t.id);
+    expect(z).toMatchObject({ id: 'z', parent: 'c' });
   });
 });

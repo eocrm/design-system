@@ -12,6 +12,7 @@ import {
 import { isCollapsed, blockLength, findBlockIndex } from '../RichText/engine/position';
 import { runsText } from '../RichText/engine/inlines';
 import { isVoidBlock } from '../RichText/engine/attachment';
+import { runContainerBackspace, runContainerEnter } from './commands';
 
 /** The new document + caret/selection after an input, or `null` when unsupported. */
 export type InputResult = { doc: RichDoc; selection: Range } | null;
@@ -28,7 +29,15 @@ function deleteBackward(doc: RichDoc, caret: Point): InputResult {
   if (caret.offset > 0) {
     return deleteRange(doc, { anchor: point(caret.blockId, caret.offset - 1), focus: caret });
   }
-  return mergeBlockBackward(doc, caret.blockId);
+  return mergeAtStart(doc, caret);
+}
+
+/** Backspace at a block start: a container edge (unwrap / toggle → paragraph), else a merge. */
+function mergeAtStart(doc: RichDoc, caret: Point): InputResult {
+  return (
+    runContainerBackspace(doc, { anchor: caret, focus: caret }) ??
+    mergeBlockBackward(doc, caret.blockId)
+  );
 }
 
 function deleteForward(doc: RichDoc, caret: Point): InputResult {
@@ -60,7 +69,7 @@ function deleteWord(doc: RichDoc, caret: Point, dir: 'backward' | 'forward'): In
   if (idx === -1) return null;
   const text = runsText(doc.blocks[idx].inlines);
   if (dir === 'backward') {
-    if (caret.offset === 0) return mergeBlockBackward(doc, caret.blockId);
+    if (caret.offset === 0) return mergeAtStart(doc, caret);
     const start = wordBoundaryBackward(text, caret.offset);
     return deleteRange(doc, { anchor: point(caret.blockId, start), focus: caret });
   }
@@ -110,7 +119,9 @@ export function applyInput(
         const del = deleteRange(doc, range);
         return splitBlock(del.doc, del.selection.anchor);
       }
-      return splitBlock(doc, range.anchor);
+      // Enter on an empty last line of a callout / toggle body leaves it.
+      const exit = inputType === 'insertParagraph' ? runContainerEnter(doc, range) : null;
+      return exit ?? splitBlock(doc, range.anchor);
     }
     case 'deleteContentBackward':
       return collapsed ? deleteBackward(doc, range.anchor) : deleteRange(doc, range);

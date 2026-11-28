@@ -3927,8 +3927,68 @@ describe('RichTextEditor containers — rendering, selection, toggle state (DS-1
     const { editor, docs } = setup({ blocks: [callout('c')] });
     editor.focus();
     caretAt(editor.querySelector('aside > p')!, 0);
-    expect(beforeInput(editor, 'deleteContentBackward').defaultPrevented).toBe(true);
+    expect(beforeInput(editor, 'deleteContentForward').defaultPrevented).toBe(true);
     expect(docs).toHaveLength(0);
+  });
+
+  it('Backspace in an empty callout removes it: one edit, caret in the paragraph left behind', () => {
+    const { editor, docs } = setup({ blocks: [callout('c'), p('x', 'after')] });
+    editor.focus();
+    caretAt(editor.querySelector('aside > p')!, 0);
+    expect(beforeInput(editor, 'deleteContentBackward').defaultPrevented).toBe(true);
+    expect(docs).toHaveLength(1);
+    expect(docs[0].blocks.map((b) => [b.type, b.parent])).toEqual([
+      ['paragraph', undefined],
+      ['paragraph', undefined],
+    ]);
+    expect(editor.querySelector('aside')).toBeNull();
+    expect(readSelection(editor)).toEqual(caret(docs[0].blocks[0].id, 0));
+  });
+
+  it('Backspace in an empty toggle body unwraps it to its summary paragraph', () => {
+    const { editor, docs } = setup({ blocks: [toggle('t', 'Sum', true)] });
+    editor.focus();
+    caretAt(editor.querySelector('[data-container-id="t"] > div > p:not([data-block-id])')!, 0);
+    beforeInput(editor, 'deleteContentBackward');
+    expect(docs).toHaveLength(1);
+    expect(docs[0].blocks).toEqual([p('t', 'Sum')]);
+    expect(readSelection(editor)).toEqual(caret('t', 3));
+  });
+
+  it('Enter in an empty container exits: a paragraph after it holds the caret', () => {
+    const { editor, docs } = setup({ blocks: [callout('c'), p('x', 'after')] });
+    editor.focus();
+    caretAt(editor.querySelector('aside > p')!, 0);
+    expect(beforeInput(editor, 'insertParagraph').defaultPrevented).toBe(true);
+    expect(docs).toHaveLength(1);
+    const [c, n, x] = docs[0].blocks;
+    expect([c.id, n.type, n.parent, x.id]).toEqual(['c', 'paragraph', undefined, 'x']);
+    expect(readSelection(editor)).toEqual(caret(n.id, 0));
+  });
+
+  it('Enter on an empty last child of a callout moves it after the callout', () => {
+    const { editor, docs } = setup({
+      blocks: [callout('c'), p('a', 'Hi', 'c'), p('e', '', 'c'), p('x', 'after')],
+    });
+    editor.focus();
+    caretAt(editor.querySelector('[data-block-id="e"]')!, 0);
+    beforeInput(editor, 'insertParagraph');
+    expect(docs.at(-1)!.blocks.map((b) => [b.id, b.parent])).toEqual([
+      ['c', undefined],
+      ['a', 'c'],
+      ['e', undefined],
+      ['x', undefined],
+    ]);
+    expect(readSelection(editor)).toEqual(caret('e', 0));
+    expect(editor.querySelector('aside [data-block-id="e"]')).toBeNull();
+  });
+
+  it('Backspace at the start of an empty only child unwraps the callout', () => {
+    const { editor, docs } = setup({ blocks: [callout('c'), p('e', '', 'c')] });
+    editor.focus();
+    caretAt(editor.querySelector('[data-block-id="e"]')!, 0);
+    beforeInput(editor, 'deleteContentBackward');
+    expect(docs.at(-1)!.blocks).toEqual([p('e', '')]);
   });
 
   it('renamed new blocks carry their remapped parent ids', () => {
@@ -4041,6 +4101,347 @@ describe('RichTextEditor containers — rendering, selection, toggle state (DS-1
         'aria-expanded',
         'true',
       );
+    });
+  });
+});
+
+describe('RichTextEditor container editing (DS-100/102)', () => {
+  beforeEach(() => {
+    mockReadSelection.mockReset();
+  });
+  type B = RichDoc['blocks'][number];
+  const caret = (blockId: string, offset: number) => ({
+    anchor: { blockId, offset },
+    focus: { blockId, offset },
+  });
+  const p = (id: string, text: string, parent?: string): B => ({
+    id,
+    type: 'paragraph',
+    inlines: [{ text, marks: [] }],
+    ...(parent ? { parent } : {}),
+  });
+  const callout = (id: string, extra: Partial<B> = {}): B => ({
+    id,
+    type: 'callout',
+    inlines: [{ text: '', marks: [] }],
+    ...extra,
+  });
+  function beforeInput(editor: HTMLElement, inputType: string, data: string | null = null) {
+    const evt = new Event('beforeinput', { bubbles: true, cancelable: true });
+    Object.defineProperty(evt, 'inputType', { value: inputType });
+    Object.defineProperty(evt, 'data', { value: data });
+    act(() => {
+      editor.dispatchEvent(evt);
+    });
+    return evt;
+  }
+  function caretAt(node: Node, offset: number) {
+    const r = document.createRange();
+    r.setStart(node, offset);
+    r.collapse(true);
+    const sel = document.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+  function setup(
+    initial: RichDoc,
+    props: Record<string, unknown> = {},
+    locale: 'en' | 'ru' = 'en',
+  ) {
+    const docs: RichDoc[] = [];
+    const edits: string[] = [];
+    function Harness() {
+      const [doc, setDoc] = useState<RichDoc>(initial);
+      return (
+        <RichTextEditor
+          value={doc}
+          onChange={(d) => {
+            docs.push(d);
+            setDoc(d);
+          }}
+          onEdit={(e: { kind: string }) => edits.push(e.kind)}
+          {...props}
+        />
+      );
+    }
+    render(
+      <I18nProvider locale={locale} messages={locale === 'ru' ? ru : undefined}>
+        <Harness />
+      </I18nProvider>,
+    );
+    return { editor: screen.getByRole('textbox'), docs, edits };
+  }
+  const undo = (editor: HTMLElement) =>
+    act(() => {
+      fireEvent.keyDown(editor, { key: 'z', code: 'KeyZ', metaKey: true });
+    });
+  const shape = (d: RichDoc) => d.blocks.map((b) => [b.id, b.type, b.parent]);
+
+  describe('toolbar block dropdown', () => {
+    it('offers Callout / Toggle only when enabled', async () => {
+      const user = userEvent.setup();
+      setup({ blocks: [p('a', 'one')] }, { toolbar: true });
+      await user.click(screen.getByRole('button', { name: 'Text style' }));
+      expect(screen.queryByRole('menuitem', { name: 'Callout' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: 'Toggle' })).toBeNull();
+    });
+
+    it('Callout wraps the caret block as one undo step; undo restores structure and caret', async () => {
+      const user = userEvent.setup();
+      const { editor, docs, edits } = setup(
+        { blocks: [p('a', 'one'), p('b', 'two')] },
+        { toolbar: true, blocks: { callout: true, toggle: true } },
+      );
+      editor.focus();
+      caretAt(editor.querySelector('[data-block-id="a"]')!.firstChild!, 3);
+      beforeInput(editor, 'insertText', '!');
+      const typed = docs.at(-1)!;
+      await user.click(screen.getByRole('button', { name: 'Text style' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Callout' }));
+      const wrapped = docs.at(-1)!;
+      expect(shape(wrapped)).toEqual([
+        [wrapped.blocks[0].id, 'callout', undefined],
+        ['a', 'paragraph', wrapped.blocks[0].id],
+        ['b', 'paragraph', undefined],
+      ]);
+      expect(edits.at(-1)).toBe('other');
+      expect(editor.querySelector('aside [data-block-id="a"]')).not.toBeNull();
+      undo(editor);
+      expect(docs.at(-1)).toEqual(typed);
+      expect(editor.querySelector('aside')).toBeNull();
+      expect(readSelection(editor)).toEqual(caret('a', 4));
+    });
+
+    it('Toggle turns a paragraph into the summary of a new toggle (the label shows Toggle)', async () => {
+      const user = userEvent.setup();
+      const { editor, docs } = setup(
+        { blocks: [p('a', 'Title')] },
+        { toolbar: true, blocks: { toggle: true } },
+      );
+      editor.focus();
+      caretAt(editor.querySelector('[data-block-id="a"]')!.firstChild!, 2);
+      await user.click(screen.getByRole('button', { name: 'Text style' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Toggle' }));
+      expect(shape(docs.at(-1)!)).toEqual([
+        ['a', 'toggle', undefined],
+        [docs.at(-1)!.blocks[1].id, 'paragraph', 'a'],
+      ]);
+      editor.focus();
+      caretAt(editor.querySelector('[data-block-id="a"]')!.firstChild!, 2);
+      act(() => {
+        document.dispatchEvent(new Event('selectionchange'));
+      });
+      expect(screen.getByRole('button', { name: 'Text style' })).toHaveTextContent('Toggle');
+      // Choosing a non-container type with the caret in a toggle summary never
+      // retypes the toggle (its body would be orphaned).
+      await user.click(screen.getByRole('button', { name: 'Text style' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Heading 1' }));
+      expect(docs.at(-1)!.blocks[0].type).toBe('toggle');
+    });
+  });
+
+  describe('block menu', () => {
+    async function openMenu(user: ReturnType<typeof userEvent.setup>, el: Element) {
+      await user.hover(el as HTMLElement);
+      await user.click(screen.getByRole('button', { name: 'Block actions' }));
+    }
+
+    it('Turn into → Callout wraps the block; Callout/Toggle hidden when disabled', async () => {
+      const user = userEvent.setup();
+      const { editor, docs } = setup(
+        { blocks: [p('a', 'one')] },
+        { blockControls: true, blocks: { callout: true } },
+      );
+      await openMenu(user, editor.querySelector('[data-block-id="a"]')!);
+      await user.click(await screen.findByRole('menuitem', { name: 'Turn into' }));
+      expect(screen.queryByRole('menuitem', { name: 'Toggle' })).toBeNull();
+      await user.click(await screen.findByRole('menuitem', { name: 'Callout' }));
+      expect(docs.at(-1)!.blocks.map((b) => b.type)).toEqual(['callout', 'paragraph']);
+    });
+
+    it('Unwrap on a callout child lifts its blocks out; undo restores the callout', async () => {
+      const user = userEvent.setup();
+      const initial: RichDoc = {
+        blocks: [callout('c', { tone: 'warning' }), p('a', 'one', 'c'), p('b', 'two', 'c')],
+      };
+      const { editor, docs, edits } = setup(initial, { blockControls: true });
+      await openMenu(user, editor.querySelector('[data-block-id="a"]')!);
+      // A container is never "turned into" anything; only unwrapped.
+      await user.click(await screen.findByRole('menuitem', { name: 'Unwrap' }));
+      expect(shape(docs.at(-1)!)).toEqual([
+        ['a', 'paragraph', undefined],
+        ['b', 'paragraph', undefined],
+      ]);
+      expect(edits.at(-1)).toBe('other');
+      undo(editor);
+      expect(docs.at(-1)).toEqual(initial);
+    });
+
+    it('a toggle summary offers Unwrap but no Turn into', async () => {
+      const user = userEvent.setup();
+      const { editor, docs } = setup(
+        {
+          blocks: [
+            { id: 't', type: 'toggle', inlines: [{ text: 'S', marks: [] }] },
+            p('k', 'k', 't'),
+          ],
+        },
+        { blockControls: true, blocks: { callout: true, toggle: true } },
+      );
+      await openMenu(user, editor.querySelector('[data-block-id="t"]')!);
+      expect(screen.queryByRole('menuitem', { name: 'Turn into' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: 'Tone' })).toBeNull();
+      await user.click(await screen.findByRole('menuitem', { name: 'Unwrap' }));
+      expect(shape(docs.at(-1)!)).toEqual([
+        ['t', 'paragraph', undefined],
+        ['k', 'paragraph', undefined],
+      ]);
+    });
+
+    it('Tone ▸ sets the enclosing callout tone (radio items, current one checked)', async () => {
+      const user = userEvent.setup();
+      const { editor, docs } = setup(
+        { blocks: [callout('c'), p('a', 'one', 'c')] },
+        { blockControls: true },
+      );
+      await openMenu(user, editor.querySelector('[data-block-id="a"]')!);
+      await user.click(await screen.findByRole('menuitem', { name: 'Tone' }));
+      expect(screen.getByRole('menuitemradio', { name: 'Info' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await user.click(screen.getByRole('menuitemradio', { name: 'Danger' }));
+      expect(docs.at(-1)!.blocks[0].tone).toBe('danger');
+    });
+
+    it('Icon… opens an emoji picker for the callout; Remove icon clears it', async () => {
+      const user = userEvent.setup();
+      const { editor, docs } = setup(
+        { blocks: [callout('c', { icon: '🔥' }), p('a', 'one', 'c')] },
+        { blockControls: true },
+      );
+      await openMenu(user, editor.querySelector('[data-block-id="a"]')!);
+      await user.click(await screen.findByRole('menuitem', { name: 'Icon…' }));
+      const picker = await screen.findByRole('group', { name: 'Icon…' });
+      await user.click(within(picker).getAllByRole('option')[0]);
+      const picked = docs.at(-1)!.blocks[0].icon;
+      expect(picked).toBeTruthy();
+      expect(picked).not.toBe('🔥');
+      expect(screen.queryByRole('group', { name: 'Icon…' })).toBeNull();
+      await openMenu(user, editor.querySelector('[data-block-id="a"]')!);
+      await user.click(await screen.findByRole('menuitem', { name: 'Icon…' }));
+      await user.click(
+        within(await screen.findByRole('group', { name: 'Icon…' })).getByRole('button', {
+          name: 'Remove icon',
+        }),
+      );
+      expect('icon' in docs.at(-1)!.blocks[0]).toBe(false);
+    });
+
+    it('labels in Russian', async () => {
+      const user = userEvent.setup();
+      const { editor } = setup(
+        { blocks: [callout('c'), p('a', 'one', 'c')] },
+        { blockControls: true, blocks: { callout: true, toggle: true } },
+        'ru',
+      );
+      await user.hover(editor.querySelector('[data-block-id="a"]') as HTMLElement);
+      await user.click(screen.getByRole('button', { name: 'Действия с блоком' }));
+      expect(await screen.findByRole('menuitem', { name: 'Убрать контейнер' })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: 'Значок…' })).toBeInTheDocument();
+      await user.click(screen.getByRole('menuitem', { name: 'Тон' }));
+      expect(screen.getByRole('menuitemradio', { name: 'Предупреждение' })).toBeInTheDocument();
+    });
+  });
+
+  describe('input rule', () => {
+    it('">> " makes a toggle (one commit) only with toggles enabled; "> " stays a blockquote', () => {
+      const on = setup({ blocks: [p('a', '>>Title')] }, { blocks: { toggle: true } });
+      mockReadSelection.mockReturnValue(caret('a', 2));
+      beforeInput(on.editor, 'insertText', ' ');
+      expect(on.docs).toHaveLength(1);
+      expect(shape(on.docs[0])).toEqual([
+        ['a', 'toggle', undefined],
+        [on.docs[0].blocks[1].id, 'paragraph', 'a'],
+      ]);
+      expect(on.docs[0].blocks[0].inlines[0].text).toBe('Title');
+    });
+    it('">> " without toggles enabled is plain text', () => {
+      const off = setup({ blocks: [p('a', '>>')] });
+      mockReadSelection.mockReturnValue(caret('a', 2));
+      beforeInput(off.editor, 'insertText', ' ');
+      expect(off.docs.at(-1)!.blocks[0]).toMatchObject({ type: 'paragraph' });
+    });
+  });
+
+  describe('paste gating', () => {
+    function paste(editor: HTMLElement, html: string) {
+      const evt: Event & { clipboardData?: unknown } = new Event('paste', {
+        bubbles: true,
+        cancelable: true,
+      });
+      (evt as { clipboardData: unknown }).clipboardData = {
+        getData: (t: string) => (t === 'text/html' ? html : ''),
+        files: [],
+      };
+      act(() => {
+        editor.dispatchEvent(evt);
+      });
+    }
+    const html =
+      '<aside data-callout data-tone="warning"><p>Careful</p></aside>' +
+      '<details data-toggle><summary>More</summary><p>Hidden</p></details>';
+
+    it('a pasted callout/toggle degrades to its text when the type is disabled', () => {
+      const { editor, docs } = setup({ blocks: [p('x', '')] });
+      mockReadSelection.mockReturnValue(caret('x', 0));
+      paste(editor, html);
+      const blocks = docs.at(-1)!.blocks;
+      expect(blocks.some((b) => b.type === 'callout' || b.type === 'toggle')).toBe(false);
+      expect(blocks.map((b) => b.inlines.map((r) => r.text).join('')).filter(Boolean)).toEqual([
+        'Careful',
+        'More',
+        'Hidden',
+      ]);
+      expect(blocks.every((b) => b.parent === undefined)).toBe(true);
+    });
+
+    it('an enabled type pastes as-is; a disabled one still degrades', () => {
+      const { editor, docs } = setup({ blocks: [p('x', '')] }, { blocks: { callout: true } });
+      mockReadSelection.mockReturnValue(caret('x', 0));
+      paste(editor, html);
+      const types = docs.at(-1)!.blocks.map((b) => b.type);
+      expect(types).toContain('callout');
+      expect(types).not.toContain('toggle');
+    });
+
+    it('`value` renders containers as-is even with every type disabled', () => {
+      const { editor } = setup({ blocks: [callout('c'), p('a', 'in', 'c')] });
+      expect(editor.querySelector('aside [data-block-id="a"]')).not.toBeNull();
+    });
+  });
+
+  describe('slash menu', () => {
+    it('lists Callout and Toggle only when enabled', async () => {
+      mockReadSelection.mockReturnValue(caret('a', 1));
+      setup({ blocks: [p('a', '/')] }, { slashMenu: true });
+      const listbox = await screen.findByRole('listbox', { name: 'Insert block' });
+      expect(within(listbox).queryByRole('option', { name: /Callout/ })).toBeNull();
+      expect(within(listbox).queryByRole('option', { name: /Toggle/ })).toBeNull();
+    });
+    it('picking Callout wraps the block (the /query stripped) as one edit', async () => {
+      mockReadSelection.mockReturnValue(caret('a', 5));
+      const { docs } = setup(
+        { blocks: [p('a', '/call')] },
+        { slashMenu: true, blocks: { callout: true, toggle: true } },
+      );
+      const listbox = await screen.findByRole('listbox', { name: 'Insert block' });
+      await userEvent.click(within(listbox).getByRole('option', { name: /Callout/ }));
+      expect(docs).toHaveLength(1);
+      expect(docs[0].blocks.map((b) => [b.type, b.inlines[0].text])).toEqual([
+        ['callout', ''],
+        ['paragraph', ''],
+      ]);
     });
   });
 });

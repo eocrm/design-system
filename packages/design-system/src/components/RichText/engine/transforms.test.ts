@@ -656,9 +656,12 @@ describe('container-aware transforms', () => {
     expect(r.doc.blocks[5].parent).toBe(fc.id);
     expect(texts(r.doc).slice(3)).toEqual(['x', '', 'f2']);
   });
-  it('setBlockType clears container-only fields', () => {
-    const d: RichDoc = { blocks: [{ ...blk('toggle', 't'), defaultOpen: true }] };
-    expect(setBlockType(d, 't', { type: 'paragraph' }).doc.blocks[0].defaultOpen).toBeUndefined();
+  it('setBlockType clears stray container-only fields', () => {
+    const d: RichDoc = {
+      blocks: [{ ...blk('paragraph', 'p'), defaultOpen: true, tone: 'danger', icon: '🔥' }],
+    };
+    const b = setBlockType(d, 'p', { type: 'heading', level: 1 }).doc.blocks[0];
+    expect([b.defaultOpen, b.tone, b.icon]).toEqual([undefined, undefined, undefined]);
   });
   it('deleteRange starting on a callout snaps to its first text descendant', () => {
     const d: RichDoc = {
@@ -698,5 +701,33 @@ describe('container-aware transforms', () => {
     const r = deleteRange(d, span(at('c', 0), at('x', 1)));
     expect(r.doc.blocks.find((b) => b.id === 'c')!.inlines).toEqual(d.blocks[0].inlines);
     expect(texts(r.doc)).toContain('yz');
+  });
+});
+
+describe('setBlockType never converts to or from a container', () => {
+  const blocks = (): RichDoc => ({
+    blocks: [
+      createBlock('callout', '', { id: 'c' }),
+      createBlock('toggle', 'Sum', { id: 't', parent: 'c' }),
+      createBlock('paragraph', 'kid', { id: 'k', parent: 't' }),
+      createBlock('paragraph', 'in callout', { id: 'b', parent: 'c' }),
+      createBlock('paragraph', 'x', { id: 'x' }),
+    ],
+  });
+  it('refuses toggle → other (would orphan its children) and callout → other', () => {
+    const d = blocks();
+    expect(setBlockType(d, 't', { type: 'paragraph' }).doc).toBe(d);
+    expect(setBlockType(d, 'c', { type: 'heading', level: 1 }).doc).toBe(d);
+  });
+  it('refuses other → container', () => {
+    const d = blocks();
+    expect(setBlockType(d, 'x', { type: 'callout' }).doc).toBe(d);
+    expect(setBlockType(d, 'x', { type: 'toggle' }).doc).toBe(d);
+  });
+  it('still patches a container without changing its type', () => {
+    const d = blocks();
+    expect(setBlockType(d, 't', { type: 'toggle' }).doc.blocks[1]).toMatchObject({
+      type: 'toggle',
+    });
   });
 });

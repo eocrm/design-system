@@ -13,9 +13,21 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import clsx from 'clsx';
-import type { RichDoc, Range as RichRange, Mark, MarkType, Point } from '../RichText/engine/model';
+import type {
+  CalloutTone,
+  RichDoc,
+  Range as RichRange,
+  Mark,
+  MarkType,
+  Point,
+} from '../RichText/engine/model';
 import { nextId, createBlock } from '../RichText/engine/model';
-import { parentChain } from '../RichText/engine/containers';
+import {
+  calloutTone,
+  degradeContainers,
+  isContainer,
+  parentChain,
+} from '../RichText/engine/containers';
 import { UploadOwnerContext } from '../RichText/RichTextAttachment';
 import { RichTextPresenceOverlay } from './RichTextPresence';
 import { RichTextSyncStatus as SyncStatusArea } from './RichTextSyncStatus';
@@ -85,6 +97,11 @@ import {
   runIndent,
   runCodeIndent,
   runSetCodeLanguage,
+  runWrap,
+  runUnwrap,
+  runExitContainer,
+  runSetCalloutTone,
+  runSetCalloutIcon,
   CODE_EXCLUDED_MARKS,
   applyExactMarks,
 } from './commands';
@@ -98,6 +115,7 @@ import {
 } from '../RichText/engine/blockUnit';
 import { RichTextBlockControls } from './RichTextBlockControls';
 import { RichTextAttachmentConfig } from './RichTextAttachmentConfig';
+import { RichTextCalloutIconPicker } from './RichTextCalloutIconPicker';
 import { useAttachmentConfig } from './useAttachmentConfig';
 import { RichTextImageResizer } from './RichTextImageResizer';
 import { LiveRegion } from '../LiveRegion';
@@ -496,6 +514,13 @@ function typeIntoEmptyContainer(
 ): { doc: RichDoc; selection: RichRange } | null {
   const m = withEmptyChild(doc, containerId);
   return m && insertText(m.doc, m.range.anchor, text);
+}
+
+/** Caret for a callout tone / icon change: `last` while still valid, else the callout's first child. */
+function caretFor(doc: RichDoc, id: string, last: RichRange | null): RichRange {
+  if (last && doc.blocks.some((b) => b.id === last.focus.blockId)) return last;
+  const i = doc.blocks.findIndex((b) => b.id === id);
+  return collapsedRange(doc.blocks[i + 1]?.id ?? id);
 }
 
 /** The empty container whose virtual paragraph holds the DOM selection, or null. */
@@ -1178,11 +1203,15 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // `/` insert menu. Items rebuild when the prop/locale/upload change (cheap).
     const slashOn = !!slashMenu && !readOnly;
     const slashItems = useMemo(() => {
-      const defaults = defaultSlashItems({ t, hasUpload: !!upload });
+      const defaults = defaultSlashItems({
+        t,
+        hasUpload: !!upload,
+        containers: { callout: enabled.callout, toggle: enabled.toggle },
+      });
       return typeof slashMenu === 'object' && slashMenu.items
         ? slashMenu.items(defaults)
         : defaults;
-    }, [slashMenu, t, upload]);
+    }, [slashMenu, t, upload, enabled.callout, enabled.toggle]);
     // Open the upload picker; `image` narrows the dialog to images unless `upload.accept` is set.
     const openPicker = useCallback((kind?: 'image' | 'file') => {
       const input = uploadInputRef.current;
@@ -1195,7 +1224,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       (blockId: string, range: { from: number; to: number }, item: SlashItem) => {
         const { result, upload: kind } = applySlashItem(
           latest.current.value,
-          { blockId, ...range },
+          { blockId, ...range, enabled: latest.current.enabled },
           item,
         );
         commit(result, 'other');
@@ -1416,6 +1445,16 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             if (typed) commit(typed, e.inputType.startsWith('insertFrom') ? 'other' : 'type');
             return;
           }
+          // Enter there leaves the container (a paragraph after it); Backspace
+          // removes it (an empty callout leaves an empty paragraph behind).
+          if (box && /^(insertParagraph|delete(Content|Word)Backward)$/.test(e.inputType)) {
+            e.preventDefault();
+            commit(
+              e.inputType === 'insertParagraph' ? runExitContainer(doc, box) : runUnwrap(doc, box),
+              'other',
+            );
+            return;
+          }
           // Unmappable selection: never cede an editing input to the browser —
           // an un-prevented default insert/delete mutates the contentEditable
           // DOM outside the model (permanent DOM/model divergence, #321). A
@@ -1441,7 +1480,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           // Enter fires only with nothing after the caret ("---" alone in the block).
           if (block && (ruleTrigger === ' ' || range.anchor.offset === text.length)) {
             const before = text.slice(0, range.anchor.offset);
-            const match = matchBlockRule(block.type, before, ruleTrigger);
+            const match = matchBlockRule(block.type, before, ruleTrigger, latest.current.enabled);
             if (match) {
               e.preventDefault();
               clearPendingMarks();
@@ -1581,7 +1620,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         if (html && html.trim()) {
           const at = target();
           if (!at) return;
-          const fragment = fromHtml(html);
+          // A container type the editor can't create degrades to its text.
+          const fragment = degradeContainers(fromHtml(html), latest.current.enabled);
           if (isEmptyDoc(fragment)) return;
           e.preventDefault();
           commit(insertFragment(at.doc, at.range, fragment));
@@ -2232,6 +2272,14 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       },
       [commit],
     );
+    const onToolbarWrap = useCallback(
+      (type: 'callout' | 'toggle') => {
+        const root = rootRef.current;
+        const range = (root ? readSelection(root) : null) ?? lastSelectionRef.current;
+        if (range) commit(runWrap(latest.current.value, range, type), 'other');
+      },
+      [commit],
+    );
     const onToolbarInsertDivider = useCallback(() => {
       const root = rootRef.current;
       const range = (root ? readSelection(root) : null) ?? lastSelectionRef.current;
@@ -2294,6 +2342,12 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         const range = { anchor: { blockId: id, offset: 0 }, focus: { blockId: id, offset: 0 } };
         // "Turn into X" is an idempotent SET (not a toggle) on the single anchor
         // block — choosing the block's current type is a no-op, never a revert.
+        // A container is created by wrapping the block (never by retyping it).
+        if (choice.type === 'callout' || choice.type === 'toggle') {
+          commit(runWrap(v, range, choice.type), 'other');
+          setBlockMenuOpen(false);
+          return;
+        }
         // List types carry depth 0; runSetBlock routes both through setBlockType.
         const patch =
           choice.type === 'bullet_item' ||
@@ -2306,6 +2360,76 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       },
       [commit],
     );
+    // Container actions on the block menu's nearest container (see `menuBox`).
+    const onBlockUnwrap = useCallback(
+      (id: string) => {
+        commit(runUnwrap(latest.current.value, id), 'other');
+        setBlockMenuOpen(false);
+      },
+      [commit],
+    );
+    const onCalloutTone = useCallback(
+      (id: string, tone: CalloutTone) => {
+        const v = latest.current.value;
+        commit(
+          {
+            doc: runSetCalloutTone(v, id, tone),
+            selection: caretFor(v, id, lastSelectionRef.current),
+          },
+          'other',
+        );
+      },
+      [commit],
+    );
+    // The callout whose icon picker is open (opened from the block menu's "Icon…").
+    const [iconCalloutId, setIconCalloutId] = useState<string | null>(null);
+    const onCalloutIcon = useCallback(
+      (icon: string | undefined) => {
+        const id = iconCalloutId;
+        setIconCalloutId(null);
+        rootRef.current?.focus();
+        if (!id) return;
+        const v = latest.current.value;
+        commit(
+          {
+            doc: runSetCalloutIcon(v, id, icon),
+            selection: caretFor(v, id, lastSelectionRef.current),
+          },
+          'other',
+        );
+      },
+      [commit, iconCalloutId],
+    );
+    // The block menu's container actions act on the nearest container: the
+    // active block itself (a toggle summary) or the one it sits in. Memoized so
+    // the memoized block controls skip re-rendering on unrelated keystrokes.
+    const menuBoxId = activeBlockId
+      ? isContainer(value.blocks.find((b) => b.id === activeBlockId) ?? { type: 'paragraph' })
+        ? activeBlockId
+        : parentChain(value, activeBlockId)[0]
+      : undefined;
+    const menuBox = menuBoxId ? value.blocks.find((b) => b.id === menuBoxId) : undefined;
+    const menuBoxType = menuBox?.type;
+    const menuTone = menuBox?.type === 'callout' ? calloutTone(menuBox.tone) : undefined;
+    const containerFlags = useMemo(
+      () => ({ callout: enabled.callout, toggle: enabled.toggle }),
+      [enabled.callout, enabled.toggle],
+    );
+    const containerMenu = useMemo(() => {
+      const callout = menuBoxType === 'callout' ? menuBoxId : undefined;
+      return {
+        containers: containerFlags,
+        onUnwrap: menuBoxId ? () => onBlockUnwrap(menuBoxId) : undefined,
+        calloutTone: menuTone,
+        onCalloutTone: callout ? (tone: CalloutTone) => onCalloutTone(callout, tone) : undefined,
+        onCalloutIcon: callout
+          ? () => {
+              setBlockMenuOpen(false);
+              setIconCalloutId(callout);
+            }
+          : undefined,
+      };
+    }, [containerFlags, menuBoxId, menuBoxType, menuTone, onBlockUnwrap, onCalloutTone]);
     const onBlockReorder = useCallback(
       (id: string, targetIndex: number) =>
         commit(moveBlockUnitToIndex(latest.current.value, id, targetIndex), 'other'),
@@ -2634,6 +2758,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         onReorder={onBlockReorder}
         onConfigure={canConfigure ? onConfigOpen : undefined}
         onColor={onBlockColor}
+        containerMenu={containerMenu}
         onDraggingChange={onBlockDraggingChange}
       />
     ) : null;
@@ -2687,6 +2812,28 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           onResize={onImageResize}
           onDraggingChange={setDragging}
           hidden={blockDragging}
+        />
+      ) : null;
+
+    const iconCallout = iconCalloutId
+      ? value.blocks.find((b) => b.id === iconCalloutId && b.type === 'callout')
+      : undefined;
+    const iconPickerEl =
+      iconCallout && !readOnly ? (
+        <RichTextCalloutIconPicker
+          hasIcon={iconCallout.icon !== undefined}
+          getAnchorRect={() => {
+            const el = rootRef.current?.querySelector<HTMLElement>(
+              `[data-container-id="${CSS.escape(iconCallout.id)}"]`,
+            );
+            const b = el?.getBoundingClientRect();
+            return b ? { top: b.top, left: b.left, width: b.width, height: b.height } : null;
+          }}
+          onSelect={onCalloutIcon}
+          onClose={() => {
+            setIconCalloutId(null);
+            rootRef.current?.focus();
+          }}
         />
       ) : null;
 
@@ -2760,6 +2907,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         disabled={readOnly}
         onToggleMark={onToolbarMark}
         onSetBlock={onToolbarSetBlock}
+        containers={containerFlags}
+        onWrap={onToolbarWrap}
         onInsertDivider={onToolbarInsertDivider}
         onToggleList={onToolbarToggleList}
         linkActive={toolbarLinkActive}
@@ -2843,6 +2992,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         {blockControlsEl}
         {imageResizerEl}
         {configEl}
+        {iconPickerEl}
       </div>,
     );
   },

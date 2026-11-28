@@ -3,7 +3,7 @@
 // `---` only) and apply the block conversion by composing existing transforms.
 import type { RichDoc, BlockType, Range } from '../RichText/engine/model';
 import { deleteRange, setBlockType } from '../RichText/engine/transforms';
-import { runInsertDivider } from './commands';
+import { runInsertDivider, runWrap } from './commands';
 
 /** The block change a matched rule applies. */
 export interface BlockRuleChange {
@@ -33,6 +33,8 @@ function changeFor(before: string): BlockRuleChange | null {
       return { type: 'bullet_item', depth: 0 };
     case '>':
       return { type: 'blockquote' };
+    case '>>':
+      return { type: 'toggle' };
     case '```':
       return { type: 'code_block' };
     case '---':
@@ -51,24 +53,27 @@ function changeFor(before: string): BlockRuleChange | null {
 /**
  * Match a block input rule. Fires only when `sourceType` is 'paragraph', the
  * `trigger` is a single space (or `'Enter'`, for the `---` divider marker only),
- * and `before` (block start → caret) is exactly a marker. Returns the block
- * change + marker length, or null.
+ * and `before` (block start → caret) is exactly a marker. `>>` (→ toggle) only
+ * matches when `enabled.toggle`. Returns the block change + marker length, or null.
  */
 export function matchBlockRule(
   sourceType: BlockType,
   before: string,
   trigger: string,
+  enabled: { callout?: boolean; toggle?: boolean } = {},
 ): BlockRuleMatch | null {
   if (sourceType !== 'paragraph') return null;
   if (trigger !== ' ' && !(trigger === 'Enter' && before === '---')) return null;
   const change = changeFor(before);
+  if (change?.type === 'toggle' && !enabled.toggle) return null;
   return change ? { change, markerLen: before.length } : null;
 }
 
 /**
  * Apply a matched rule to the block: strip the marker prefix, then set the block
  * type (composing `deleteRange` + `setBlockType`) — or, for a divider, insert one
- * at the block start (`runInsertDivider`: the divider lands before the block).
+ * at the block start (`runInsertDivider`: the divider lands before the block), or,
+ * for a toggle, wrap it (`runWrap`: its remaining text becomes the summary).
  * Returns the `{ doc, selection }` commit payload with the caret at the block start.
  */
 export function applyBlockRule(
@@ -81,5 +86,6 @@ export function applyBlockRule(
     focus: { blockId, offset: match.markerLen },
   });
   if (match.change.type === 'divider') return runInsertDivider(stripped.doc, stripped.selection);
+  if (match.change.type === 'toggle') return runWrap(stripped.doc, stripped.selection, 'toggle');
   return setBlockType(stripped.doc, blockId, match.change);
 }

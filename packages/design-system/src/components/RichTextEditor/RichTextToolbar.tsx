@@ -48,6 +48,10 @@ export interface RichTextToolbarProps {
   onToggleMark: (type: MarkType) => void;
   /** Set the block type of every block in the selection. */
   onSetBlock: (choice: BlockChoice) => void;
+  /** Container types the block dropdown offers ("Callout", "Toggle"); all off by default. */
+  containers?: { callout?: boolean; toggle?: boolean };
+  /** Wrap the selection in a new container (the block dropdown's "Callout" / "Toggle"). */
+  onWrap?: (type: 'callout' | 'toggle') => void;
   /** Insert a divider at the selection (the block dropdown's "Divider" item). */
   onInsertDivider: () => void;
   /** Toggle the selected blocks into/out of a bullet, numbered or checklist list. */
@@ -121,6 +125,8 @@ function RichTextToolbarImpl({
   disabled,
   onToggleMark,
   onSetBlock,
+  containers = {},
+  onWrap,
   onInsertDivider,
   onToggleList,
   linkActive = false,
@@ -162,6 +168,8 @@ function RichTextToolbarImpl({
         return t('richTextEditor.blockquote');
       case 'code_block':
         return t('richTextEditor.codeBlock');
+      case 'toggle':
+        return t('richTextEditor.toggle');
       case 'bullet_item':
       case 'ordered_item':
       case 'checklist_item':
@@ -230,6 +238,16 @@ function RichTextToolbarImpl({
           <DropdownMenu.Item onSelect={() => onSetBlock({ type: 'code_block' })}>
             {t('richTextEditor.codeBlock')}
           </DropdownMenu.Item>
+          {containers.callout && (
+            <DropdownMenu.Item onSelect={() => onWrap?.('callout')}>
+              {t('richTextEditor.callout')}
+            </DropdownMenu.Item>
+          )}
+          {containers.toggle && (
+            <DropdownMenu.Item onSelect={() => onWrap?.('toggle')}>
+              {t('richTextEditor.toggle')}
+            </DropdownMenu.Item>
+          )}
           <DropdownMenu.Separator />
           <DropdownMenu.Item onSelect={onInsertDivider}>
             {t('richTextEditor.divider')}

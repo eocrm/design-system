@@ -1335,6 +1335,32 @@ export interface Messages {
     blockMoveDown: string;
     /** "Delete" item in the block menu. */
     blockDelete: string;
+    /** Container block name: toolbar block dropdown, "Turn into" and slash-menu item. */
+    callout: string;
+    /** Collapsible container block name: toolbar block dropdown, "Turn into" and slash-menu item. */
+    toggle: string;
+    /** Slash-menu hint under "Callout". */
+    slashCalloutHint: string;
+    /** Slash-menu hint under "Toggle". */
+    slashToggleHint: string;
+    /** Block-menu item on a callout / toggle that lifts its blocks out and removes it. */
+    unwrap: string;
+    /** Block-menu submenu on a callout: its tone. */
+    calloutTone: string;
+    /** Callout tone option `info`. */
+    toneInfo: string;
+    /** Callout tone option `success`. */
+    toneSuccess: string;
+    /** Callout tone option `warning`. */
+    toneWarning: string;
+    /** Callout tone option `danger`. */
+    toneDanger: string;
+    /** Callout tone option `neutral`. */
+    toneNeutral: string;
+    /** Block-menu item on a callout that opens the emoji picker for its icon; also the picker's accessible name. */
+    calloutIcon: string;
+    /** Button in the callout icon picker that removes the icon. */
+    removeIcon: string;
     /** aria-label on the toolbar upload button. */
     upload: string;
     /** Spinner aria-label while a file uploads. */

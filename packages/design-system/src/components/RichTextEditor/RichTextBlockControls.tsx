@@ -14,7 +14,11 @@ import {
 } from '@dnd-kit/core';
 import { Button } from '../Button';
 import { useTranslation } from '../../i18n';
-import { RichTextBlockMenu, type BlockAction } from './RichTextBlockMenu';
+import {
+  RichTextBlockMenu,
+  type BlockAction,
+  type RichTextBlockContainerMenu,
+} from './RichTextBlockMenu';
 import type { BlockChoice } from './RichTextToolbar';
 import type { BlockType } from '../RichText/engine/model';
 import { PlusIcon } from './icons';
@@ -62,6 +66,8 @@ export interface RichTextBlockControlsProps {
    * hide the submenu.
    */
   onColor?: (blockId: string, type: 'textColor' | 'bgColor', key: string | null) => void;
+  /** Container entries for the ⠿ menu (Turn into ▸ Callout/Toggle, Unwrap, Tone, Icon), bound by the editor. */
+  containerMenu?: RichTextBlockContainerMenu;
   /**
    * Reorder the active block to land at `targetIndex` — a "gap" (0..N) in the
    * CURRENT block array. Fired when a block drag is dropped. Wired by the editor
@@ -155,6 +161,7 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
   onInsertDivider,
   onConfigure,
   onColor,
+  containerMenu,
   onReorder,
   onDraggingChange,
 }: RichTextBlockControlsProps) {
@@ -362,6 +369,7 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
           blockType={activeBlockType}
           onConfigure={onConfigure ? () => onConfigure(activeBlockId) : undefined}
           onColor={onColor ? (type, key) => onColor(activeBlockId, type, key) : undefined}
+          {...containerMenu}
         />
       </DraggableGutter>
     </DndContext>

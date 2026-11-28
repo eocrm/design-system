@@ -5,8 +5,10 @@ import { forwardRef, useEffect, useState } from 'react';
 import { Button } from '../Button';
 import { DropdownMenu } from '../DropdownMenu';
 import { useTranslation } from '../../i18n';
+import type { MessageKey } from '../../i18n/messages';
 import type { BlockChoice } from './RichTextToolbar';
-import type { BlockType } from '../RichText/engine/model';
+import type { BlockType, CalloutTone } from '../RichText/engine/model';
+import { isContainer } from '../RichText/engine/containers';
 import { RichTextColorMenu } from './RichTextColorMenu';
 import { preventSelectionLoss } from './preventSelectionLoss';
 import { GripIcon } from './icons';
@@ -14,7 +16,29 @@ import styles from './RichTextEditor.module.scss';
 
 export type BlockAction = 'duplicate' | 'moveUp' | 'moveDown' | 'delete';
 
-export interface RichTextBlockMenuProps {
+/** The block menu's container entries, each already bound to its block / container. */
+export interface RichTextBlockContainerMenu {
+  /** Container types "Turn into" may wrap the block in. All off by default. */
+  containers?: { callout?: boolean; toggle?: boolean };
+  /** When set, an "Unwrap" item lifts the nearest container's blocks out. */
+  onUnwrap?: () => void;
+  /** Tone of the nearest callout (checks its "Tone ▸" radio item). */
+  calloutTone?: CalloutTone;
+  /** When set, a "Tone ▸" submenu sets the nearest callout's tone. */
+  onCalloutTone?: (tone: CalloutTone) => void;
+  /** When set, an "Icon…" item opens the nearest callout's emoji picker. */
+  onCalloutIcon?: () => void;
+}
+
+const TONES: { tone: CalloutTone; key: MessageKey }[] = [
+  { tone: 'info', key: 'richTextEditor.toneInfo' },
+  { tone: 'success', key: 'richTextEditor.toneSuccess' },
+  { tone: 'warning', key: 'richTextEditor.toneWarning' },
+  { tone: 'danger', key: 'richTextEditor.toneDanger' },
+  { tone: 'neutral', key: 'richTextEditor.toneNeutral' },
+];
+
+export interface RichTextBlockMenuProps extends RichTextBlockContainerMenu {
   /** Controlled open state of the menu. */
   open: boolean;
   /** Fired when the menu wants to open/close. */
@@ -31,7 +55,8 @@ export interface RichTextBlockMenuProps {
   /** When set, two color submenus (Text color + Highlight) for the whole block are added. */
   onColor?: (type: 'textColor' | 'bgColor', key: string | null) => void;
   /** Type of the block the menu targets. "Turn into" is hidden for void blocks
-   *  (`attachment`, `divider`) — they hold no text to convert. */
+   *  (`attachment`, `divider`) — they hold no text to convert — and for a
+   *  container (a toggle summary): retyping one would orphan its body. */
   blockType?: BlockType;
 }
 
@@ -43,7 +68,21 @@ export interface RichTextBlockMenuProps {
  */
 export const RichTextBlockMenu = forwardRef<HTMLButtonElement, RichTextBlockMenuProps>(
   function RichTextBlockMenu(
-    { open, onOpenChange, onAction, onTurnInto, onInsertDivider, onConfigure, onColor, blockType },
+    {
+      open,
+      onOpenChange,
+      onAction,
+      onTurnInto,
+      onInsertDivider,
+      onConfigure,
+      onColor,
+      blockType,
+      containers = {},
+      onUnwrap,
+      calloutTone,
+      onCalloutTone,
+      onCalloutIcon,
+    },
     ref,
   ) {
     const t = useTranslation();
@@ -112,39 +151,78 @@ export const RichTextBlockMenu = forwardRef<HTMLButtonElement, RichTextBlockMenu
               </DropdownMenu.Sub>
             </>
           )}
-          {blockType !== 'attachment' && blockType !== 'divider' && (
+          {blockType !== 'attachment' &&
+            blockType !== 'divider' &&
+            !(blockType && isContainer({ type: blockType })) && (
+              <DropdownMenu.Sub>
+                <DropdownMenu.SubTrigger>
+                  {t('richTextEditor.blockTurnInto')}
+                </DropdownMenu.SubTrigger>
+                <DropdownMenu.SubContent>
+                  <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'paragraph' })}>
+                    {t('richTextEditor.paragraph')}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'heading', level: 1 })}>
+                    {t('richTextEditor.heading1')}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'heading', level: 2 })}>
+                    {t('richTextEditor.heading2')}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'heading', level: 3 })}>
+                    {t('richTextEditor.heading3')}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'bullet_item' })}>
+                    {t('richTextEditor.bulletList')}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'ordered_item' })}>
+                    {t('richTextEditor.orderedList')}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'checklist_item' })}>
+                    {t('richTextEditor.checklist')}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'blockquote' })}>
+                    {t('richTextEditor.blockquote')}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'code_block' })}>
+                    {t('richTextEditor.codeBlock')}
+                  </DropdownMenu.Item>
+                  {containers.callout && (
+                    <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'callout' })}>
+                      {t('richTextEditor.callout')}
+                    </DropdownMenu.Item>
+                  )}
+                  {containers.toggle && (
+                    <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'toggle' })}>
+                      {t('richTextEditor.toggle')}
+                    </DropdownMenu.Item>
+                  )}
+                </DropdownMenu.SubContent>
+              </DropdownMenu.Sub>
+            )}
+          {onCalloutTone && (
             <DropdownMenu.Sub>
-              <DropdownMenu.SubTrigger>{t('richTextEditor.blockTurnInto')}</DropdownMenu.SubTrigger>
+              <DropdownMenu.SubTrigger>{t('richTextEditor.calloutTone')}</DropdownMenu.SubTrigger>
               <DropdownMenu.SubContent>
-                <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'paragraph' })}>
-                  {t('richTextEditor.paragraph')}
-                </DropdownMenu.Item>
-                <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'heading', level: 1 })}>
-                  {t('richTextEditor.heading1')}
-                </DropdownMenu.Item>
-                <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'heading', level: 2 })}>
-                  {t('richTextEditor.heading2')}
-                </DropdownMenu.Item>
-                <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'heading', level: 3 })}>
-                  {t('richTextEditor.heading3')}
-                </DropdownMenu.Item>
-                <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'bullet_item' })}>
-                  {t('richTextEditor.bulletList')}
-                </DropdownMenu.Item>
-                <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'ordered_item' })}>
-                  {t('richTextEditor.orderedList')}
-                </DropdownMenu.Item>
-                <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'checklist_item' })}>
-                  {t('richTextEditor.checklist')}
-                </DropdownMenu.Item>
-                <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'blockquote' })}>
-                  {t('richTextEditor.blockquote')}
-                </DropdownMenu.Item>
-                <DropdownMenu.Item onSelect={() => onTurnInto({ type: 'code_block' })}>
-                  {t('richTextEditor.codeBlock')}
-                </DropdownMenu.Item>
+                <DropdownMenu.RadioGroup
+                  value={calloutTone ?? 'info'}
+                  onValueChange={(v) => onCalloutTone(v as CalloutTone)}
+                >
+                  {TONES.map(({ tone, key }) => (
+                    <DropdownMenu.RadioItem key={tone} value={tone}>
+                      {t(key)}
+                    </DropdownMenu.RadioItem>
+                  ))}
+                </DropdownMenu.RadioGroup>
               </DropdownMenu.SubContent>
             </DropdownMenu.Sub>
+          )}
+          {onCalloutIcon && (
+            <DropdownMenu.Item onSelect={onCalloutIcon}>
+              {t('richTextEditor.calloutIcon')}
+            </DropdownMenu.Item>
+          )}
+          {onUnwrap && (
+            <DropdownMenu.Item onSelect={onUnwrap}>{t('richTextEditor.unwrap')}</DropdownMenu.Item>
           )}
           <DropdownMenu.Item onSelect={onInsertDivider}>
             {t('richTextEditor.blockInsertDivider')}
