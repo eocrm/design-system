@@ -1184,6 +1184,8 @@ export interface Messages {
     checklistItem: string;
     /** Hidden accessible name of a read-only toggle whose summary line is empty. */
     toggleUntitled: string;
+    /** Accessible name of a read-only table's horizontally scrolling, focusable region. */
+    table: string;
     /** Visually hidden label that opens a callout, so its tone is not carried by colour alone. */
     calloutTone: {
       /** `info` callout (GitHub alert NOTE). */

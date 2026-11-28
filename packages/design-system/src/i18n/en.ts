@@ -636,6 +636,7 @@ export const en: Messages = {
     openImage: ({ name }) => (name ? `Open image: ${name}` : 'Open image'),
     checklistItem: 'Checklist item',
     toggleUntitled: 'Toggle',
+    table: 'Table',
     calloutTone: {
       info: 'Note:',
       success: 'Tip:',

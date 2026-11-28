@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { ReactElement } from 'react';
 import { render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nProvider } from '../../../i18n';
+import { ru } from '../../../i18n/ru';
 import { renderDoc } from './renderDoc';
 import type { RenderDocOptions } from './renderDoc';
 import { createBlock } from './model';
@@ -1118,5 +1121,167 @@ describe('renderDoc — callout and toggle (DS-100/102)', () => {
       '<p data-block-id="p1">a <a href="https://e.x" rel="noopener noreferrer"><strong>x</strong></a></p><h2 data-block-id="h1">H</h2><ul><li data-block-id="l1">b<ul><li data-block-id="l2">b2</li></ul></li></ul><ul data-type="checklist" role="list"><li data-block-id="c1"><span contenteditable="false"><input disabled="" aria-labelledby="x-c1-label" type="checkbox" checked=""></span><span id="x-c1-label">c</span></li></ul><ol><li data-block-id="o1">o</li></ol><blockquote data-block-id="q1">Q</blockquote><figure data-block-id="d1" contenteditable="false"><hr></figure><p data-block-id="p2"><br></p>' +
         '<p data-block-id="m1">hi <span data-mention="true" data-mention-id="u1" data-mention-label="Ann">@Ann</span></p><figure data-block-id="a1" contenteditable="false" data-attachment=""><img class="_attachmentImg_438fdb" alt="Q3 chart" width="320" src="https://x.test/chart.png"></figure>',
     );
+  });
+});
+
+// Wave 3b (DS-97) — tables. renderDoc owns the read-only and the editable markup.
+describe('renderDoc — tables (DS-97)', () => {
+  const table = (id: string, extra: Partial<Block> = {}): Block => ({
+    ...createBlock('table', '', { id }),
+    rowIds: ['r1', 'r2'],
+    colIds: ['c1', 'c2'],
+    ...extra,
+  });
+  const cellP = (id: string, text: string, cell: string | undefined, parent = 't') =>
+    createBlock('paragraph', text, { id, parent, ...(cell === undefined ? {} : { cell }) });
+  const ro = (doc: RichDoc) => render(<>{renderDoc(doc)}</>).container;
+  const ed = (doc: RichDoc) => render(<>{renderDoc(doc, { editable: true })}</>).container;
+  const grid = (c: Element) =>
+    [...c.querySelectorAll('tr')].map((tr) => [...tr.children].map((td) => td.textContent));
+
+  // Literal innerHTML captured at 9857320e, before table rendering.
+  it('callout and toggle docs render byte-identical to before tables', () => {
+    const doc: RichDoc = {
+      blocks: [
+        { ...createBlock('callout', '', { id: 'c' }), tone: 'warning' },
+        createBlock('paragraph', 'in', { id: 'p', parent: 'c' }),
+        createBlock('bullet_item', 'li', { id: 'l', parent: 'c' }),
+        { ...createBlock('toggle', 'Sum', { id: 't' }), defaultOpen: true },
+        createBlock('paragraph', 'body', { id: 'q', parent: 't' }),
+        createBlock('callout', '', { id: 'e' }),
+      ],
+    };
+    expect(ro(doc).innerHTML).toBe(
+      '<aside role=\"note\" data-tone=\"warning\"><span data-callout-icon=\"\" aria-hidden=\"true\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-triangle-alert\" aria-hidden=\"true\"><path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"></path><path d=\"M12 9v4\"></path><path d=\"M12 17h.01\"></path></svg></span><div data-callout-body=\"\"><span class=\"_root_ee69b9\" data-rich-text-chrome=\"\">Warning:</span><p>in</p><ul><li>li</li></ul></div></aside><details open=\"\"><summary><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-right\" aria-hidden=\"true\" data-toggle-chevron=\"\"><path d=\"m9 18 6-6-6-6\"></path></svg>Sum</summary><div data-toggle-body=\"\"><p>body</p></div></details><aside role=\"note\" data-tone=\"info\"><span data-callout-icon=\"\" aria-hidden=\"true\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-info\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"></circle><path d=\"M12 16v-4\"></path><path d=\"M12 8h.01\"></path></svg></span><div data-callout-body=\"\"><span class=\"_root_ee69b9\" data-rich-text-chrome=\"\">Note:</span></div></aside>',
+    );
+    expect(
+      render(<>{renderDoc(doc, { editable: true, idPrefix: 'x' })}</>).container.innerHTML,
+    ).toBe(
+      '<aside role=\"note\" aria-label=\"Warning:\" data-container-id=\"c\" data-tone=\"warning\"><span data-callout-icon=\"\" aria-hidden=\"true\" contenteditable=\"false\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-triangle-alert\" aria-hidden=\"true\"><path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"></path><path d=\"M12 9v4\"></path><path d=\"M12 17h.01\"></path></svg></span><div data-callout-body=\"\"><p data-block-id=\"p\">in</p><ul><li data-block-id=\"l\">li</li></ul></div></aside><div data-container-id=\"t\"><p data-block-id=\"t\" id=\"x-t-label\">Sum</p><div id=\"x-t-body\"><p data-block-id=\"q\">body</p></div></div><aside role=\"note\" aria-label=\"Note:\" data-container-id=\"e\" data-tone=\"info\"><span data-callout-icon=\"\" aria-hidden=\"true\" contenteditable=\"false\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-info\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"></circle><path d=\"M12 16v-4\"></path><path d=\"M12 8h.01\"></path></svg></span><div data-callout-body=\"\"><p><br></p></div></aside>',
+    );
+  });
+
+  it('read-only: a labelled, focusable scroll region around a semantic table, header cells scoped', () => {
+    const c = ro({
+      blocks: [
+        table('t', { headerRow: true }),
+        cellP('a', 'A', 'r1:c1'),
+        cellP('b', 'B', 'r1:c2'),
+        cellP('d', 'D', 'r2:c2'),
+        cellP('x', 'X', 'r2:c1'),
+      ],
+    });
+    const region = c.querySelector('[role=region]')!;
+    expect(region).toHaveAttribute('aria-label', 'Table');
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region.firstElementChild!.tagName).toBe('TABLE');
+    // Cell order in the array is free: rows × columns decide placement.
+    expect(grid(c)).toEqual([
+      ['A', 'B'],
+      ['X', 'D'],
+    ]);
+    const ths = [...c.querySelectorAll('thead th')];
+    expect(ths).toHaveLength(2);
+    ths.forEach((th) => expect(th).toHaveAttribute('scope', 'col'));
+    expect(c.querySelectorAll('tbody td')).toHaveLength(2);
+    expect(c.querySelector('[data-block-id], [data-cell], [data-container-id]')).toBeNull();
+  });
+
+  it('without headerRow every row is a body row of td cells', () => {
+    const c = ro({ blocks: [table('t'), cellP('a', 'A', 'r1:c1')] });
+    expect(c.querySelector('thead, th')).toBeNull();
+    expect(c.querySelectorAll('tbody td')).toHaveLength(4);
+  });
+
+  it('the region label is translated', () => {
+    const { container } = render(
+      <I18nProvider locale="ru" messages={ru}>
+        {renderDoc({ blocks: [table('t')] })}
+      </I18nProvider>,
+    );
+    expect(container.querySelector('[role=region]')).toHaveAttribute('aria-label', 'Таблица');
+  });
+
+  it('colWidths render as a colgroup of percentages; invalid or missing widths are blank', () => {
+    const c = ro({
+      blocks: [
+        table('t', { colIds: ['c1', 'c2', 'c3'], colWidths: { c1: 0.25, c2: 2, gone: 0.5 } }),
+      ],
+    });
+    const cols = [...c.querySelectorAll('colgroup > col')] as HTMLElement[];
+    expect(cols.map((col) => col.style.width)).toEqual(['25%', '', '']);
+    expect(ro({ blocks: [table('t')] }).querySelector('colgroup')).toBeNull();
+  });
+
+  it('cells hold rich content: lists group per cell and nested containers recurse', () => {
+    const c = ro({
+      blocks: [
+        table('t'),
+        createBlock('bullet_item', 'i1', { id: 'l1', parent: 't', cell: 'r1:c1' }),
+        createBlock('bullet_item', 'o1', { id: 'o1', parent: 't', cell: 'r1:c2' }),
+        createBlock('bullet_item', 'i2', { id: 'l2', parent: 't', cell: 'r1:c1' }),
+        { ...createBlock('callout', '', { id: 'co', parent: 't', cell: 'r2:c1' }), tone: 'info' },
+        createBlock('paragraph', 'inside', { id: 'ci', parent: 'co' }),
+      ],
+    });
+    const first = c.querySelector('td')!;
+    expect(first.querySelectorAll('ul')).toHaveLength(1);
+    expect(first.querySelector('ul')!.textContent).toBe('i1i2');
+    expect(c.querySelectorAll('tr')[1].querySelector('td aside')).toHaveTextContent('inside');
+  });
+
+  // Review Focus 1: peer-made grids.
+  it('tolerant: stale cells hidden, cell-less child in the first cell, duplicate ids once, empty grids', () => {
+    const c = ro({
+      blocks: [
+        table('t', { rowIds: ['r1', 'r1', 'r2'], colIds: ['c1'] }),
+        cellP('s', 'stale', 'gone:c1'),
+        createBlock('callout', '', { id: 'sc', parent: 't', cell: 'r9:c1' }),
+        cellP('si', 'stale-inner', undefined, 'sc'),
+        cellP('n', 'nocell', undefined),
+        cellP('b', 'B', 'r2:c1'),
+      ],
+    });
+    expect(grid(c)).toEqual([['nocell'], ['B']]);
+    expect(c).not.toHaveTextContent('stale');
+    for (const t of [
+      table('t', { rowIds: [] }),
+      table('t', { colIds: [] }),
+      table('t', { rowIds: 'x' as never }),
+    ]) {
+      expect(() => ro({ blocks: [t, cellP('a', 'A', undefined)] })).not.toThrow();
+      expect(() => ed({ blocks: [t, cellP('a', 'A', undefined)] })).not.toThrow();
+    }
+    expect(ro({ blocks: [table('t', { rowIds: [] })] }).querySelector('table')).toBeNull();
+  });
+
+  it('editable markup: data-table container → scroll wrapper → table with data-cell cells', () => {
+    const c = ed({
+      blocks: [table('t', { headerRow: true }), cellP('a', 'A', 'r1:c1'), cellP('d', 'D', 'r2:c2')],
+    });
+    const box = c.querySelector('div[data-container-id=t]')!;
+    expect(box).toHaveAttribute('data-table');
+    expect(box.firstElementChild!.firstElementChild!.tagName).toBe('TABLE');
+    expect(
+      [...c.querySelectorAll('[data-cell]')].map(
+        (el) => `${el.tagName}:${el.getAttribute('data-cell')}`,
+      ),
+    ).toEqual(['TH:r1:c1', 'TH:r1:c2', 'TD:r2:c1', 'TD:r2:c2']);
+    expect(c.querySelector('th')).toHaveAttribute('scope', 'col');
+    expect(c.querySelector('[data-cell="r1:c1"]')!.innerHTML).toBe('<p data-block-id="a">A</p>');
+    // An empty cell: a virtual empty paragraph with no block anchor.
+    expect(c.querySelector('[data-cell="r1:c2"]')!.innerHTML).toBe('<p><br></p>');
+    // Not a region / Tab stop inside the editing surface.
+    expect(c.querySelector('[role=region], [tabindex]')).toBeNull();
+  });
+
+  // Review Focus 4: jsdom has no layout, so the stylesheet carries the guarantee.
+  it('SCSS: the scroll region scrolls horizontally inside its parent and rings on keyboard focus', () => {
+    const scss = readFileSync(resolve(__dirname, '../_prose.scss'), 'utf8');
+    const wrap = scss.match(/:where\(\[data-table-scroll\]\) \{[\s\S]*?\n {2}\}/)![0];
+    expect(wrap).toMatch(/overflow-x: auto;/);
+    expect(wrap).toMatch(/max-inline-size: 100%;/);
+    expect(wrap).toMatch(/contain: inline-size;/);
+    expect(scss).toMatch(/:where\(\[data-table-scroll\]\):focus-visible \{\s*@include focus-ring/);
   });
 });

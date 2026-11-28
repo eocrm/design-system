@@ -646,6 +646,7 @@ export const ru: Messages = {
     openImage: ({ name }) => (name ? `Открыть изображение: ${name}` : 'Открыть изображение'),
     checklistItem: 'Пункт чек-листа',
     toggleUntitled: 'Раскрывающийся блок',
+    table: 'Таблица',
     calloutTone: {
       info: 'Примечание:',
       success: 'Совет:',
