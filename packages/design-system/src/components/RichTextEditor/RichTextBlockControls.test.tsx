@@ -246,11 +246,14 @@ describe('containers', () => {
         y: top,
       }) as DOMRect;
   }
-  function ContainerHarness(props: Partial<React.ComponentProps<typeof RichTextBlockControls>>) {
+  function ContainerHarness({
+    rtl,
+    ...props
+  }: Partial<React.ComponentProps<typeof RichTextBlockControls>> & { rtl?: boolean }) {
     const rootRef = useRef<HTMLDivElement>(null);
     return (
       <I18nProvider locale="en">
-        <div ref={rootRef}>
+        <div ref={rootRef} style={rtl ? { direction: 'rtl' } : undefined}>
           <p data-block-id="y">y</p>
           <aside data-container-id="c">
             <p data-block-id="a">a</p>
@@ -274,12 +277,13 @@ describe('containers', () => {
       </I18nProvider>
     );
   }
-  function layout(container: HTMLElement) {
+  /** `inset` = the callout children's inline-start indent (negative mirrors it to the right). */
+  function layout(container: HTMLElement, inset = 16) {
     const q = (s: string) => container.querySelector(s)!;
     place(q('[data-block-id="y"]'), 0, 20);
     place(q('[data-container-id="c"]'), 20, 56);
-    place(q('[data-block-id="a"]'), 28, 20, 16);
-    place(q('[data-block-id="b"]'), 48, 20, 16);
+    place(q('[data-block-id="a"]'), 28, 20, inset);
+    place(q('[data-block-id="b"]'), 48, 20, inset);
     place(q('[data-block-id="x"]'), 76, 20);
   }
   function drag(container: HTMLElement, fromY: number, toY: number, dx = 0) {
@@ -328,6 +332,18 @@ describe('containers', () => {
     expect(onReorder).toHaveBeenLastCalledWith('y', 4, undefined);
     drag(container, 10, 70, 20); // moved right past the callout's body edge
     fireEvent.pointerUp(document, { clientX: 20, clientY: 70 });
+    expect(onReorder).toHaveBeenLastCalledWith('y', 4, 'c');
+  });
+
+  it('in RTL the nesting gesture mirrors: travel toward the inline end (left) goes inside', () => {
+    const onReorder = vi.fn();
+    const { container } = render(<ContainerHarness rtl activeBlockId="y" onReorder={onReorder} />);
+    layout(container, -16); // children's right edge sits 16px in from the callout's
+    drag(container, 10, 70);
+    fireEvent.pointerUp(document, { clientX: 0, clientY: 70 });
+    expect(onReorder).toHaveBeenLastCalledWith('y', 4, undefined);
+    drag(container, 10, 70, -20);
+    fireEvent.pointerUp(document, { clientX: -20, clientY: 70 });
     expect(onReorder).toHaveBeenLastCalledWith('y', 4, 'c');
   });
 

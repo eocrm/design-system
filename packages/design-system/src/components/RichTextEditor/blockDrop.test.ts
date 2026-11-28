@@ -87,6 +87,18 @@ describe('gapTarget', () => {
       parentId: undefined,
     });
   });
+  it('in RTL the inline-start edge is the right edge, and x compares mirrored', () => {
+    // Same layout mirrored in a 200px-wide shell: children inset 16px from the RIGHT.
+    const bodyRight = new Map([['c', 184]]);
+    expect(gapTarget(blocks, rows, bodyRight, unitOf(0), 70, 196, true)).toEqual({
+      index: 4,
+      parentId: undefined,
+    });
+    expect(gapTarget(blocks, rows, bodyRight, unitOf(0), 70, 184, true)).toEqual({
+      index: 4,
+      parentId: 'c',
+    });
+  });
   it('a closed (unmeasured) container is never a drop target', () => {
     const t = createBlock('toggle', 't', { id: 't' });
     const tb = [t, p('a', 't'), p('x')];

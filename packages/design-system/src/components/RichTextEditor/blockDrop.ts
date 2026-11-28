@@ -30,17 +30,19 @@ export interface DropTarget {
  * model range). `y` picks the row boundary; the containers enclosing that gap
  * whose body still admits it (the following block is no deeper than a child),
  * plus top level, are the candidate levels, and `x` picks among them: the
- * deepest container whose body left edge (`bodyLeft`, measured for open
- * containers only — a closed toggle is never a target) is at or left of `x`,
- * else the shallowest candidate. A gap inside the unit returns its own slot.
+ * deepest container whose body inline-start edge (`bodyStart`, measured for
+ * open containers only — a closed toggle is never a target) is at or before `x`
+ * in the inline direction (left edge ≤ x; in `rtl`, right edge ≥ x), else the
+ * shallowest candidate. A gap inside the unit returns its own slot.
  */
 export function gapTarget(
   blocks: Block[],
   rows: DropRow[],
-  bodyLeft: ReadonlyMap<string, number>,
+  bodyStart: ReadonlyMap<string, number>,
   unit: { start: number; end: number },
   y: number,
   x: number,
+  rtl = false,
 ): DropTarget {
   const { parent, depth } = resolveTree(blocks);
   const k = gapIndexFromY(rows, y);
@@ -59,10 +61,11 @@ export function gapTarget(
   const levels: DropTarget['parentId'][] = [];
   for (let i = prev; i >= 0; i = parent[i] === undefined ? -1 : (idxOf.get(parent[i]!) ?? -1)) {
     const b = blocks[i];
-    if (isContainer(b) && bodyLeft.has(b.id) && depth[i] + 1 >= minDepth) levels.push(b.id);
+    if (isContainer(b) && bodyStart.has(b.id) && depth[i] + 1 >= minDepth) levels.push(b.id);
   }
   if (minDepth === 0) levels.push(undefined);
   if (levels.length === 0) return own;
-  const hit = levels.findIndex((id) => id === undefined || bodyLeft.get(id)! <= x);
+  const inside = (edge: number) => (rtl ? edge >= x : edge <= x);
+  const hit = levels.findIndex((id) => id === undefined || inside(bodyStart.get(id)!));
   return { index: g, parentId: levels[hit === -1 ? levels.length - 1 : hit] };
 }

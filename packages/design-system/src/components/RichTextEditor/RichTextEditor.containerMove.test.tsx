@@ -140,6 +140,32 @@ describe('keyboard move (Mod+Shift+↑/↓)', () => {
     );
     expect(editor.querySelector('[data-block-id="x"]')!.closest('[hidden]')).toBeNull();
   });
+
+  it('↓ into a collapsed toggle opens it and enters as its first child', () => {
+    const { editor, docs } = setup({
+      blocks: [
+        p('x', 'two'),
+        { id: 't', type: 'toggle', inlines: [{ text: 'T', marks: [] }] },
+        p('a', 'one', 't'),
+      ],
+    });
+    expect(screen.getByRole('button', { name: 'Expand' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    caretAt(editor, 'x', 0);
+    move(editor, 'ArrowDown');
+    expect(shape(docs.at(-1)!)).toEqual([
+      ['t', undefined],
+      ['x', 't'],
+      ['a', 't'],
+    ]);
+    expect(screen.getByRole('button', { name: 'Collapse' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(editor.querySelector('[data-block-id="x"]')!.closest('[hidden]')).toBeNull();
+  });
 });
 
 describe('gutter on containers and drag', () => {

@@ -192,12 +192,14 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     /** The unit's half-open range in the model. */
     span: { start: number; end: number };
     parentIdx: number[];
-    /** Open containers' body left edge (shell-relative) → the drop's nesting level. */
-    bodyLeft: Map<string, number>;
+    /** Open containers' body inline-start edge (shell-relative) → the drop's nesting level. */
+    bodyStart: Map<string, number>;
     /** Container wrappers by id (drop-target highlight). */
     boxes: Map<string, HTMLElement>;
-    /** The dragged head's left edge: the pointer's X travel is measured from it. */
-    startLeft: number;
+    /** The dragged head's inline-start edge: the pointer's X travel is measured from it. */
+    startX: number;
+    /** Right-to-left editor: inline start is the right edge. */
+    rtl: boolean;
   } | null>(null);
   // Block id captured at drag start — reorder by this, not the live activeBlockId.
   const draggedIdRef = useRef<string | null>(null);
@@ -258,6 +260,9 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     // MOVES is the container wrapper when there is one, so a dragged container
     // carries its body.
     const shell = root.getBoundingClientRect();
+    // Nesting indents at the inline start (`padding-inline-start`): the right edge in RTL.
+    const rtl = getComputedStyle(root).direction === 'rtl';
+    const startEdge = (r: DOMRect) => (rtl ? r.right : r.left) - shell.left;
     const own = new Map<string, HTMLElement>();
     const boxes = new Map<string, HTMLElement>();
     root.querySelectorAll<HTMLElement>(BOX_SELECTOR).forEach((el) => {
@@ -268,12 +273,12 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     });
     const rows: DropRow[] = [];
     const els: HTMLElement[] = [];
-    let startLeft = 0;
+    let startX = 0;
     doc.blocks.forEach((b, i) => {
       const geom = own.get(b.id) ?? boxes.get(b.id);
       if (!geom || geom.closest('[hidden]')) return; // in a closed toggle body
       const r = geom.getBoundingClientRect();
-      if (i === head) startLeft = r.left - shell.left;
+      if (i === head) startX = startEdge(r);
       rows.push({ index: i, top: r.top - shell.top, height: r.height });
       els.push(boxes.get(b.id) ?? geom);
     });
@@ -283,13 +288,13 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
       if (!own.has(b.id) && nextRow && nextRow.index < blockUnitRange(doc.blocks, row.index).end)
         row.height = nextRow.top - row.top;
     });
-    const bodyLeft = new Map<string, number>();
+    const bodyStart = new Map<string, number>();
     for (const b of doc.blocks) {
       const box = isContainer(b) ? boxes.get(b.id) : undefined;
       // A callout wrapper is its body; a toggle's body is its last child.
       const body = box?.tagName === 'ASIDE' ? box : box?.lastElementChild;
       const first = body && !body.closest('[hidden]') ? body.firstElementChild : null;
-      if (first) bodyLeft.set(b.id, first.getBoundingClientRect().left - shell.left);
+      if (first) bodyStart.set(b.id, startEdge(first.getBoundingClientRect()));
     }
     // The dragged unit (a list item's deeper run, a container's subtree), in rows.
     const span = blockUnitRange(doc.blocks, head);
@@ -312,7 +317,7 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     dragLabelRef.current = tidy(els[unit.u0].textContent ?? '');
     onMenuOpenChange(false); // a drag should never leave the block menu open
     reportDragging(true);
-    dragRef.current = { doc, rows, els, unit, span, parentIdx, bodyLeft, boxes, startLeft };
+    dragRef.current = { doc, rows, els, unit, span, parentIdx, bodyStart, boxes, startX, rtl };
     root.classList.add(styles.reflowing);
     els[unit.u0].classList.add(styles.blockLifted);
   };
@@ -325,10 +330,10 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     const activator = event.activatorEvent as PointerEvent;
     if (typeof activator?.clientY !== 'number') return null;
     const pointerY = activator.clientY + event.delta.y - root.getBoundingClientRect().top;
-    // The pointer grabs the gutter, left of the content: its X TRAVEL, applied to
-    // the dragged block's own left edge, picks the nesting level.
-    const x = snap.startLeft + event.delta.x;
-    return gapTarget(snap.doc.blocks, snap.rows, snap.bodyLeft, snap.span, pointerY, x);
+    // The pointer grabs the gutter, beside the content: its X TRAVEL, applied to
+    // the dragged block's own inline-start edge, picks the nesting level.
+    const x = snap.startX + event.delta.x;
+    return gapTarget(snap.doc.blocks, snap.rows, snap.bodyStart, snap.span, pointerY, x, snap.rtl);
   };
 
   const handleDragMove = (event: DragMoveEvent) => {

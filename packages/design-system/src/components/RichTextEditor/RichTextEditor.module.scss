@@ -397,6 +397,14 @@
   box-shadow: inset 0 0 0 var(--border-width-emphasis) var(--color-accent);
 }
 
+// Forced colors drop box-shadow: draw the ring as an outline in the system palette.
+@media (forced-colors: active) {
+  .dropTarget {
+    outline: var(--border-width-emphasis) solid Highlight;
+    outline-offset: calc(-1 * var(--border-width-emphasis));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .reflowing :is([data-block-id], [data-container-id]) {
     transition: none;

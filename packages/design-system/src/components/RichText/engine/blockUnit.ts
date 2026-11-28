@@ -6,7 +6,13 @@ import type { RichDoc, Block, Range } from './model';
 import { createBlock, nextId, emptyDoc } from './model';
 import { isListItem, effectiveDepths } from './listDepths';
 import { findBlockIndex } from './position';
-import { isContainer, resolveTree, subtreeEnd, withParent } from './containers';
+import {
+  MAX_CONTAINER_DEPTH,
+  isContainer,
+  resolveTree,
+  subtreeEnd,
+  withParent,
+} from './containers';
 
 function collapsed(blockId: string, offset = 0): Range {
   return { anchor: { blockId, offset }, focus: { blockId, offset } };
@@ -52,10 +58,11 @@ export function prevSiblingAnchor(blocks: Block[], index: number): number {
 
 /**
  * Move the unit anchored at `blockId` one step (`dir`: -1 up / +1 down) among its
- * siblings, stepping into and out of containers at the edges: past an adjacent
- * sibling container it enters it (as its last child going up, its first child
- * going down); at its container's first child going up (last child going down)
- * it steps out above (below) the container. Otherwise a same-depth swap with the
+ * siblings, stepping into and out of containers at the edges: a non-container
+ * block past an adjacent sibling container enters it (as its last child going
+ * up, its first child going down) — a container swaps with it instead; at its
+ * container's first child going up (last child going down) a block steps out
+ * above (below) the container. Otherwise a same-depth swap with the
  * adjacent sibling unit, so depths are preserved. No-op (returns the SAME doc
  * reference) at an edge / when there is no move in that direction.
  */
@@ -76,9 +83,11 @@ export function moveBlockUnit(
   if (parent[idx] !== undefined)
     for (let i = idx - 1; i >= 0 && own === -1; i -= 1) if (blocks[i].id === parent[idx]) own = i;
 
+  // Only a non-container steps INTO a neighbour; nesting a container is a drag.
+  const enters = !isContainer(blocks[idx]);
   if (dir < 0) {
     const p = prevSiblingAnchor(blocks, idx);
-    if (p !== -1 && isContainer(blocks[p]))
+    if (enters && p !== -1 && isContainer(blocks[p]))
       return moveBlockUnitToIndex(doc, blockId, u.start, blocks[p].id);
     if (p === -1 && own !== -1 && own === idx - 1)
       return moveBlockUnitToIndex(doc, blockId, own, parent[own]);
@@ -90,7 +99,7 @@ export function moveBlockUnit(
   }
 
   const hasNext = u.end < blocks.length && eff[u.end] === d && parent[u.end] === parent[idx];
-  if (hasNext && isContainer(blocks[u.end]))
+  if (enters && hasNext && isContainer(blocks[u.end]))
     return moveBlockUnitToIndex(doc, blockId, u.end + 1, blocks[u.end].id);
   if (!hasNext && own !== -1 && d === 0 && u.end === subtreeEnd(doc, own))
     return moveBlockUnitToIndex(doc, blockId, u.end, parent[own]);
@@ -180,8 +189,9 @@ export function insertEmptyBlockBelow(
  * (`prevListDepth + 1`, else 0); descendants shift by the same delta. No-op
  * (same doc ref) when `target` falls inside the unit, `parentId` is inside the
  * unit, `parentId` is not an existing container, `target` is not a gap at that
- * container's child level (or at top level for `undefined`), `nestingAllowed`
- * refuses, or nothing would change — so a wrong caller never writes a malformed
+ * container's child level (or at top level for `undefined`), a moved container
+ * would nest past `MAX_CONTAINER_DEPTH`, `nestingAllowed` refuses, or nothing
+ * would change — so a wrong caller never writes a malformed
  * `parent`.
  */
 export function moveBlockUnitToIndex(
@@ -224,6 +234,12 @@ export function moveBlockUnitToIndex(
       insertAt > subtreeEnd({ blocks: rest }, p) ||
       nextDepth > restTree.depth[p] + 1
     )
+      return { doc, selection: collapsed(blockId) };
+    // Past the cap a container's children would read as its siblings, and the
+    // next edit would rewrite their stored `parent`: refuse instead.
+    const local = resolveTree(moving).depth;
+    const height = Math.max(0, ...moving.map((b, k) => (isContainer(b) ? local[k] + 1 : 0)));
+    if (restTree.depth[p] + 1 + height > MAX_CONTAINER_DEPTH)
       return { doc, selection: collapsed(blockId) };
   }
   if (box && !nestingAllowed(moving, box)) return { doc, selection: collapsed(blockId) };

@@ -1,5 +1,6 @@
 import { createBlock } from './model';
 import type { Block, RichDoc } from './model';
+import { MAX_CONTAINER_DEPTH } from './containers';
 import {
   blockUnitRange,
   prevSiblingAnchor,
@@ -213,6 +214,21 @@ describe('container units', () => {
     expect(ids(moveBlockUnit(base(), 'c', 1).doc)).toEqual(['x', 'c', 'a', 'b']);
     expect(parents(moveBlockUnit(base(), 'c', 1).doc)).toEqual([undefined, undefined, 'c', 'c']);
   });
+  it('a container next to a container swaps with it by keyboard, never nests', () => {
+    const d = doc([callout('c1'), cp('a', 'c1'), callout('c2'), cp('b', 'c2')]);
+    const up = moveBlockUnit(d, 'c2', -1);
+    expect(ids(up.doc)).toEqual(['c2', 'b', 'c1', 'a']);
+    expect(parents(up.doc)).toEqual([undefined, 'c2', undefined, 'c1']);
+    const down = moveBlockUnit(d, 'c1', 1);
+    expect(ids(down.doc)).toEqual(['c2', 'b', 'c1', 'a']);
+    expect(parents(down.doc)).toEqual([undefined, 'c2', undefined, 'c1']);
+  });
+  it('a toggle next to a callout swaps too; a paragraph there still enters', () => {
+    const t = createBlock('toggle', 'T', { id: 't' });
+    const d = doc([callout('c'), cp('a', 'c'), t, cp('x')]);
+    expect(ids(moveBlockUnit(d, 't', -1).doc)).toEqual(['t', 'c', 'a', 'x']);
+    expect(parents(moveBlockUnit(d, 'x', -1).doc)).toEqual([undefined, 'c', undefined, 't']);
+  });
   it('moveBlockUnit up at the first child steps out above the container', () => {
     const r = moveBlockUnit(base(), 'a', -1);
     expect(ids(r.doc)).toEqual(['a', 'c', 'b', 'x']);
@@ -290,6 +306,24 @@ describe('container units', () => {
     expect(moveBlockUnitToIndex(d, 'x', 3, 'o').doc).toBe(d);
     expect(ids(moveBlockUnitToIndex(d, 'x', 4, 'o').doc)).toEqual(['o', 'i', 'a', 'b', 'x']);
     expect(moveBlockUnitToIndex(d, 'x', 4, 'o').doc.blocks[4].parent).toBe('o');
+  });
+  it('moveBlockUnitToIndex refuses a move that would nest containers past MAX_CONTAINER_DEPTH', () => {
+    // c0 > c1 > … > c15: c15 sits at depth 15, the deepest container that still counts.
+    const chain = Array.from({ length: MAX_CONTAINER_DEPTH }, (_, i) =>
+      callout(`c${i}`, i === 0 ? undefined : `c${i - 1}`),
+    );
+    const d = doc([...chain, cp('x'), callout('k'), cp('kc', 'k')]);
+    const last = MAX_CONTAINER_DEPTH; // the gap right after c15's head
+    // A plain block may still become c15's child…
+    expect(moveBlockUnitToIndex(d, 'x', last, 'c15').doc.blocks[last].parent).toBe('c15');
+    // …but a container there would sit past the cap (its child would read as a sibling).
+    expect(moveBlockUnitToIndex(d, 'k', last, 'c15').doc).toBe(d);
+    // One level up it still fits.
+    expect(moveBlockUnitToIndex(d, 'k', last, 'c14').doc.blocks[last].parent).toBe('c14');
+    // The keyboard path routes through the same check: `k` directly below the
+    // chain would enter c0, which is fine — but a nested pair at c14 is refused.
+    const nested = doc([...chain.slice(0, 15), callout('k'), callout('k2', 'k'), cp('z', 'k2')]);
+    expect(moveBlockUnitToIndex(nested, 'k', 15, 'c14').doc).toBe(nested);
   });
   it('the nesting-rule hook allows every block type for now (table rule lands in 3b)', () => {
     expect(nestingAllowed([cp('x')], callout('c'))).toBe(true);
