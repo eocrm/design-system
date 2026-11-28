@@ -14,6 +14,7 @@ import type { RenderMention } from './renderMention';
 import { RichTextAttachment, type RichTextImageActivateHandler } from '../RichTextAttachment';
 import { RichTextCodeBlock } from '../RichTextCodeBlock';
 import { RichTextCallout } from '../RichTextCallout';
+import { VisuallyHidden } from '../../VisuallyHidden';
 import { useTranslation } from '../../../i18n';
 
 export interface RenderDocOptions {
@@ -71,6 +72,9 @@ interface ResolvedOptions {
   onToggleCheck?: (blockId: string, checked: boolean) => void;
   idPrefix?: string;
   onCodeHighlight?: (blockId: string) => void;
+  // Read-only toggle summary: links render as styled text, not `<a>` (a
+  // `<summary>` must hold no interactive content).
+  plainLinks?: boolean;
 }
 
 const labelId = (block: Block, opts: ResolvedOptions) =>
@@ -126,7 +130,7 @@ function cachedBlockEl(
   return el;
 }
 
-function wrapMark(type: MarkType, mark: Mark, child: ReactNode): ReactNode {
+function wrapMark(type: MarkType, mark: Mark, child: ReactNode, plainLinks: boolean): ReactNode {
   switch (type) {
     case 'bold':
       return <strong>{child}</strong>;
@@ -152,6 +156,7 @@ function wrapMark(type: MarkType, mark: Mark, child: ReactNode): ReactNode {
       // The `renderLink` substitution is handled in `renderInlines` (which coalesces
       // contiguous same-href runs into one logical link); here we only emit the
       // default <a> for the unsubstituted path.
+      if (plainLinks) return <span data-link="">{child}</span>;
       const href = mark.type === 'link' ? safeHref(mark.href) : undefined;
       return (
         <a href={href} rel="noopener noreferrer">
@@ -174,14 +179,14 @@ function wrapMark(type: MarkType, mark: Mark, child: ReactNode): ReactNode {
   }
 }
 
-function renderRun(run: Inline, key: string): ReactNode {
+function renderRun(run: Inline, key: string, plainLinks = false): ReactNode {
   const present = MARK_ORDER.filter((t) => run.marks.some((m) => m.type === t));
   let node: ReactNode = run.text;
   // Wrap innermost-first so present[0] (link) ends up outermost.
   for (let i = present.length - 1; i >= 0; i -= 1) {
     const type = present[i];
     const mark = run.marks.find((m) => m.type === type)!;
-    node = wrapMark(type, mark, node);
+    node = wrapMark(type, mark, node, plainLinks);
   }
   return <Fragment key={key}>{node}</Fragment>;
 }
@@ -271,7 +276,7 @@ function renderInlines(inlines: Inline[], opts: ResolvedOptions): ReactNode {
     // Key folds in the run's mark signature (not just its index): when a run's
     // formatting changes, React replaces its subtree cleanly instead of re-wrapping
     // a live contentEditable text node in place (which orphaned text / reset colors).
-    out.push(renderRun(run, `${i}:${marksSignature(run.marks)}`));
+    out.push(renderRun(run, `${i}:${marksSignature(run.marks)}`, opts.plainLinks));
     i += 1;
   }
   return out;
@@ -541,12 +546,31 @@ function renderContainer(block: Block, body: ReactNode[], opts: ResolvedOptions)
     </div>
   ) : (
     <details key={block.id} open={block.defaultOpen === true}>
-      <summary>
-        <ChevronRight size={16} aria-hidden="true" data-toggle-chevron="" />
-        {renderInlines(block.inlines, opts)}
-      </summary>
+      <ToggleSummary block={block} opts={opts} />
       <div data-toggle-body="">{body}</div>
     </details>
+  );
+}
+
+// Read-only summary. A `<summary>` is itself the control, so its content stays
+// non-interactive: no `renderLink`/`renderMention` substitution, links as
+// styled text. An empty summary gets a hidden fallback name.
+function ToggleSummary({ block, opts }: { block: Block; opts: ResolvedOptions }) {
+  const t = useTranslation();
+  return (
+    <summary>
+      <ChevronRight size={16} aria-hidden="true" data-toggle-chevron="" />
+      {runsLength(block.inlines) === 0 ? (
+        <VisuallyHidden>{t('richText.toggleUntitled')}</VisuallyHidden>
+      ) : (
+        renderInlines(block.inlines, {
+          ...opts,
+          renderLink: undefined,
+          renderMention: undefined,
+          plainLinks: true,
+        })
+      )}
+    </summary>
   );
 }
 

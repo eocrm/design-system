@@ -16,8 +16,18 @@ export function isContainer(block: Pick<Block, 'type'>): boolean {
 }
 
 /**
+ * Deepest container nesting the engine reads. A container that would sit deeper
+ * (a malformed or hostile shared doc) reads as a sibling at the cap, and so do
+ * its children — never written back. Bounds every tree walk (render, serialize).
+ */
+export const MAX_CONTAINER_DEPTH = 16;
+
+/**
  * INTERNAL. Effective parent id and nesting depth per index. One pass with a
- * stack of the containers that are still open.
+ * stack of the containers that are still open. A container past
+ * `MAX_CONTAINER_DEPTH` stays on the stack as a pass-through entry (so its run
+ * is still tracked) but adds no depth; its children resolve to the deepest
+ * container that does count.
  */
 export function resolveTree(blocks: Block[]): {
   parent: (string | undefined)[];
@@ -25,12 +35,16 @@ export function resolveTree(blocks: Block[]): {
 } {
   const parent: (string | undefined)[] = [];
   const depth: number[] = [];
+  // Open containers. The first `MAX_CONTAINER_DEPTH` entries count as parents;
+  // any above them are capped pass-throughs (a capped entry is always above every
+  // real one, so the real entries are exactly the stack's prefix).
   const open: string[] = [];
   for (const b of blocks) {
     const at = b.parent === undefined ? -1 : open.lastIndexOf(b.parent);
     open.length = at + 1; // close every container this block is not inside
-    parent.push(at === -1 ? undefined : open[at]);
-    depth.push(open.length);
+    const real = Math.min(open.length, MAX_CONTAINER_DEPTH);
+    parent.push(real === 0 ? undefined : open[real - 1]);
+    depth.push(real);
     if (isContainer(b)) open.push(b.id);
   }
   return { parent, depth };

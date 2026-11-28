@@ -27,7 +27,8 @@ export function RichTextCallout({
 }) {
   const t = useTranslation();
   return (
-    <aside data-tone={tone}>
+    // role="note": a callout is advisory content, not an (unnamed) complementary landmark.
+    <aside role="note" data-tone={tone}>
       <span data-callout-icon="" aria-hidden="true">
         {icon ?? TONE_ICONS[tone]}
       </span>

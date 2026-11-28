@@ -119,6 +119,12 @@ describe('public API (src/index.ts)', () => {
     expect(discovered.sort()).toEqual([...PINNED_NON_COMPONENT_MODULES].sort());
   });
 
+  // RichText model types are public under a `Rich` prefix (see components/RichText/index.ts).
+  it('exposes the callout tone type as RichCalloutTone, not the bare engine name', () => {
+    expect(indexNames.has('RichCalloutTone')).toBe(true);
+    expect(indexNames.has('CalloutTone')).toBe(false);
+  });
+
   it.each(componentDirs)('src/index.ts re-exports components/%s at all', (name) => {
     expect([...reexportedModules.keys()]).toContain(`./components/${name}`);
   });

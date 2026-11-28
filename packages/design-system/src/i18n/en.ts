@@ -635,6 +635,7 @@ export const en: Messages = {
   richText: {
     openImage: ({ name }) => (name ? `Open image: ${name}` : 'Open image'),
     checklistItem: 'Checklist item',
+    toggleUntitled: 'Toggle',
     calloutTone: {
       info: 'Note:',
       success: 'Tip:',

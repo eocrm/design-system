@@ -1182,6 +1182,8 @@ export interface Messages {
     openImage: (params: { name: string }) => string;
     /** Accessible name of a checklist checkbox whose item text is empty. */
     checklistItem: string;
+    /** Hidden accessible name of a read-only toggle whose summary line is empty. */
+    toggleUntitled: string;
     /** Visually hidden label that opens a callout, so its tone is not carried by colour alone. */
     calloutTone: {
       /** `info` callout (GitHub alert NOTE). */

@@ -996,6 +996,57 @@ describe('renderDoc — callout and toggle (DS-100/102)', () => {
     expect(c.querySelector('aside')).not.toHaveTextContent('separated');
   });
 
+  it('read-only callout is a role="note" aside, not an unnamed landmark', () => {
+    const c = ro({
+      blocks: [callout('c'), createBlock('paragraph', 'B', { id: 'p', parent: 'c' })],
+    });
+    expect(c.querySelector('aside')).toHaveAttribute('role', 'note');
+  });
+
+  it('an empty read-only toggle summary still has an accessible name', () => {
+    const c = ro({ blocks: [toggle('t', ''), toggle('u', 'Named')] });
+    const [empty, named] = [...c.querySelectorAll('summary')];
+    expect(empty.textContent).toBe('Toggle');
+    expect(named.textContent).toBe('Named');
+  });
+
+  it('read-only toggle summary renders links and mentions non-interactively', () => {
+    const renderLink = vi.fn(() => <button type="button">chip</button>);
+    const renderMention = vi.fn(() => <button type="button">who</button>);
+    const doc: RichDoc = {
+      blocks: [
+        {
+          ...toggle('t', ''),
+          inlines: [
+            { text: 'see ', marks: [] },
+            { text: 'docs', marks: [{ type: 'link', href: 'https://e.x' }] },
+            { text: '@Ann', marks: [{ type: 'mention', id: 'u1', label: 'Ann' }] },
+          ],
+        },
+      ],
+    };
+    const { container } = render(<>{renderDoc(doc, { renderLink, renderMention })}</>);
+    const summary = container.querySelector('summary')!;
+    expect(summary.querySelector('a, button')).toBeNull();
+    expect(summary).toHaveTextContent('see docs@Ann');
+    expect(summary.querySelector('[data-mention-id="u1"]')).not.toBeNull();
+    expect(renderLink).not.toHaveBeenCalled();
+    expect(renderMention).not.toHaveBeenCalled();
+    // Editable mode keeps the normal inline rendering.
+    const e = render(<>{renderDoc(doc, { editable: true })}</>).container;
+    expect(e.querySelector('[data-block-id="t"] a')).toHaveAttribute('href', 'https://e.x');
+  });
+
+  it('a 10,000-deep container chain renders in both modes without overflowing', () => {
+    const blocks: Block[] = [];
+    for (let k = 0; k < 10_000; k += 1)
+      blocks.push(callout(`c${k}`, k ? { parent: `c${k - 1}` } : {}));
+    blocks.push(createBlock('paragraph', 'leaf', { id: 'leaf', parent: 'c9999' }));
+    const doc: RichDoc = { blocks };
+    expect(ro(doc)).toHaveTextContent('leaf');
+    expect(ed(doc).querySelector('[data-block-id="leaf"]')).not.toBeNull();
+  });
+
   // Review Focus 5: literal innerHTML captured at 6e1e8aad (before wave-3 rendering).
   it('pre-existing documents render byte-identical to before wave 3', () => {
     const doc: RichDoc = {
@@ -1016,15 +1067,36 @@ describe('renderDoc — callout and toggle (DS-100/102)', () => {
         createBlock('blockquote', 'Q', { id: 'q1' }),
         createBlock('divider', '', { id: 'd1' }),
         createBlock('paragraph', '', { id: 'p2' }),
+        {
+          id: 'm1',
+          type: 'paragraph',
+          inlines: [
+            { text: 'hi ', marks: [] },
+            { text: '@Ann', marks: [{ type: 'mention', id: 'u1', label: 'Ann' }] },
+          ],
+        },
+        {
+          id: 'a1',
+          type: 'attachment',
+          inlines: [],
+          status: 'ready',
+          src: 'https://x.test/chart.png',
+          mime: 'image/png',
+          name: 'chart.png',
+          alt: 'Q3 chart',
+          width: 320,
+        },
       ],
     };
     expect(render(<>{renderDoc(doc, { idPrefix: 'x' })}</>).container.innerHTML).toBe(
-      '<p>a <a href="https://e.x" rel="noopener noreferrer"><strong>x</strong></a></p><h2>H</h2><ul><li>b<ul><li>b2</li></ul></li></ul><ul data-type="checklist" role="list"><li><input disabled="" aria-labelledby="x-c1-label" type="checkbox" checked=""><span id="x-c1-label">c</span></li></ul><ol><li>o</li></ol><blockquote>Q</blockquote><hr><p></p>',
+      '<p>a <a href="https://e.x" rel="noopener noreferrer"><strong>x</strong></a></p><h2>H</h2><ul><li>b<ul><li>b2</li></ul></li></ul><ul data-type="checklist" role="list"><li><input disabled="" aria-labelledby="x-c1-label" type="checkbox" checked=""><span id="x-c1-label">c</span></li></ul><ol><li>o</li></ol><blockquote>Q</blockquote><hr><p></p>' +
+        '<p>hi <span data-mention="true" data-mention-id="u1" data-mention-label="Ann">@Ann</span></p><figure contenteditable="false" data-attachment=""><img class="_attachmentImg_438fdb" alt="Q3 chart" width="320" src="https://x.test/chart.png"></figure>',
     );
     expect(
       render(<>{renderDoc(doc, { editable: true, idPrefix: 'x' })}</>).container.innerHTML,
     ).toBe(
-      '<p data-block-id="p1">a <a href="https://e.x" rel="noopener noreferrer"><strong>x</strong></a></p><h2 data-block-id="h1">H</h2><ul><li data-block-id="l1">b<ul><li data-block-id="l2">b2</li></ul></li></ul><ul data-type="checklist" role="list"><li data-block-id="c1"><span contenteditable="false"><input disabled="" aria-labelledby="x-c1-label" type="checkbox" checked=""></span><span id="x-c1-label">c</span></li></ul><ol><li data-block-id="o1">o</li></ol><blockquote data-block-id="q1">Q</blockquote><figure data-block-id="d1" contenteditable="false"><hr></figure><p data-block-id="p2"><br></p>',
+      '<p data-block-id="p1">a <a href="https://e.x" rel="noopener noreferrer"><strong>x</strong></a></p><h2 data-block-id="h1">H</h2><ul><li data-block-id="l1">b<ul><li data-block-id="l2">b2</li></ul></li></ul><ul data-type="checklist" role="list"><li data-block-id="c1"><span contenteditable="false"><input disabled="" aria-labelledby="x-c1-label" type="checkbox" checked=""></span><span id="x-c1-label">c</span></li></ul><ol><li data-block-id="o1">o</li></ol><blockquote data-block-id="q1">Q</blockquote><figure data-block-id="d1" contenteditable="false"><hr></figure><p data-block-id="p2"><br></p>' +
+        '<p data-block-id="m1">hi <span data-mention="true" data-mention-id="u1" data-mention-label="Ann">@Ann</span></p><figure data-block-id="a1" contenteditable="false" data-attachment=""><img class="_attachmentImg_438fdb" alt="Q3 chart" width="320" src="https://x.test/chart.png"></figure>',
     );
   });
 });

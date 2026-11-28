@@ -306,9 +306,9 @@ describe('RichText — callout and toggle (DS-100/102)', () => {
     ],
   };
 
-  it('the callout is a complementary landmark whose text starts with its tone label', () => {
+  it('the callout is a note whose text starts with its tone label', () => {
     render(<RichText value={doc} />);
-    expect(screen.getByRole('complementary')).toHaveTextContent(/^Warning:Mind the gap$/);
+    expect(screen.getByRole('note')).toHaveTextContent(/^Warning:Mind the gap$/);
   });
 
   it('ru locale provides the tone label', () => {
@@ -317,6 +317,6 @@ describe('RichText — callout and toggle (DS-100/102)', () => {
         <RichText value={doc} />
       </I18nProvider>,
     );
-    expect(screen.getByRole('complementary')).toHaveTextContent(/^Предупреждение:/);
+    expect(screen.getByRole('note')).toHaveTextContent(/^Предупреждение:/);
   });
 });

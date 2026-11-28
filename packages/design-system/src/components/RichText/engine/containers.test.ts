@@ -9,6 +9,8 @@ import {
   wrapInContainer,
   unwrapContainer,
   degradeContainers,
+  resolveTree,
+  MAX_CONTAINER_DEPTH,
 } from './containers';
 
 const b = (type: BlockType, id: string, parent?: string, text = id): Block =>
@@ -224,5 +226,28 @@ describe('degradeContainers', () => {
       'o',
       'o',
     ]);
+  });
+});
+
+describe('container nesting cap (MAX_CONTAINER_DEPTH)', () => {
+  const chain = (n: number): Block[] => [
+    ...Array.from({ length: n }, (_, k) => b('callout', `c${k}`, k ? `c${k - 1}` : undefined)),
+    b('paragraph', 'leaf', `c${n - 1}`),
+  ];
+
+  it('containers past the cap read as siblings at the cap; their children too', () => {
+    const blocks = chain(MAX_CONTAINER_DEPTH + 4);
+    const { parent, depth } = resolveTree(blocks);
+    expect(Math.max(...depth)).toBe(MAX_CONTAINER_DEPTH);
+    const last = `c${MAX_CONTAINER_DEPTH - 1}`; // deepest container that still opens
+    expect(parent.slice(MAX_CONTAINER_DEPTH)).toEqual(
+      Array(5).fill(last), // 4 capped containers + the leaf
+    );
+    expect(depth[MAX_CONTAINER_DEPTH - 1]).toBe(MAX_CONTAINER_DEPTH - 1);
+  });
+
+  it('a 10,000-deep chain resolves without exceeding the cap', () => {
+    const { depth } = resolveTree(chain(10_000));
+    expect(Math.max(...depth)).toBe(MAX_CONTAINER_DEPTH);
   });
 });

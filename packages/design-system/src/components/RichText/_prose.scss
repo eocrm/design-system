@@ -121,6 +121,12 @@
     text-decoration: underline;
   }
 
+  // A link inside a read-only toggle summary: link styling, no anchor.
+  :where([data-link]) {
+    color: var(--color-accent);
+    text-decoration: underline;
+  }
+
   :where([data-mention]) {
     padding: 0 var(--space-1);
     border-radius: var(--radius-sm);
@@ -200,6 +206,11 @@
 
   :where(details[open] > summary > [data-toggle-chevron]) {
     transform: rotate(90deg);
+  }
+
+  // Closed chevron points along the reading direction.
+  :where([dir='rtl'] details:not([open]) > summary > [data-toggle-chevron]) {
+    transform: scaleX(-1);
   }
 
   :where(div[data-container-id]) {

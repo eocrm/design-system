@@ -645,6 +645,7 @@ export const ru: Messages = {
   richText: {
     openImage: ({ name }) => (name ? `Открыть изображение: ${name}` : 'Открыть изображение'),
     checklistItem: 'Пункт чек-листа',
+    toggleUntitled: 'Раскрывающийся блок',
     calloutTone: {
       info: 'Примечание:',
       success: 'Совет:',

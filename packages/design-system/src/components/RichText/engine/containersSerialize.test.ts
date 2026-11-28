@@ -261,3 +261,15 @@ describe('Markdown round trip — fences and literal tags', () => {
     },
   );
 });
+
+describe('deep container chains (MAX_CONTAINER_DEPTH)', () => {
+  it('a 10,000-deep callout chain serializes without overflowing the stack', () => {
+    const blocks: Block[] = Array.from({ length: 10_000 }, (_, k) =>
+      b('callout', `c${k}`, k ? `c${k - 1}` : undefined),
+    );
+    blocks.push(b('paragraph', 'leaf', 'c9999'));
+    const doc: RichDoc = { blocks };
+    expect(toHtml(doc)).toContain('<p>leaf</p>');
+    expect(toMarkdown(doc)).toContain('leaf');
+  });
+});
