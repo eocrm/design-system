@@ -1245,6 +1245,10 @@ export interface Messages {
     inlineCode: string;
     /** aria-label of the language picker shown on a focused code block. */
     codeLanguage: string;
+    /** aria-label on a collapsed toggle block's chevron button (click expands it). */
+    toggleExpand: string;
+    /** aria-label on an expanded toggle block's chevron button (click collapses it). */
+    toggleCollapse: string;
     /** Language-picker option for a code block with no language. */
     plainText: string;
     /** aria-label on the bullet-list toggle button. */

@@ -1,5 +1,6 @@
 @use '../../styles/mixins' as *;
 @use '../RichText/prose';
+@use '../RichText/RichText.tokens';
 
 .root {
   @include prose.prose;
@@ -31,6 +32,64 @@
 .root.readOnly {
   cursor: default;
   background: var(--color-bg-muted);
+}
+
+// Editable toggle (DS-100/102): the chevron button sits beside the summary line,
+// the body below both. A closed body is `hidden` — the prose body rule sets
+// `display`, which would otherwise override the attribute.
+.root div[data-container-id] {
+  display: grid;
+  grid-template-areas:
+    'chevron summary'
+    'body body';
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+
+  > [data-toggle-control] {
+    display: inline-flex;
+    grid-area: chevron;
+  }
+
+  > [data-block-id] {
+    grid-area: summary;
+  }
+
+  > div {
+    grid-area: body;
+  }
+
+  > div[hidden] {
+    display: none;
+  }
+}
+
+.root [data-toggle-control] > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--color-bg-muted);
+  }
+
+  &:focus-visible {
+    @include focus-ring(var(--rich-text-toggle-ring));
+  }
+
+  &[aria-expanded='true'] > [data-toggle-chevron] {
+    transform: rotate(90deg);
+  }
+}
+
+// Closed chevron points along the reading direction.
+[dir='rtl'] .root [data-toggle-control] > button[aria-expanded='false'] > [data-toggle-chevron] {
+  transform: scaleX(-1);
 }
 
 // DS-104: a permanent strip at the top of every editable code block holds the

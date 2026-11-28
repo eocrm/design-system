@@ -61,6 +61,17 @@ export interface RenderDocOptions {
    * editor re-applies its caret.
    */
   onCodeHighlight?: (blockId: string) => void;
+  /**
+   * Editable only: whether a toggle's body is shown (view state, never in the
+   * doc). Unset: every toggle open. A closed body renders `hidden`.
+   */
+  toggleOpen?: (blockId: string) => boolean;
+  /**
+   * Editable only: renders each toggle's chevron button (`aria-expanded`,
+   * `aria-controls` → the body) and is called with the requested open state.
+   * Unset: no chevron.
+   */
+  onToggleOpen?: (blockId: string, open: boolean) => void;
 }
 
 // Resolved options threaded through the render call chain (never module state).
@@ -72,6 +83,8 @@ interface ResolvedOptions {
   onToggleCheck?: (blockId: string, checked: boolean) => void;
   idPrefix?: string;
   onCodeHighlight?: (blockId: string) => void;
+  toggleOpen?: (blockId: string) => boolean;
+  onToggleOpen?: (blockId: string, open: boolean) => void;
   // Read-only toggle summary: links render as styled text, not `<a>` (a
   // `<summary>` must hold no interactive content).
   plainLinks?: boolean;
@@ -539,16 +552,57 @@ function renderContainer(block: Block, body: ReactNode[], opts: ResolvedOptions)
     );
   }
   // toggle
-  return opts.editable ? (
-    <div key={block.id} data-container-id={block.id}>
-      <p data-block-id={block.id}>{blockContent(block, opts)}</p>
-      <div id={toggleBodyId(block.id, opts.idPrefix)}>{body}</div>
-    </div>
-  ) : (
+  if (opts.editable) {
+    const bodyId = toggleBodyId(block.id, opts.idPrefix);
+    const open = opts.toggleOpen?.(block.id) ?? true;
+    return (
+      <div key={block.id} data-container-id={block.id}>
+        {opts.onToggleOpen && (
+          <ToggleChevron id={block.id} bodyId={bodyId} open={open} onToggle={opts.onToggleOpen} />
+        )}
+        <p data-block-id={block.id}>{blockContent(block, opts)}</p>
+        <div id={bodyId} hidden={!open || undefined}>
+          {body}
+        </div>
+      </div>
+    );
+  }
+  return (
     <details key={block.id} open={block.defaultOpen === true}>
       <ToggleSummary block={block} opts={opts} />
       <div data-toggle-body="">{body}</div>
     </details>
+  );
+}
+
+// Editable toggle chevron: a non-editable island beside the summary (so caret
+// offsets skip it). pointerdown preventDefault: a click opens/closes without
+// moving the editor's caret or focus.
+function ToggleChevron({
+  id,
+  bodyId,
+  open,
+  onToggle,
+}: {
+  id: string;
+  bodyId: string;
+  open: boolean;
+  onToggle: (blockId: string, open: boolean) => void;
+}) {
+  const t = useTranslation();
+  return (
+    <span contentEditable={false} data-toggle-control="">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        aria-label={t(open ? 'richTextEditor.toggleCollapse' : 'richTextEditor.toggleExpand')}
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={() => onToggle(id, !open)}
+      >
+        <ChevronRight size={16} aria-hidden="true" data-toggle-chevron="" />
+      </button>
+    </span>
   );
 }
 
@@ -603,6 +657,8 @@ export function renderDoc(doc: RichDoc, options: RenderDocOptions = {}): ReactNo
     onToggleCheck: options.onToggleCheck,
     idPrefix: options.idPrefix,
     onCodeHighlight: options.onCodeHighlight,
+    toggleOpen: options.toggleOpen,
+    onToggleOpen: options.onToggleOpen,
   };
   const { depth } = resolveTree(doc.blocks);
   return renderRange(

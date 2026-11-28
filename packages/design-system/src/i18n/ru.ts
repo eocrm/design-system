@@ -681,6 +681,8 @@ export const ru: Messages = {
     strike: 'Зачёркнутый',
     inlineCode: 'Код',
     codeLanguage: 'Язык кода',
+    toggleExpand: 'Развернуть',
+    toggleCollapse: 'Свернуть',
     plainText: 'Обычный текст',
     bulletList: 'Маркированный список',
     orderedList: 'Нумерованный список',

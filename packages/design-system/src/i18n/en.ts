@@ -669,6 +669,8 @@ export const en: Messages = {
     strike: 'Strikethrough',
     inlineCode: 'Inline code',
     codeLanguage: 'Code language',
+    toggleExpand: 'Expand',
+    toggleCollapse: 'Collapse',
     plainText: 'Plain text',
     bulletList: 'Bullet list',
     orderedList: 'Numbered list',

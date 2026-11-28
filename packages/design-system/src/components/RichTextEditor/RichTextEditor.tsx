@@ -14,7 +14,8 @@ import {
 import { flushSync } from 'react-dom';
 import clsx from 'clsx';
 import type { RichDoc, Range as RichRange, Mark, MarkType, Point } from '../RichText/engine/model';
-import { nextId } from '../RichText/engine/model';
+import { nextId, createBlock } from '../RichText/engine/model';
+import { parentChain } from '../RichText/engine/containers';
 import { UploadOwnerContext } from '../RichText/RichTextAttachment';
 import { RichTextPresenceOverlay } from './RichTextPresence';
 import { RichTextSyncStatus as SyncStatusArea } from './RichTextSyncStatus';
@@ -56,7 +57,14 @@ import { fromHtml } from '../RichText/engine/fromHtml';
 import { hasMark, withMark, withoutMark } from '../RichText/engine/marks';
 import { useTranslation } from '../../i18n';
 import { useFloatingSurface } from '../_internal/overlay';
-import { readSelection, writeSelection, rangeRect, voidCaretSide, blockOwnText } from './selection';
+import {
+  readSelection,
+  writeSelection,
+  rangeRect,
+  voidCaretSide,
+  blockOwnText,
+  emptyContainerAt,
+} from './selection';
 import { applyInput, voidDelete } from './input';
 import { matchBlockRule, applyBlockRule } from './inputRules';
 import { matchInlineCodeAt, applyInlineCode } from './inlineCodeRule';
@@ -229,7 +237,14 @@ function renameNewBlocks(
   if (!renamed.size) return { ...result, renamed: null };
   const move = (p: Point): Point => ({ ...p, blockId: renamed.get(p.blockId) ?? p.blockId });
   return {
-    doc: { blocks },
+    // A renamed container's children follow it.
+    doc: {
+      blocks: blocks.map((b) =>
+        b.parent !== undefined && renamed.has(b.parent)
+          ? { ...b, parent: renamed.get(b.parent) }
+          : b,
+      ),
+    },
     selection: { anchor: move(result.selection.anchor), focus: move(result.selection.focus) },
     renamed,
   };
@@ -431,6 +446,17 @@ export interface RichTextEditorProps extends Omit<
    * re-rendering: pass a new function whenever ownership changes (e.g. `useMemo` on presence).
    */
   uploadOwner?: (blockId: string) => RichTextUploadOwner;
+  /**
+   * Which container block types the user can CREATE (toolbar, block menu, slash
+   * menu, input rules; pasted content of a disabled type degrades to its text).
+   * `callout`: a toned note box holding blocks. `toggle`: a collapsible block —
+   * an editable summary line and a body of blocks. `table`: reserved for a later
+   * release. Callouts and toggles already in `value` always render and stay
+   * editable whatever the flags. Turn a type on only once everything that stores
+   * or syncs the doc handles it (`parent` links, the new block types).
+   * @default {} (all off)
+   */
+  blocks?: { callout?: boolean; toggle?: boolean; table?: boolean };
 }
 
 function isEmptyDoc(doc: RichDoc): boolean {
@@ -440,6 +466,23 @@ function isEmptyDoc(doc: RichDoc): boolean {
 /** Toggle `mark` within a `Mark[]` (used to fold a shortcut into pending marks). */
 function toggleInList(marks: Mark[], mark: Mark): Mark[] {
   return hasMark(marks, mark.type) ? withoutMark(marks, mark.type) : withMark(marks, mark);
+}
+
+/**
+ * Typing in an empty container's virtual paragraph (see `emptyContainerAt`): the
+ * container's first child paragraph is created and `text` inserted into it — one
+ * edit, so the child becomes real only through the user's own keystroke.
+ */
+function typeIntoEmptyContainer(
+  doc: RichDoc,
+  containerId: string,
+  text: string,
+): { doc: RichDoc; selection: RichRange } {
+  const at = doc.blocks.findIndex((b) => b.id === containerId);
+  const child = createBlock('paragraph', '', { parent: containerId });
+  const blocks = doc.blocks.slice();
+  blocks.splice(at + 1, 0, child);
+  return insertText({ blocks }, { blockId: child.id, offset: 0 }, text);
 }
 
 /**
@@ -498,6 +541,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       presence,
       syncStatus,
       uploadOwner,
+      blocks,
       className,
       style,
       ...rest
@@ -545,11 +589,18 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // Which committed docs had their caret after a void — keyed by the exact doc
     // object history keeps, so undo/redo restore the same side.
     const caretAfterVoidDocs = useRef(new WeakMap<RichDoc, string>());
+    // Creatable container types (`blocks` prop), read by the creation paths.
+    const enabled = {
+      callout: blocks?.callout === true,
+      toggle: blocks?.toggle === true,
+      table: blocks?.table === true,
+    };
     // Latest props for the native beforeinput listener (avoids stale closures).
     const latest = useRef({
       value,
       onChange,
       readOnly,
+      enabled,
       autolink,
       renderLink,
       upload,
@@ -558,6 +609,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       value,
       onChange,
       readOnly,
+      enabled,
       autolink,
       renderLink,
       upload,
@@ -720,8 +772,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // under the pointer) to the row beside it. Block elements are in document order =
     // top-to-bottom, so we can stop once a block starts below the pointer; among the
     // blocks that contain the pointer the LAST in document order is the deepest (a
-    // nested list item comes after — and sits inside — its parent), matching how a
-    // direct hover resolves to the innermost block. Reads a layout rect per block up
+    // nested list item comes after — and sits inside — its parent; a callout or
+    // toggle child comes after its container, whose wrapper carries no block id),
+    // matching how a direct hover resolves to the innermost block. Blocks in a
+    // closed toggle body measure as an all-zero rect and never match. Reads a layout rect per block up
     // to the pointer's row — an accepted cost: the caller only invokes this for the
     // narrow no-block-under-pointer case (the gutter/padding column), never the hot
     // text-hover path, so there's no need to cache rects or rAF-throttle.
@@ -762,6 +816,34 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // The last doc this editor handed to onChange: coming back as `value`, it is the editor's own
     // edit, not an outside one (history="external" keeps the caret only for outside values).
     const emittedRef = useRef<RichDoc | null>(null);
+
+    // Toggle open state: per view, never in the doc (a sync layer must not share
+    // it). Each toggle's starting state is fixed the first time this editor
+    // renders it — its `defaultOpen` when it came from outside (initial value, a
+    // peer), open when this editor's own edit created it; clicks override it.
+    const toggleDefaultsRef = useRef(new Map<string, boolean>());
+    const [toggleOpenState, setToggleOpenState] = useState<ReadonlyMap<string, boolean>>(
+      () => new Map(),
+    );
+    const toggleOpenRef = useRef(toggleOpenState);
+    toggleOpenRef.current = toggleOpenState;
+    const isToggleOpen = useCallback(
+      (id: string) => toggleOpenState.get(id) ?? toggleDefaultsRef.current.get(id) ?? true,
+      [toggleOpenState],
+    );
+    // Open every closed toggle around `blockId` so a caret placed there is visible
+    // (Enter at the end of a closed toggle's summary goes into its body).
+    const revealBlock = useCallback((doc: RichDoc, blockId: string) => {
+      const isOpen = (id: string) =>
+        toggleOpenRef.current.get(id) ?? toggleDefaultsRef.current.get(id) ?? true;
+      const closed = parentChain(doc, blockId).filter((id) => !isOpen(id));
+      if (closed.length === 0) return;
+      setToggleOpenState((m) => {
+        const next = new Map(m);
+        for (const id of closed) next.set(id, true);
+        return next;
+      });
+    }, []);
 
     // Every commit path calls this FIRST — before writing pendingSelectionRef —
     // since a rollback also drops the refused edit's pending caret.
@@ -1273,9 +1355,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           return;
         }
         pendingSelectionRef.current = null;
+        revealBlock(value, pending.range.focus.blockId);
         placeCaret(root, pending);
       }
-    }, [value, syncHistoryFlags, mentionsEnabled, recomputeMention, external]);
+    }, [value, syncHistoryFlags, mentionsEnabled, recomputeMention, external, revealBlock]);
 
     // Native beforeinput (React's onBeforeInput is NOT the modern beforeinput —
     // it's a legacy textInput polyfill that carries no `inputType`).
@@ -1300,6 +1383,18 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         }
         const range = readSelection(root);
         if (!range) {
+          // An empty container's virtual paragraph: typing creates its first child.
+          const anchorNode = root.ownerDocument.getSelection()?.anchorNode;
+          const box = anchorNode ? emptyContainerAt(root, anchorNode) : null;
+          if (
+            box &&
+            (e.inputType === 'insertText' || e.inputType === 'insertReplacementText') &&
+            e.data
+          ) {
+            e.preventDefault();
+            commit(typeIntoEmptyContainer(doc, box, e.data), 'type');
+            return;
+          }
           // Unmappable selection: never cede an editing input to the browser —
           // an un-prevented default insert/delete mutates the contentEditable
           // DOM outside the model (permanent DOM/model divergence, #321). A
@@ -1413,6 +1508,13 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           return;
         }
         e.preventDefault();
+        if (result.doc === doc) {
+          // Caret-only result (Backspace right after a container moves the caret
+          // into it): no edit to commit, just the move.
+          revealBlock(doc, result.selection.focus.blockId);
+          writeSelection(root, result.selection);
+          return;
+        }
         const kind: EditKind =
           e.inputType === 'insertText' ||
           e.inputType === 'insertCompositionText' ||
@@ -1425,7 +1527,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       };
       root.addEventListener('beforeinput', onBeforeInput);
       return () => root.removeEventListener('beforeinput', onBeforeInput);
-    }, [commit, onUndo, onRedo, takePendingAt, clearPendingMarks, applyVoidDelete]);
+    }, [commit, onUndo, onRedo, takePendingAt, clearPendingMarks, applyVoidDelete, revealBlock]);
 
     // Rich paste: when the clipboard carries HTML, parse it into the model and
     // splice it at the selection. No usable HTML → if autolink is on and the
@@ -1744,9 +1846,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           onRedo();
           return;
         }
-        // A focused checklist checkbox owns its keys (Space toggles it natively);
-        // never run editor key handling against the text caret behind it.
-        if (e.target instanceof HTMLInputElement) return;
+        // A focused checklist checkbox owns its keys (Space toggles it natively),
+        // as does a toggle's chevron button (Enter/Space); never run editor key
+        // handling against the text caret behind them.
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return;
         const range = readSelection(root);
         if (!range) return;
         if (controlsOn) {
@@ -2269,23 +2372,52 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       if (!kept) setCodeBlockId(null);
     }, []);
 
+    // Chevron click. Collapsing with the caret in the body moves it to the end of
+    // the summary (it would otherwise sit in hidden content).
+    const onToggleOpen = useCallback((id: string, open: boolean) => {
+      const root = rootRef.current;
+      const doc = latest.current.value;
+      const sel = root ? readSelection(root) : null;
+      flushSync(() => setToggleOpenState((m) => new Map(m).set(id, open)));
+      const inBody = (p: Point) => parentChain(doc, p.blockId).includes(id);
+      const toggle = doc.blocks.find((b) => b.id === id);
+      if (!open && root && sel && toggle && (inBody(sel.anchor) || inBody(sel.focus)))
+        writeSelection(root, collapsedRange(id, blockLength(toggle)));
+    }, []);
+
     // The rendered doc tree is a pure fn of (value, renderLink, renderMention,
-    // onToggleCheck) — it does NOT depend on selection/hover/focus. Memoize so the
+    // onToggleCheck, toggle open state) — it does NOT depend on selection/hover/focus. Memoize so the
     // whole element tree is not rebuilt on selection/hover/focus re-renders that leave the doc unchanged.
     const idPrefix = useId();
-    const content = useMemo(
-      () =>
-        renderDoc(value, {
-          editable: true,
-          idPrefix,
-          renderLink,
-          renderMention,
-          // readOnly: no handler → the checkbox renders disabled (state visible, not operable).
-          onToggleCheck: readOnly ? undefined : onToggleCheck,
-          onCodeHighlight,
-        }),
-      [value, renderLink, renderMention, onToggleCheck, readOnly, idPrefix, onCodeHighlight],
-    );
+    const content = useMemo(() => {
+      const defaults = toggleDefaultsRef.current;
+      for (const b of value.blocks) {
+        if (b.type === 'toggle' && !defaults.has(b.id))
+          defaults.set(b.id, value === emittedRef.current || b.defaultOpen === true);
+      }
+      return renderDoc(value, {
+        editable: true,
+        idPrefix,
+        renderLink,
+        renderMention,
+        // readOnly: no handler → the checkbox renders disabled (state visible, not operable).
+        onToggleCheck: readOnly ? undefined : onToggleCheck,
+        onCodeHighlight,
+        // Open/close is view state, so it works in readOnly too.
+        toggleOpen: isToggleOpen,
+        onToggleOpen,
+      });
+    }, [
+      value,
+      renderLink,
+      renderMention,
+      onToggleCheck,
+      readOnly,
+      idPrefix,
+      onCodeHighlight,
+      isToggleOpen,
+      onToggleOpen,
+    ]);
     // Signature of block order. `value.blocks` is a new array on every edit, so this
     // recomputes per keystroke (a cheap join) — but the STRING is unchanged while
     // typing within a block, so the gutter (blockOrderKey) and the image resizer's
