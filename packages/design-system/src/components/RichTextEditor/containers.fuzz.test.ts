@@ -4,7 +4,8 @@
 // descendants are contiguous, no callout / table holds text, the caret points at
 // a real block, text is only lost by ops that delete (cut loses exactly its
 // copy), every table child's `cell` names a live cell (and nothing else carries
-// one), no table sits inside a table, and no block gains text from another
+// one), every table's row / column ids are unique and no child sits in a stale
+// cell, no table sits inside a table, and no block gains text from another
 // table cell (each generated cell's text uses its own tag character).
 import type { Block, BlockType, Point, Range, RichDoc } from '../RichText/engine/model';
 import { createBlock } from '../RichText/engine/model';
@@ -155,6 +156,17 @@ function violations(doc: RichDoc, selection: Range): string[] {
     if (tree.hidden[i]) out.push(`#${i} ${b.id} hidden`);
     if (b.type === 'table' && outermostTable(doc.blocks, i) !== -1)
       out.push(`table ${b.id} inside a table`);
+    // The rendered grid: stored ids unique (so every cell key is), and no child
+    // names a cell outside it.
+    if (b.type === 'table') {
+      for (const ids of [b.rowIds ?? [], b.colIds ?? []])
+        if (new Set(ids).size !== ids.length) out.push(`table ${b.id} repeats a row / column id`);
+      const live = new Set(gridCells(b));
+      doc.blocks.forEach((x, k) => {
+        if (tree.parent[k] === b.id && x.cell !== undefined && !live.has(x.cell))
+          out.push(`table ${b.id} child ${x.id} in stale cell ${x.cell}`);
+      });
+    }
   });
   // Contiguity by stored parents alone (independent of resolveTree).
   const parentOf = new Map(doc.blocks.map((b) => [b.id, b.parent]));
