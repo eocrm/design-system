@@ -67,7 +67,7 @@ export interface RenderDocOptions {
    */
   toggleOpen?: (blockId: string) => boolean;
   /**
-   * Editable only: renders each toggle's chevron button (`aria-expanded`,
+   * Editable only: renders each toggle's chevron button (not a Tab stop, `aria-expanded`,
    * `aria-controls` → the body) and is called with the requested open state.
    * Unset: no chevron.
    */
@@ -606,6 +606,9 @@ function ToggleChevron({
     <span contentEditable={false} data-toggle-control="">
       <button
         type="button"
+        // Not a Tab stop (Tab out of the editor must not walk every chevron):
+        // ⌘/Ctrl+Enter in the summary is the keyboard route; still clickable.
+        tabIndex={-1}
         aria-expanded={open}
         aria-controls={bodyId}
         aria-describedby={summaryId}

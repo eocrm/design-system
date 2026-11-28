@@ -149,7 +149,7 @@ const FALLBACK_SENTINEL: React.ReactNode = Object.freeze(<span key="rt-fallback-
 
 /**
  * What a local edit was, reported by `onEdit` before its `onChange`: `'type'` (typing),
- * `'delete'`, `'resize'` (an image width drag), `'other'` (formatting, Enter, paste, block
+ * `'delete'`, `'resize'` (an image width drag), `'other'` (formatting, Enter, paste, cut, block
  * actions, insert) or `'silent'` (an upload settling or a failed upload's removal — not an undo
  * step). With `history="external"`, group same-kind edits into one undo step (never `'other'`).
  */
@@ -473,8 +473,8 @@ export interface RichTextEditorProps extends Omit<
    * Which container block types the user can CREATE (toolbar, block menu, slash
    * menu, input rules; pasted content of a disabled type degrades to its text).
    * `callout`: a toned note box holding blocks. `toggle`: a collapsible block —
-   * an editable summary line and a body of blocks. `table`: reserved for a later
-   * release. Callouts and toggles already in `value` always render and stay
+   * an editable summary line and a body of blocks. `table`: reserved for the
+   * upcoming table block — it currently has no effect. Callouts and toggles already in `value` always render and stay
    * editable whatever the flags. Turn a type on only once everything that stores
    * or syncs the doc handles it (`parent` links, the new block types).
    * @default {} (all off)
@@ -1718,7 +1718,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // Copy / cut: the clipboard gets the selected slice of the MODEL (toHtml + plain
     // text), not the editable DOM (chevrons, icons, hidden labels), so containers
     // round-trip and a collapsed toggle's hidden body comes along. Cut then deletes
-    // the selection as one 'delete' step. A collapsed selection is left native.
+    // the selection as one 'other' step (its own undo entry). A collapsed selection is left native.
     useEffect(() => {
       const root = rootRef.current;
       if (!root) return;
@@ -1732,7 +1732,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         e.clipboardData.setData('text/html', toHtml(slice.doc));
         e.clipboardData.setData('text/plain', slice.text);
         if (e.type === 'cut' && !latest.current.readOnly)
-          commit(cutSlice(doc, range, slice.whole), 'delete');
+          commit(cutSlice(doc, range, slice.whole), 'other');
       };
       root.addEventListener('copy', onCopy);
       root.addEventListener('cut', onCopy);

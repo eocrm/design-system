@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { fromHtml } from './fromHtml';
 import { toHtml } from './toHtml';
+import { fromMarkdown } from './fromMarkdown';
+import { MAX_CONTAINER_DEPTH } from './containers';
 import { runsText } from './inlines';
 import type { Block, RichDoc } from './model';
 
@@ -376,5 +378,30 @@ describe('fromHtml — hostile nesting depth', () => {
   it('keeps list nesting below the cap (60 nested lists)', () => {
     const d = fromHtml('<ul><li>x'.repeat(60) + '</li></ul>'.repeat(60));
     expect(Math.max(...d.blocks.map((b) => b.depth ?? 0))).toBe(59);
+  });
+});
+
+describe('pre-push r1: imported container nesting is capped', () => {
+  const storedDepth = (d: RichDoc) => {
+    const parentOf = new Map(d.blocks.map((b) => [b.id, b.parent]));
+    return Math.max(
+      ...d.blocks.map((b) => {
+        let n = 0;
+        for (let q = b.parent; q !== undefined && n < 100; q = parentOf.get(q)) n += 1;
+        return n;
+      }),
+    );
+  };
+  it('40 nested <aside> import no deeper than MAX_CONTAINER_DEPTH, text kept', () => {
+    const d = fromHtml('<aside>'.repeat(40) + '<p>deep</p>' + '</aside>'.repeat(40));
+    expect(storedDepth(d)).toBeLessThanOrEqual(MAX_CONTAINER_DEPTH);
+    expect(d.blocks.map(text).join('')).toContain('deep');
+  });
+  it('the same holds through fromMarkdown (nested <details>)', () => {
+    const md =
+      '<details>\n<summary>s</summary>\n\n'.repeat(40) + 'deep\n' + '\n</details>'.repeat(40);
+    const d = fromMarkdown(md);
+    expect(storedDepth(d)).toBeLessThanOrEqual(MAX_CONTAINER_DEPTH);
+    expect(d.blocks.map(text).join('')).toContain('deep');
   });
 });

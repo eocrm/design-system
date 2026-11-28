@@ -10,7 +10,7 @@ import { safeHref } from './safeHref';
 import { withMark } from './marks';
 import { normalizeCodeLanguage } from './codeLanguage';
 import { textColorKeyFrom, bgColorKeyFrom } from './colorMarks';
-import { calloutIcon, calloutTone, isContainer, withParent } from './containers';
+import { calloutIcon, capContainerDepth, calloutTone, isContainer, withParent } from './containers';
 
 // GitHub's rendered alert markup (`.markdown-alert-<kind>`) → callout tone.
 const GITHUB_ALERT: Record<string, CalloutTone> = {
@@ -490,7 +490,7 @@ function collectBlocks(
  * inline-CSS subset (font-weight/style/text-decoration) recovers Word/Docs
  * formatting; `<aside>` (ours, generic → info) and GitHub alert markup become
  * callouts, `<details>` (and the editor's own toggle markup) becomes a toggle
- * (children get `parent`); `aria-hidden` and rendered chrome (a callout's tone
+ * (children get `parent`; nesting past `MAX_CONTAINER_DEPTH` is flattened, text kept); `aria-hidden` and rendered chrome (a callout's tone
  * label) are skipped; unknown
  * containers unwrap (text kept); script/style/table/etc. are dropped. Hrefs are sanitized via `safeHref`. Requires a DOM environment.
  *
@@ -504,5 +504,6 @@ export function fromHtml(html: string): RichDoc {
   parsed.body.querySelectorAll('noscript').forEach((el) => el.remove());
   const blocks: Block[] = [];
   collectBlocks(parsed.body, blocks, 0, undefined, 0);
-  return blocks.length ? { blocks } : emptyDoc();
+  // Never store a nesting the engine reads as capped (MAX_CONTAINER_DEPTH).
+  return blocks.length ? capContainerDepth({ blocks }, 0) : emptyDoc();
 }

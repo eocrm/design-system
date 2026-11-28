@@ -18,6 +18,8 @@ import {
   runContainerEnter,
   runContainerBackspace,
   runExitContainer,
+  selectionSlice,
+  cutSlice,
 } from './commands';
 import { createBlock } from '../RichText/engine/model';
 import { MAX_CONTAINER_DEPTH } from '../RichText/engine/containers';
@@ -726,3 +728,160 @@ describe('container commands', () => {
 function blockLen(b: RichDoc['blocks'][number]) {
   return b.inlines.reduce((n, r) => n + r.text.length, 0);
 }
+
+describe('pre-push r1: partial callout copy / cut, container-safe divider', () => {
+  type B = RichDoc['blocks'][number];
+  const p = (id: string, text: string, parent?: string): B =>
+    createBlock('paragraph', text, { id, parent });
+  const callout = (id: string, parent?: string): B => createBlock('callout', '', { id, parent });
+  const toggle = (id: string, text: string, parent?: string): B =>
+    createBlock('toggle', text, { id, parent });
+  const text = (d: RichDoc) =>
+    d.blocks.map((b) => [
+      b.type,
+      blockLen(b) ? b.inlines.map((r) => r.text).join('') : '',
+      b.parent,
+    ]);
+  const never = () => false;
+  const calloutDoc = (): RichDoc => ({
+    blocks: [
+      p('x', 'x'),
+      callout('c'),
+      p('a', 'Hello world', 'c'),
+      p('b', 'More', 'c'),
+      p('y', 'y'),
+    ],
+  });
+
+  it('a selection starting at a callout’s first line start but ending inside it copies / cuts only that text', () => {
+    const d = calloutDoc();
+    const range = span(at('a', 0), at('a', 5));
+    const s = selectionSlice(d, range, never);
+    expect(s.whole).toEqual([]);
+    expect(s.doc.blocks.map((b) => b.type)).toEqual(['paragraph']);
+    expect(s.text).toBe('Hello');
+    const r = cutSlice(d, range, s.whole);
+    expect(text(r.doc)).toEqual([
+      ['paragraph', 'x', undefined],
+      ['callout', '', undefined],
+      ['paragraph', ' world', 'c'],
+      ['paragraph', 'More', 'c'],
+      ['paragraph', 'y', undefined],
+    ]);
+  });
+
+  it('a selection ending at a callout’s last line end but starting inside it copies / cuts only that text', () => {
+    const d = calloutDoc();
+    const range = span(at('a', 6), at('b', 4));
+    const s = selectionSlice(d, range, never);
+    expect(s.whole).toEqual([]);
+    expect(s.doc.blocks.some((b) => b.type === 'callout')).toBe(false);
+    expect(s.text).toBe('world\nMore');
+    const r = cutSlice(d, range, s.whole);
+    expect(text(r.doc)).toEqual([
+      ['paragraph', 'x', undefined],
+      ['callout', '', undefined],
+      ['paragraph', 'Hello ', 'c'],
+      ['paragraph', 'y', undefined],
+    ]);
+  });
+
+  it('a selection covering a callout’s whole content takes the callout', () => {
+    const d = calloutDoc();
+    const range = span(at('a', 0), at('b', 4));
+    const s = selectionSlice(d, range, never);
+    expect(s.whole).toEqual(['c']);
+    expect(s.doc.blocks.map((b) => b.type)).toEqual(['callout', 'paragraph', 'paragraph']);
+    expect(text(cutSlice(d, range, s.whole).doc)).toEqual([
+      ['paragraph', 'x', undefined],
+      ['paragraph', 'y', undefined],
+    ]);
+  });
+
+  it('across two callouts: the fully covered one is taken whole, the partial one only its text', () => {
+    const d: RichDoc = {
+      blocks: [
+        callout('c1'),
+        p('a', 'one', 'c1'),
+        callout('c2'),
+        p('b', 'two', 'c2'),
+        p('z', 'z', 'c2'),
+      ],
+    };
+    const range = span(at('a', 0), at('b', 2));
+    const s = selectionSlice(d, range, never);
+    expect(s.whole).toEqual(['c1']);
+    expect(s.text).toBe('one\ntw');
+    const r = cutSlice(d, range, s.whole);
+    expect(text(r.doc)).toEqual([
+      ['callout', '', undefined],
+      ['paragraph', 'o', 'c2'],
+      ['paragraph', 'z', 'c2'],
+    ]);
+    // …and the reverse: partial first callout, covered second callout's end
+    const range2 = span(at('a', 1), at('z', 1));
+    const s2 = selectionSlice(d, range2, never);
+    expect(s2.whole).toEqual([]);
+  });
+
+  it('a range ending on a callout block copies what cut deletes (the callout’s text, snapped like deleteRange)', () => {
+    // Found by the container fuzz test (seed 18).
+    const d: RichDoc = { blocks: [p('x', 'a'), callout('c'), p('k', 'abc', 'c')] };
+    const range = span(at('x', 0), at('c', 0));
+    const s = selectionSlice(d, range, never);
+    expect(s.text).toBe('a\nabc');
+    expect(s.whole).toEqual([]);
+    expect(text(cutSlice(d, range, s.whole).doc)).toEqual([
+      ['paragraph', '', undefined],
+      ['callout', '', undefined],
+      ['paragraph', '', 'c'],
+    ]);
+  });
+
+  const box = (): RichDoc => ({ blocks: [callout('C'), p('P', 'pp', 'C'), p('Q', 'qq', 'C')] });
+  const caret = (id: string, o: number) => span(at(id, o), at(id, o));
+  const parents = (d: RichDoc) => d.blocks.map((b) => [b.type, b.parent]);
+
+  it('runInsertDivider at a callout child’s start keeps the divider in the callout', () => {
+    const r = runInsertDivider(box(), caret('P', 0));
+    expect(parents(r.doc)).toEqual([
+      ['callout', undefined],
+      ['divider', 'C'],
+      ['paragraph', 'C'],
+      ['paragraph', 'C'],
+    ]);
+  });
+
+  it('runInsertDivider at a callout child’s end keeps the divider and the new paragraph in the callout', () => {
+    const r = runInsertDivider(box(), caret('P', 2));
+    expect(parents(r.doc)).toEqual([
+      ['callout', undefined],
+      ['paragraph', 'C'],
+      ['divider', 'C'],
+      ['paragraph', 'C'],
+      ['paragraph', 'C'],
+    ]);
+    expect(r.selection).toEqual(caret(r.doc.blocks[3].id, 0));
+  });
+
+  it('runInsertDivider in a toggle summary opens its body with the divider', () => {
+    for (const o of [0, 3]) {
+      const d: RichDoc = { blocks: [toggle('T', 'Sum'), p('B', 'b', 'T')] };
+      const r = runInsertDivider(d, caret('T', o));
+      expect(parents(r.doc)).toEqual([
+        ['toggle', undefined],
+        ['divider', 'T'],
+        ['paragraph', 'T'],
+        ['paragraph', 'T'],
+      ]);
+      expect(r.doc.blocks[0].inlines[0].text).toBe('Sum');
+      expect(r.selection).toEqual(caret(r.doc.blocks[2].id, 0));
+    }
+  });
+
+  it('runInsertDivider with the caret on a callout block lands inside the callout', () => {
+    const r = runInsertDivider(box(), caret('C', 0));
+    expect(r.doc.blocks[0]).toMatchObject({ type: 'callout', inlines: [{ text: '', marks: [] }] });
+    expect(r.doc.blocks.slice(1).every((b) => b.parent === 'C')).toBe(true);
+  });
+});

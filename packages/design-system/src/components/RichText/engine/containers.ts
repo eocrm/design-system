@@ -7,7 +7,7 @@
 // doc through `resolveParents`' interpretation instead: a block's `parent` only
 // counts while that container is still "open" (the block sits inside the
 // container's contiguous run); anything else is read as top level.
-import type { Block, CalloutTone, RichDoc } from './model';
+import type { Block, CalloutTone, Point, RichDoc } from './model';
 import { createBlock } from './model';
 
 /** True for blocks whose body is the following blocks with `parent` = their id. */
@@ -116,6 +116,27 @@ export function unwrapContainer(doc: RichDoc, containerId: string): RichDoc {
     blocks.splice(idx, 1);
   }
   return { blocks };
+}
+
+/**
+ * INTERNAL. A callout holds no text, so an edit never acts on the callout block
+ * itself: a `point` on one snaps to offset 0 of its first text descendant (a
+ * toggle summary counts); with none, a new empty first-child paragraph is
+ * inserted and the point moves there. Any other point comes back as is (same doc).
+ */
+export function calloutCaret(doc: RichDoc, point: Point): { doc: RichDoc; point: Point } {
+  const idx = doc.blocks.findIndex((b) => b.id === point.blockId);
+  if (idx === -1 || doc.blocks[idx].type !== 'callout') return { doc, point };
+  const end = subtreeEnd(doc, idx);
+  for (let k = idx + 1; k < end; k += 1) {
+    const t = doc.blocks[k].type;
+    if (t !== 'callout' && t !== 'attachment' && t !== 'divider')
+      return { doc, point: { blockId: doc.blocks[k].id, offset: 0 } };
+  }
+  const para = createBlock('paragraph', '', { parent: point.blockId });
+  const blocks = doc.blocks.slice();
+  blocks.splice(idx + 1, 0, para);
+  return { doc: { blocks }, point: { blockId: para.id, offset: 0 } };
 }
 
 const TONES: readonly CalloutTone[] = ['info', 'success', 'warning', 'danger', 'neutral'];

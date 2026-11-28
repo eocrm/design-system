@@ -15,6 +15,7 @@ import {
 import { isVoidBlock } from './attachment';
 import { isListItem } from './listDepths';
 import {
+  calloutCaret,
   capContainerDepth,
   isContainer,
   parentChain,
@@ -22,6 +23,44 @@ import {
   subtreeEnd,
   withParent,
 } from './containers';
+
+/**
+ * INTERNAL. Ordered range ends with any end on a callout (which holds no text)
+ * snapped to its first (start) / last (end) text descendant, as if the user had
+ * selected that text. Without one, or if snapping would cross the other end, the
+ * callout end stays put. Shared by `deleteRange` and the editor's copy slice so
+ * cut deletes exactly what copy took.
+ */
+export function snapCalloutEnds(
+  doc: RichDoc,
+  start: Point,
+  end: Point,
+): { start: Point; end: Point } {
+  const si = findBlockIndex(doc, start.blockId);
+  const ei = findBlockIndex(doc, end.blockId);
+  if (si === -1 || ei === -1) return { start, end };
+  const textIn = (i: number, last: boolean): number => {
+    const e = subtreeEnd(doc, i);
+    const isText = (b: Block) => !isVoidBlock(b) && b.type !== 'callout';
+    for (let k = last ? e - 1 : i + 1; k > i && k < e; k += last ? -1 : 1) {
+      if (isText(doc.blocks[k])) return k;
+    }
+    return -1;
+  };
+  let s = si;
+  if (doc.blocks[si].type === 'callout') {
+    const t = textIn(si, false);
+    if (t !== -1 && t <= ei) {
+      s = t;
+      start = { blockId: doc.blocks[t].id, offset: 0 };
+    }
+  }
+  if (doc.blocks[ei].type === 'callout') {
+    const t = textIn(ei, true);
+    if (t !== -1 && t >= s) end = { blockId: doc.blocks[t].id, offset: blockLength(doc.blocks[t]) };
+  }
+  return { start, end };
+}
 
 function collapsed(point: Point): Range {
   return collapsedRange(point.blockId, point.offset);
@@ -73,6 +112,7 @@ export function insertText(
   text: string,
 ): { doc: RichDoc; selection: Range } {
   if (text === '') return { doc, selection: collapsed(point) };
+  ({ doc, point } = calloutCaret(doc, point));
   const idx = findBlockIndex(doc, point.blockId);
   if (idx === -1) return { doc, selection: collapsed(point) };
   const block = doc.blocks[idx];
@@ -115,35 +155,12 @@ export function deleteRange(doc: RichDoc, range: Range): { doc: RichDoc; selecti
   if (start.blockId === end.blockId && start.offset === end.offset) {
     return { doc, selection: collapsed(start) };
   }
-  let si = findBlockIndex(doc, start.blockId);
-  let ei = findBlockIndex(doc, end.blockId);
-  if (si === -1 || ei === -1) return { doc, selection: collapsed(start) };
-  // A callout holds no text: an endpoint on one snaps to its first (start) / last
-  // (end) text descendant, as if the user had selected that text. Without one
-  // (or if snapping would cross the other end) the callout end stays put and
-  // nothing is merged into it.
-  const textIn = (i: number, last: boolean): number => {
-    const end = subtreeEnd(doc, i);
-    const isText = (b: Block) => !isVoidBlock(b) && b.type !== 'callout';
-    for (let k = last ? end - 1 : i + 1; k > i && k < end; k += last ? -1 : 1) {
-      if (isText(doc.blocks[k])) return k;
-    }
-    return -1;
-  };
-  if (doc.blocks[si].type === 'callout') {
-    const t = textIn(si, false);
-    if (t !== -1 && t <= ei) {
-      si = t;
-      start = { blockId: doc.blocks[t].id, offset: 0 };
-    }
-  }
-  if (doc.blocks[ei].type === 'callout') {
-    const t = textIn(ei, true);
-    if (t !== -1 && t >= si) {
-      ei = t;
-      end = { blockId: doc.blocks[t].id, offset: blockLength(doc.blocks[t]) };
-    }
-  }
+  if (findBlockIndex(doc, start.blockId) === -1 || findBlockIndex(doc, end.blockId) === -1)
+    return { doc, selection: collapsed(start) };
+  // A callout holds no text: an endpoint on one snaps into it (see snapCalloutEnds).
+  ({ start, end } = snapCalloutEnds(doc, start, end));
+  const si = findBlockIndex(doc, start.blockId);
+  const ei = findBlockIndex(doc, end.blockId);
   // Snap endpoints out of any mention run they bisect, so a partial selection (or
   // a one-char backspace/forward-delete at a chip edge) removes the whole chip.
   start = { ...start, offset: snapStartOffset(doc.blocks[si], start.offset) };
@@ -213,11 +230,14 @@ export function deleteRange(doc: RichDoc, range: Range): { doc: RichDoc; selecti
  * Pure/immutable. Split the block at `point` into two blocks of the same type
  * and `parent`, placing the caret at offset 0 of the new (right) block. Splitting
  * a `toggle` summary makes the right half a paragraph at the start of the
- * toggle's body. On a void block it inserts an empty paragraph (same `parent`)
- * after the void instead. Returns `{ doc, selection }`.
+ * toggle's body; at the start of a non-empty summary an empty paragraph opens
+ * ABOVE the toggle instead (the caret stays put). On a void block it inserts an
+ * empty paragraph (same `parent`) after the void instead; a point on a callout
+ * acts in its first line (see `calloutCaret`). Returns `{ doc, selection }`.
  * No-op (returns input) when `point.blockId` is not found.
  */
 export function splitBlock(doc: RichDoc, point: Point): { doc: RichDoc; selection: Range } {
+  ({ doc, point } = calloutCaret(doc, point));
   const idx = findBlockIndex(doc, point.blockId);
   if (idx === -1) return { doc, selection: collapsed(point) };
   const block = doc.blocks[idx];
@@ -226,6 +246,12 @@ export function splitBlock(doc: RichDoc, point: Point): { doc: RichDoc; selectio
     const after = createBlock('paragraph', '', { parent: block.parent });
     const blocks = [...doc.blocks.slice(0, idx + 1), after, ...doc.blocks.slice(idx + 1)];
     return { doc: { blocks }, selection: collapsed({ blockId: after.id, offset: 0 }) };
+  }
+  if (block.type === 'toggle' && point.offset === 0 && blockLength(block) > 0) {
+    // Enter at a summary's start opens a line above the toggle, not a body line.
+    const above = createBlock('paragraph', '', { parent: resolveTree(doc.blocks).parent[idx] });
+    const blocks = [...doc.blocks.slice(0, idx), above, ...doc.blocks.slice(idx)];
+    return { doc: { blocks }, selection: collapsed({ blockId: block.id, offset: 0 }) };
   }
   const left: Block = {
     ...block,
@@ -469,9 +495,10 @@ export function insertFragment(
       !isVoidBlock(fragment.blocks[0]) &&
       blockLength(fragment.blocks[0]) === 0);
 
-  const base = isCollapsed(range) ? { doc, selection: range } : deleteRange(doc, range);
-  const caret = base.selection.anchor;
-  if (fragEmpty) return { doc: base.doc, selection: collapsed(caret) };
+  const cleared = isCollapsed(range) ? { doc, selection: range } : deleteRange(doc, range);
+  if (fragEmpty) return { doc: cleared.doc, selection: collapsed(cleared.selection.anchor) };
+  const { doc: baseDoc, point: caret } = calloutCaret(cleared.doc, cleared.selection.anchor);
+  const base = { doc: baseDoc };
 
   const idx = findBlockIndex(base.doc, caret.blockId);
   if (idx === -1) return { doc: base.doc, selection: collapsed(caret) };
@@ -572,7 +599,7 @@ export function insertMention(
   if (idx === -1) return { doc, selection: collapsed({ blockId, offset: range.from }) };
   // Defense-in-depth: a void block holds no text to replace (no UI path forms a
   // mention inside one, but keep the engine uniformly void-safe).
-  if (isVoidBlock(doc.blocks[idx]))
+  if (isVoidBlock(doc.blocks[idx]) || doc.blocks[idx].type === 'callout')
     return { doc, selection: collapsed({ blockId, offset: range.from }) };
   // Defensive clamp: tolerate an inverted range (from > to). No-op for valid input.
   const from = Math.min(range.from, range.to);

@@ -15,6 +15,24 @@ const DETAILS_OPEN_RE = /^ {0,3}<details\b([^>]*)>(.*)$/i;
 const DETAILS_CLOSE_RE = /^ {0,3}<\/details>\s*$/i;
 // Tags that could close or open structure from inside a raw <summary>.
 const SUMMARY_STRIP_RE = /<\/?(?:details|summary|aside)\b[^>]*>?/gi;
+// A well-formed inline formatting tag fromHtml maps (attribute values without
+// `<`, `>` or a stray quote). Any other `<` in a raw summary is escaped, so a
+// raw-text / void / structural tag (`<plaintext>`, `<script>`, `<textarea>`,
+// a comment…) can never swallow or restructure what follows.
+const SUMMARY_INLINE_RE =
+  /<\/?(?:strong|b|em|i|u|s|del|strike|code|a|span|br)(?:\s+[\w-]+(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'<>=`]+))?)*\s*\/?>/gi;
+
+/** Raw summary HTML minus container tags, with every non-inline `<` escaped. */
+function summaryHtml(raw: string): string {
+  const src = raw.replace(SUMMARY_STRIP_RE, '');
+  let out = '';
+  let last = 0;
+  for (const m of src.matchAll(SUMMARY_INLINE_RE)) {
+    out += src.slice(last, m.index).replace(/</g, '&lt;') + m[0];
+    last = m.index + m[0].length;
+  }
+  return out + src.slice(last).replace(/</g, '&lt;');
+}
 const ALERT_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i;
 // GitHub alert type → our callout tone.
 const ALERT_TONE: Record<string, string> = {
@@ -211,7 +229,7 @@ function convert(md: string, d: number): string {
       // Raw <details> block: find its matching close (nesting counted per line,
       // skipping fenced code — same fence rule as below, so the body parses the
       // way it was scanned), pass <summary> through for fromHtml to sanitize
-      // (minus container tags), convert the rest.
+      // (inline formatting tags only, see summaryHtml), convert the rest.
       const oneLine = /^(.*)<\/details>\s*$/i.exec(details[2]);
       const inner = [oneLine ? oneLine[1] : details[2]];
       let nest = oneLine ? 0 : 1;
@@ -232,7 +250,7 @@ function convert(md: string, d: number): string {
       let summary = '';
       const sm = /^\s*<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(body);
       if (sm) {
-        summary = sm[1].replace(SUMMARY_STRIP_RE, '');
+        summary = summaryHtml(sm[1]);
         body = body.slice(sm[0].length);
       }
       const open = /\bopen\b/i.test(details[1]) ? ' open' : '';

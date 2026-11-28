@@ -172,13 +172,13 @@ describe('copy / cut serialize the model slice', () => {
     expect(clip(editor, 'copy', {}).defaultPrevented).toBe(false);
   });
 
-  it('cut = copy + one delete commit; undo restores', () => {
+  it('cut = copy + one "other" commit; undo restores', () => {
     const { editor, docs, edits } = setup(doc());
     select(editor, 'x', 2, 'y', 3);
     const data: Record<string, string> = {};
     expect(clip(editor, 'cut', data).defaultPrevented).toBe(true);
     expect(shape(fromHtml(data['text/html']))).toEqual(expected);
-    expect(edits).toEqual(['delete']);
+    expect(edits).toEqual(['other']); // its own undo step, never coalesced with typing
     expect(docs.at(-1)!.blocks.map((b) => runsText(b.inlines))).toEqual(['beer']);
     undo(editor);
     expect(docs.at(-1)).toEqual(doc());
@@ -226,7 +226,7 @@ describe('copy / cut serialize the model slice', () => {
     select(editor, 'x', 2, 't', 3);
     const data: Record<string, string> = {};
     clip(editor, 'cut', data);
-    expect(edits).toEqual(['delete']);
+    expect(edits).toEqual(['other']);
     expect(shape(docs.at(-1)!)).toEqual([
       ['paragraph', 'be', undefined],
       ['paragraph', 'after', undefined],
@@ -378,6 +378,19 @@ describe('toggle chevron naming and Mod+Enter', () => {
     expect(two).toHaveAccessibleDescription('Second');
   });
 
+  it('chevrons are not Tab stops (Mod+Enter is the keyboard route) but stay clickable', () => {
+    setup({ blocks: [toggle('t', 'Sum'), p('k', 'a', 't')] });
+    const chevron = screen.getByRole('button', { name: 'Expand' });
+    expect(chevron).toHaveAttribute('tabindex', '-1');
+    act(() => {
+      fireEvent.click(chevron);
+    });
+    expect(screen.getByRole('button', { name: 'Collapse' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
   it('Mod+Enter in a summary toggles open / closed and stops there; elsewhere it passes through', () => {
     const host = vi.fn();
     const { editor, docs } = setup(
@@ -413,5 +426,19 @@ describe('toggle start state', () => {
       'aria-expanded',
       'true',
     );
+  });
+});
+
+describe('Enter at the start of a non-empty toggle summary', () => {
+  it('opens an empty paragraph above the toggle; the summary keeps its text', () => {
+    const { editor, docs } = setup({ blocks: [toggle('t', 'Sum'), p('k', 'kid', 't')] });
+    select(editor, 't', 0);
+    input(editor, 'insertParagraph');
+    expect(shape(docs.at(-1)!)).toEqual([
+      ['paragraph', '', undefined],
+      ['toggle', 'Sum', undefined],
+      ['paragraph', 'kid', 1],
+    ]);
+    expect(readSelection(editor)?.anchor).toEqual({ blockId: 't', offset: 0 });
   });
 });

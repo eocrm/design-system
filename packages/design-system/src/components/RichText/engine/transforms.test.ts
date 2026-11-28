@@ -792,3 +792,97 @@ describe('setBlockType never converts to or from a container', () => {
     });
   });
 });
+
+describe('pre-push r1: a caret on a callout block acts in its first line', () => {
+  const c = (id: string, parent?: string): Block => createBlock('callout', '', { id, parent });
+  const q = (id: string, text: string, parent?: string): Block =>
+    createBlock('paragraph', text, { id, parent });
+  const shape = (d: RichDoc) => d.blocks.map((b) => [b.type, runsText(b.inlines ?? []), b.parent]);
+  const box = (): RichDoc => ({ blocks: [c('C'), q('P', 'pp', 'C'), q('Q', 'qq', 'C')] });
+  const onC = at('C', 0);
+  const calloutClean = (d: RichDoc) =>
+    d.blocks.filter((b) => b.type === 'callout').every((b) => runsText(b.inlines) === '');
+
+  it('insertText types at the start of the first text child', () => {
+    const r = insertText(box(), onC, 'x');
+    expect(shape(r.doc)).toEqual([
+      ['callout', '', undefined],
+      ['paragraph', 'xpp', 'C'],
+      ['paragraph', 'qq', 'C'],
+    ]);
+    expect(r.selection).toEqual(span(at('P', 1), at('P', 1)));
+  });
+
+  it('splitBlock splits the first text child, never the callout', () => {
+    const r = splitBlock(box(), onC);
+    expect(shape(r.doc).map(([t, , p]) => [t, p])).toEqual([
+      ['callout', undefined],
+      ['paragraph', 'C'],
+      ['paragraph', 'C'],
+      ['paragraph', 'C'],
+    ]);
+  });
+
+  it('insertFragment pastes into the first text child (never between the callout and its body)', () => {
+    const frag: RichDoc = { blocks: [q('f1', 'A'), q('f2', 'B')] };
+    const r = insertFragment(box(), span(onC, onC), frag);
+    expect(calloutClean(r.doc)).toBe(true);
+    expect(shape(r.doc)).toEqual([
+      ['callout', '', undefined],
+      ['paragraph', 'A', 'C'],
+      ['paragraph', 'Bpp', 'C'],
+      ['paragraph', 'qq', 'C'],
+    ]);
+    const one = insertFragment(box(), span(onC, onC), { blocks: [q('f', 'Z')] });
+    expect(shape(one.doc)[1]).toEqual(['paragraph', 'Zpp', 'C']);
+  });
+
+  it('an empty callout gets a new first-child paragraph to act in', () => {
+    const d: RichDoc = { blocks: [c('C'), q('y', 'y')] };
+    const r = insertText(d, onC, 'hi');
+    expect(shape(r.doc)).toEqual([
+      ['callout', '', undefined],
+      ['paragraph', 'hi', 'C'],
+      ['paragraph', 'y', undefined],
+    ]);
+    const s = splitBlock(d, onC);
+    expect(s.doc.blocks.map((b) => [b.type, b.parent])).toEqual([
+      ['callout', undefined],
+      ['paragraph', 'C'],
+      ['paragraph', 'C'],
+      ['paragraph', undefined],
+    ]);
+  });
+
+  it('a deleteRange that leaves the caret on a text-less callout feeds a clean paste', () => {
+    // [p x, callout C [divider]] — delete from x's start into the callout.
+    const d: RichDoc = {
+      blocks: [q('x', 'x'), c('C'), createBlock('divider', '', { id: 'D', parent: 'C' })],
+    };
+    const r = insertFragment(d, span(at('C', 0), at('C', 0)), {
+      blocks: [q('f1', 'A'), q('f2', 'B')],
+    });
+    expect(calloutClean(r.doc)).toBe(true);
+    expect(r.doc.blocks.slice(2).every((b) => b.parent === 'C')).toBe(true);
+  });
+});
+
+describe('pre-push r1: Enter at the start of a non-empty toggle summary', () => {
+  it('opens an empty paragraph above the toggle, caret stays at the summary start', () => {
+    const d: RichDoc = {
+      blocks: [
+        createBlock('callout', '', { id: 'C' }),
+        createBlock('toggle', 'Sum', { id: 'T', parent: 'C' }),
+        createBlock('paragraph', 'b', { id: 'B', parent: 'T' }),
+      ],
+    };
+    const r = splitBlock(d, at('T', 0));
+    expect(r.doc.blocks.map((b) => [b.type, runsText(b.inlines), b.parent])).toEqual([
+      ['callout', '', undefined],
+      ['paragraph', '', 'C'],
+      ['toggle', 'Sum', 'C'],
+      ['paragraph', 'b', 'T'],
+    ]);
+    expect(r.selection).toEqual(span(at('T', 0), at('T', 0)));
+  });
+});

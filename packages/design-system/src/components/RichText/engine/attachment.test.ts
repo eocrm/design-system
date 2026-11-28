@@ -180,3 +180,18 @@ describe('insertVoidBlock in a code block', () => {
     ]);
   });
 });
+
+describe('pre-push r1: insertVoidBlock with the point on a callout', () => {
+  it('inserts inside the callout at its first line, never between the callout and its body', () => {
+    const d: RichDoc = {
+      blocks: [
+        createBlock('callout', '', { id: 'C' }),
+        createBlock('paragraph', 'pp', { id: 'P', parent: 'C' }),
+      ],
+    };
+    const r = insertVoidBlock(d, { blockId: 'C', offset: 0 }, createBlock('divider'))!;
+    expect(r.doc.blocks[0]).toMatchObject({ id: 'C', inlines: [{ text: '', marks: [] }] });
+    expect(r.doc.blocks.slice(1).every((b) => b.parent === 'C')).toBe(true);
+    expect(r.doc.blocks.map((b) => b.type).filter((t) => t === 'callout')).toHaveLength(1);
+  });
+});

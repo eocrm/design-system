@@ -86,3 +86,28 @@ describe('mdToHtml — hostile nesting depth', () => {
     expect(html.match(/<blockquote>/g)).toHaveLength(60);
   });
 });
+
+describe('pre-push r1: raw <summary> passthrough', () => {
+  it.each([
+    'plaintext',
+    'xmp',
+    'textarea',
+    'style',
+    'script',
+    'title',
+    'iframe',
+    'noembed',
+    'noframes',
+    'noscript',
+  ])('<%s> inside a summary is escaped, not passed through', (tag) => {
+    const html = mdToHtml(`<details>\n<summary><${tag}>x</summary>\n\nbody\n\n</details>\n\nafter`);
+    expect(html).not.toMatch(new RegExp(`<${tag}`, 'i'));
+    expect(html).toContain(`&lt;${tag}>x</summary>`);
+    expect(html).toContain('<p>after</p>');
+  });
+  it('keeps plain inline formatting tags', () => {
+    expect(
+      mdToHtml('<details>\n<summary>a <b>b</b> <a href="/x">c</a><!-- d</summary>\n</details>'),
+    ).toContain('<summary>a <b>b</b> <a href="/x">c</a>&lt;!-- d</summary>');
+  });
+});
