@@ -138,7 +138,14 @@ function tableMd(blocks: Block[], index: number, tree: Tree): string {
   if (t.headerRow !== true || grid.some((row) => row.includes(undefined))) {
     // The table alone (its live cells' units); over-cap content is Markdown after it.
     const live = [...units.values()].flat().sort((a, b) => a[0] - b[0]);
-    return toHtml({ blocks: [t, ...live.flatMap(([s, e]) => blocks.slice(s, e))] });
+    // A line opening with ``` / ~~~ (a cell code block's raw newlines) would read
+    // as a fence to mdToHtml, which skips fenced lines when matching </table>:
+    // entity-encode that leading run (fromHtml decodes it to the same text).
+    return toHtml({ blocks: [t, ...live.flatMap(([s, e]) => blocks.slice(s, e))] }).replace(
+      /^([ \t]*)(`{3,}|~{3,})/gm,
+      (_, sp: string, run: string) =>
+        sp + run.replace(/./g, (c) => (c === '`' ? '&#96;' : '&#126;')),
+    );
   }
   return [grid[0], cols.map(() => '---'), ...grid.slice(1)]
     .map((row) => `| ${row.join(' | ')} |`)

@@ -341,6 +341,20 @@ describe('Markdown — tables', () => {
     expect(md).toContain('<table data-table>');
     expect(shape(fromMarkdown(md))).toEqual(shape(rich));
   });
+  it('a cell code line opening with ``` / ~~~ survives the raw-table round trip', () => {
+    for (const code of ['a\n```\n\nb', '```js\nx\n\ny\n```', 'a\n~~~\nb', 'a\n  ```x\nb']) {
+      const d = doc(
+        table('t', ['r'], ['c']),
+        b('code_block', 'k', 't', 'r:c', code),
+        b('paragraph', 'after'),
+      );
+      const md = toMarkdown(d);
+      expect(md).not.toMatch(/^\s*(```|~~~)/m);
+      const back = fromMarkdown(md);
+      expect(shape(back)).toEqual(shape(d));
+      expect(back.blocks.map(text)).toEqual(['', code, 'after']);
+    }
+  });
   it('keeps a raw table inside a callout', () => {
     const d = doc(
       { ...createBlock('callout', '', { id: 'k' }), tone: 'info' },
