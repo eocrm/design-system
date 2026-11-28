@@ -15,6 +15,7 @@ import {
 import { isVoidBlock } from './attachment';
 import { isListItem } from './listDepths';
 import {
+  MAX_CONTAINER_DEPTH,
   bodyOf,
   calloutCaret,
   capContainerDepth,
@@ -23,9 +24,11 @@ import {
   liftTables,
   outermostTable,
   parentChain,
+  parentIndexes,
   prevInBody,
   resolveTree,
   textDescendant,
+  visualRanks,
   withBody,
 } from './containers';
 
@@ -60,6 +63,87 @@ export function snapCalloutEnds(
     if (t !== -1 && t >= s) end = { blockId: doc.blocks[t].id, offset: blockLength(doc.blocks[t]) };
   }
   return { start, end };
+}
+
+/**
+ * INTERNAL. Range ends (any order) made safe for an edit over tables, in VISUAL
+ * order (see `visualRanks`): a range from inside a table cell to outside it (or
+ * into another cell) stops at the end of the start cell; one from outside a
+ * table into a cell stops before that table. Cell-rectangle selection is the
+ * editor's, not this. Same points (same refs) when the doc has no table or both
+ * ends sit in one block. Shared by `deleteRange` and the editor's copy slice, so
+ * every range edit (typing over, Delete, cut, paste) and copy act on the same span.
+ */
+export function tableSafeEnds(
+  doc: RichDoc,
+  start: Point,
+  end: Point,
+): { start: Point; end: Point } {
+  if (start.blockId === end.blockId || !doc.blocks.some((b) => b.type === 'table'))
+    return { start, end };
+  let si = findBlockIndex(doc, start.blockId);
+  let ei = findBlockIndex(doc, end.blockId);
+  if (si === -1 || ei === -1) return { start, end };
+  const tree = resolveTree(doc.blocks);
+  const rank = visualRanks(doc.blocks, tree);
+  if (rank[si] > rank[ei]) [start, end, si, ei] = [end, start, ei, si];
+  const up = parentIndexes(doc.blocks);
+  // The table cell holding block `i` (at any depth) as [tableIndex, body key]; none for over-cap content.
+  const cellOf = (i: number): [number, string] | undefined => {
+    for (let a = i, n = 0; up[a] !== -1 && n <= MAX_CONTAINER_DEPTH; a = up[a], n += 1)
+      if (doc.blocks[up[a]].type === 'table')
+        return tree.cell[a] === undefined ? undefined : [up[a], tree.body[a]];
+    return undefined;
+  };
+  const text = (k: number) =>
+    !tree.hidden[k] && !isVoidBlock(doc.blocks[k]) && !isTextless(doc.blocks[k]);
+  // The visually last text block among `ks` (or `start`'s own when none).
+  const lastText = (ks: Iterable<number>): Point => {
+    let best = -1;
+    for (const k of ks)
+      if (text(k) && rank[k] >= rank[si] && (best === -1 || rank[k] > rank[best])) best = k;
+    return best === -1
+      ? start
+      : { blockId: doc.blocks[best].id, offset: blockLength(doc.blocks[best]) };
+  };
+  // A range over ALL of table `t`'s text (from its first text's start, or before,
+  // to its last text's end, or past) takes the table whole: never clamped.
+  const covered = (t: number): boolean => {
+    const f = textDescendant(doc.blocks, tree, t, false);
+    const l = textDescendant(doc.blocks, tree, t, true);
+    return (
+      f !== -1 &&
+      (rank[si] < rank[f] || (si === f && start.offset === 0)) &&
+      (rank[ei] > rank[l] || (ei === l && end.offset >= blockLength(doc.blocks[l])))
+    );
+  };
+  const cs = cellOf(si);
+  const ce = cellOf(ei);
+  const range = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => from + k);
+  if (
+    cs &&
+    (!ce || ce[0] !== cs[0] || ce[1] !== cs[1]) &&
+    !(covered(cs[0]) && (!ce || ce[0] === cs[0]))
+  ) {
+    const inCell = range(cs[0] + 1, subtreeEndIn(tree.depth, cs[0])).filter((k) => {
+      const c = cellOf(k);
+      return c !== undefined && c[0] === cs[0] && c[1] === cs[1];
+    });
+    end = lastText(inCell);
+  } else if (!cs && ce && !covered(ce[0])) {
+    const before = range(0, doc.blocks.length).filter(
+      (k) => rank[k] >= rank[si] && rank[k] < rank[ce[0]],
+    );
+    end = lastText(before);
+  }
+  return { start, end };
+}
+
+/** Exclusive end of block `index`'s subtree, read from a `Tree`'s `depth`. */
+function subtreeEndIn(depth: number[], index: number): number {
+  let end = index + 1;
+  while (end < depth.length && depth[end] > depth[index]) end += 1;
+  return end;
 }
 
 function collapsed(point: Point): Range {
@@ -161,6 +245,11 @@ export function deleteRange(doc: RichDoc, range: Range): { doc: RichDoc; selecti
     return { doc, selection: collapsed(start) };
   // A callout holds no text: an endpoint on one snaps into it (see snapCalloutEnds).
   ({ start, end } = snapCalloutEnds(doc, start, end));
+  // Over tables: visual order, never across cells (see tableSafeEnds).
+  ({ start, end } = tableSafeEnds(doc, start, end));
+  if (start.blockId === end.blockId && start.offset >= end.offset) {
+    return { doc, selection: collapsed(start) };
+  }
   const si = findBlockIndex(doc, start.blockId);
   const ei = findBlockIndex(doc, end.blockId);
   // Snap endpoints out of any mention run they bisect, so a partial selection (or
@@ -177,32 +266,34 @@ export function deleteRange(doc: RichDoc, range: Range): { doc: RichDoc; selecti
     : sliceInlines(endBlock.inlines, end.offset, blockLength(endBlock));
   const selection = collapsed({ blockId: startBlock.id, offset: startVoid ? 0 : start.offset });
   // Merge only within one body: never across containers or table cells.
-  const { body } = resolveTree(doc.blocks);
+  const tree = resolveTree(doc.blocks);
+  const { body } = tree;
   const merge =
     si === ei || (body[si] === body[ei] && !isContainer(endBlock) && !isTextless(startBlock));
+  // "Between" the ends is visual (a table's cells row-major, over-cap content
+  // after it): document order alone would reach into unrelated cells.
+  const rank = doc.blocks.some((b) => b.type === 'table') ? visualRanks(doc.blocks, tree) : null;
+  const between = rank
+    ? (k: number) => rank[k] > rank[si] && rank[k] < rank[ei]
+    : (k: number) => k > si && k < ei;
 
   if (!merge) {
     // Keep the containers that enclose the end block; everything else between goes.
     const enclosing = new Set(parentChain(doc, endBlock.id));
-    const kept = doc.blocks
-      .slice(si + 1, ei)
-      .filter((b) => enclosing.has(b.id))
-      .map((b) => (blockLength(b) > 0 ? { ...b, inlines: [{ text: '', marks: [] }] } : b));
     const startTrim: Block = startVoid
       ? withBody(createBlock('paragraph', '', { id: startBlock.id }), startBlock)
       : isTextless(startBlock)
         ? startBlock
         : { ...startBlock, inlines: normalizeInlines(startInlines) };
-    const endTrim: Block[] = endVoid
-      ? []
-      : [{ ...endBlock, inlines: normalizeInlines(endInlines) }];
-    const blocks = [
-      ...doc.blocks.slice(0, si),
-      startTrim,
-      ...kept,
-      ...endTrim,
-      ...doc.blocks.slice(ei + 1),
-    ];
+    const blocks: Block[] = [];
+    doc.blocks.forEach((b, k) => {
+      if (k === si) blocks.push(startTrim);
+      else if (k === ei) {
+        if (!endVoid) blocks.push({ ...endBlock, inlines: normalizeInlines(endInlines) });
+      } else if (!between(k)) blocks.push(b);
+      else if (enclosing.has(b.id))
+        blocks.push(blockLength(b) > 0 ? { ...b, inlines: [{ text: '', marks: [] }] } : b);
+    });
     return { doc: { blocks }, selection };
   }
 
@@ -223,8 +314,11 @@ export function deleteRange(doc: RichDoc, range: Range): { doc: RichDoc; selecti
       startBlock,
     );
   }
-  const blocks = doc.blocks.slice();
-  blocks.splice(si, ei - si + 1, survivor);
+  const blocks: Block[] = [];
+  doc.blocks.forEach((b, k) => {
+    if (k === si) blocks.push(survivor);
+    else if (k !== ei && !between(k)) blocks.push(b);
+  });
   return { doc: { blocks }, selection };
 }
 

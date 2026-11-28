@@ -388,6 +388,35 @@ export function overflowUnits(blocks: Block[], tree: Tree, tableIdx: number): [n
   return runs;
 }
 
+/**
+ * INTERNAL. Each block's position in VISUAL (reading) order: document order,
+ * except a table's subtree reads cell by cell row-major (document order within a
+ * cell), then its over-cap content (see `overflowUnits`). A hidden block (stale
+ * cell) takes its table's rank, so it goes and stays with the table. Equals the
+ * index for a doc without tables.
+ */
+export function visualRanks(blocks: Block[], tree: Tree): number[] {
+  const rank: number[] = new Array(blocks.length).fill(-1);
+  let n = 0;
+  const walk = (from: number, to: number) => {
+    for (let i = from; i < to; ) {
+      rank[i] = n++;
+      if (blocks[i].type !== 'table') {
+        i += 1;
+        continue;
+      }
+      const end = endIn(tree.depth, i);
+      const units = cellUnits(tree, i);
+      for (const c of gridCells(blocks[i])) for (const [s, e] of units.get(c) ?? []) walk(s, e);
+      for (const [s, e] of overflowUnits(blocks, tree, i)) walk(s, e);
+      for (let k = i + 1; k < end; k += 1) if (rank[k] === -1) rank[k] = rank[i];
+      i = end;
+    }
+  };
+  walk(0, blocks.length);
+  return rank;
+}
+
 /** Indexes of table `tableIdx`'s direct children in cell `cellKey`, in document order. */
 export function cellBlocks(doc: RichDoc, tableIdx: number, cellKey: string): number[] {
   const tree = resolveTree(doc.blocks);

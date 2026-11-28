@@ -526,9 +526,9 @@ describe('container-aware selection', () => {
     const virt = q(root, 'aside > p');
     expect(pointFromDom(root, virt, 0)).toBeNull();
     expect(pointFromDom(root, q(root, 'aside'), 0)).toBeNull();
-    expect(emptyContainerAt(root, virt)).toBe('e');
-    expect(emptyContainerAt(root, q(root, 'aside'))).toBe('e');
-    expect(emptyContainerAt(root, q(root, '#t-body > p'))).toBe('t');
+    expect(emptyContainerAt(root, virt)).toEqual({ id: 'e' });
+    expect(emptyContainerAt(root, q(root, 'aside'))).toEqual({ id: 'e' });
+    expect(emptyContainerAt(root, q(root, '#t-body > p'))).toEqual({ id: 't' });
     expect(emptyContainerAt(root, q(root, '[data-block-id="t"]'))).toBeNull();
     root.remove();
   });

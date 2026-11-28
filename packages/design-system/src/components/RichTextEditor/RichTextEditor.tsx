@@ -14,6 +14,7 @@ import {
 import { flushSync } from 'react-dom';
 import clsx from 'clsx';
 import type {
+  Block,
   CalloutTone,
   RichDoc,
   Range as RichRange,
@@ -25,6 +26,9 @@ import { nextId, createBlock } from '../RichText/engine/model';
 import {
   calloutTone,
   degradeContainers,
+  gridIds,
+  idList,
+  isCellOf,
   isContainer,
   parentChain,
 } from '../RichText/engine/containers';
@@ -78,6 +82,10 @@ import {
   blockOwnText,
   emptyContainerAt,
   virtualParagraphOf,
+  cellElementAt,
+  blockWithin,
+  caretOnEdgeLine,
+  type EmptyBox,
 } from './selection';
 import { applyInput, voidDelete } from './input';
 import { matchBlockRule, applyBlockRule } from './inputRules';
@@ -117,6 +125,7 @@ import {
   removeBlockUnit,
   insertEmptyBlockBelow,
 } from '../RichText/engine/blockUnit';
+import { addRow } from '../RichText/engine/table';
 import { RichTextBlockControls } from './RichTextBlockControls';
 import { RichTextAttachmentConfig } from './RichTextAttachmentConfig';
 import { RichTextCalloutIconPicker } from './RichTextCalloutIconPicker';
@@ -244,32 +253,86 @@ function placeCaret(root: HTMLElement, pending: { range: RichRange; afterVoid: s
   sel?.addRange(r);
 }
 
-// Give blocks new in `result.doc` (not in `known`) ids from `newId`, moving the caret with them.
+// Give blocks new in `result.doc` (not in any of `before`) ids from `newId`, moving the caret
+// with them. A table's new row / column ids (not in that table in `before`: addRow, createTable
+// — per-session counters that collide between peers) are renamed the same way, and its
+// children's `cell` keys and `colWidths` keys follow.
 function renameNewBlocks(
   result: { doc: RichDoc; selection: RichRange },
-  known: ReadonlySet<string>,
+  before: readonly RichDoc[],
   newId: () => string,
 ): { doc: RichDoc; selection: RichRange; renamed: Map<string, string> | null } {
+  const known = new Set(before.flatMap((d) => d.blocks.map((b) => b.id)));
+  const knownAxis = new Map<string, Set<string>>(); // table id → its row and column ids
+  for (const d of before)
+    for (const b of d.blocks)
+      if (b.type === 'table') {
+        const ids = knownAxis.get(b.id) ?? new Set<string>();
+        for (const x of [...idList(b.rowIds), ...idList(b.colIds)]) ids.add(x);
+        knownAxis.set(b.id, ids);
+      }
   const renamed = new Map<string, string>();
+  // Old table id → its axis renames, and its row / column id sets (to split cell keys).
+  const axes = new Map<
+    string,
+    { map: Map<string, string>; rows: Set<string>; cols: Set<string> }
+  >();
   const blocks = result.doc.blocks.map((b) => {
-    if (known.has(b.id)) return b;
-    const id = newId();
-    renamed.set(b.id, id);
-    return { ...b, id };
+    let out = b;
+    if (!known.has(b.id)) {
+      const id = newId();
+      renamed.set(b.id, id);
+      out = { ...b, id };
+    }
+    if (b.type !== 'table') return out;
+    const had = knownAxis.get(b.id);
+    const map = new Map<string, string>();
+    const rename = (v: unknown) =>
+      Array.isArray(v)
+        ? v.map((x) => {
+            if (typeof x !== 'string' || had?.has(x)) return x;
+            if (!map.has(x)) map.set(x, newId());
+            return map.get(x)!;
+          })
+        : v;
+    const rowIds = rename(b.rowIds) as Block['rowIds'];
+    const colIds = rename(b.colIds) as Block['colIds'];
+    if (!map.size) return out;
+    axes.set(b.id, { map, rows: new Set(idList(b.rowIds)), cols: new Set(idList(b.colIds)) });
+    out = { ...out, rowIds, colIds };
+    if (b.colWidths && typeof b.colWidths === 'object')
+      out.colWidths = Object.fromEntries(
+        Object.entries(b.colWidths).map(([c, w]) => [map.get(c) ?? c, w]),
+      );
+    return out;
   });
-  if (!renamed.size) return { ...result, renamed: null };
+  if (!renamed.size && !axes.size) return { ...result, renamed: null };
+  // `cell` of a child of a table whose axes were renamed: split at the ':' that names a row × column.
+  const recell = (axis: NonNullable<ReturnType<typeof axes.get>>, cell: string): string => {
+    for (let k = cell.indexOf(':'); k !== -1; k = cell.indexOf(':', k + 1)) {
+      const r = cell.slice(0, k);
+      const c = cell.slice(k + 1);
+      if (axis.rows.has(r) && axis.cols.has(c))
+        return `${axis.map.get(r) ?? r}:${axis.map.get(c) ?? c}`;
+    }
+    return cell;
+  };
   const move = (p: Point): Point => ({ ...p, blockId: renamed.get(p.blockId) ?? p.blockId });
   return {
     // A renamed container's children follow it.
     doc: {
-      blocks: blocks.map((b) =>
-        b.parent !== undefined && renamed.has(b.parent)
-          ? { ...b, parent: renamed.get(b.parent) }
-          : b,
-      ),
+      blocks: blocks.map((b) => {
+        if (b.parent === undefined) return b;
+        const axis = axes.get(b.parent);
+        const parent = renamed.get(b.parent);
+        if (!parent && !(axis && b.cell !== undefined)) return b;
+        const next = { ...b, parent: parent ?? b.parent };
+        if (axis && b.cell !== undefined) next.cell = recell(axis, b.cell);
+        return next;
+      }),
     },
     selection: { anchor: move(result.selection.anchor), focus: move(result.selection.focus) },
-    renamed,
+    renamed: renamed.size ? renamed : null,
   };
 }
 
@@ -498,13 +561,11 @@ function toggleInList(marks: Mark[], mark: Mark): Mark[] {
  * user's own keystroke / paste — one commit, one undo step. Null when the
  * container is no longer in the model (a stale DOM): nothing to attach a child to.
  */
-function withEmptyChild(
-  doc: RichDoc,
-  containerId: string,
-): { doc: RichDoc; range: RichRange } | null {
-  const at = doc.blocks.findIndex((b) => b.id === containerId);
-  if (at < 0) return null;
-  const child = createBlock('paragraph', '', { parent: containerId });
+function withEmptyChild(doc: RichDoc, box: EmptyBox): { doc: RichDoc; range: RichRange } | null {
+  const at = doc.blocks.findIndex((b) => b.id === box.id);
+  // An empty cell's first block: `parent` + `cell` (the cell must still exist).
+  if (at < 0 || (box.cell !== undefined && !isCellOf(doc.blocks[at], box.cell))) return null;
+  const child = createBlock('paragraph', '', { parent: box.id, cell: box.cell });
   const blocks = doc.blocks.slice();
   blocks.splice(at + 1, 0, child);
   return { doc: { blocks }, range: collapsedRange(child.id) };
@@ -513,10 +574,10 @@ function withEmptyChild(
 /** Typing `text` in an empty container's virtual paragraph (see `withEmptyChild`). */
 function typeIntoEmptyContainer(
   doc: RichDoc,
-  containerId: string,
+  box: EmptyBox,
   text: string,
 ): { doc: RichDoc; selection: RichRange } | null {
-  const m = withEmptyChild(doc, containerId);
+  const m = withEmptyChild(doc, box);
   return m && insertText(m.doc, m.range.anchor, text);
 }
 
@@ -527,8 +588,8 @@ function caretFor(doc: RichDoc, id: string, last: RichRange | null): RichRange {
   return collapsedRange(doc.blocks[i + 1]?.id ?? id);
 }
 
-/** The empty container whose virtual paragraph holds the DOM selection, or null. */
-function emptyContainerAtSelection(root: HTMLElement): string | null {
+/** The empty container (or table cell) whose virtual paragraph holds the DOM selection, or null. */
+function emptyContainerAtSelection(root: HTMLElement): EmptyBox | null {
   const node = root.ownerDocument.getSelection()?.anchorNode;
   return node ? emptyContainerAt(root, node) : null;
 }
@@ -962,10 +1023,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         let afterVoid = options?.caretAfterVoid ?? null;
         renamedRef.current = null;
         if (newId) {
-          const known = new Set(
-            [...latest.current.value.blocks, ...liveDocRef.current.blocks].map((b) => b.id),
-          );
-          const r = renameNewBlocks(edit, known, newId);
+          const r = renameNewBlocks(edit, [latest.current.value, liveDocRef.current], newId);
           result = r;
           renamedRef.current = r.renamed;
           if (afterVoid) afterVoid = r.renamed?.get(afterVoid) ?? afterVoid;
@@ -1053,11 +1111,12 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         // A removal that empties the doc creates its fresh paragraph here.
         const newId = sync.current.createBlockId;
         if (newId) {
-          const known = new Set(
-            [...latest.current.value.blocks, ...liveDocRef.current.blocks].map((b) => b.id),
-          );
           const p = { blockId: doc.blocks[0].id, offset: 0 };
-          doc = renameNewBlocks({ doc, selection: { anchor: p, focus: p } }, known, newId).doc;
+          doc = renameNewBlocks(
+            { doc, selection: { anchor: p, focus: p } },
+            [latest.current.value, liveDocRef.current],
+            newId,
+          ).doc;
         }
         reconcile();
         sync.current.onEdit?.({ kind: 'silent' });
@@ -1463,12 +1522,27 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             if (typed) commit(typed, e.inputType.startsWith('insertFrom') ? 'other' : 'type');
             return;
           }
+          // In an empty table cell, Enter makes the cell's first two blocks (it
+          // stays in the cell); Backspace does nothing (cells never merge).
+          if (box?.cell !== undefined && /^(insertParagraph|insertLineBreak)$/.test(e.inputType)) {
+            e.preventDefault();
+            const m = withEmptyChild(doc, box);
+            const split = m && applyInput(m.doc, m.range, e.inputType, null);
+            if (split) commit(split, 'other');
+            return;
+          }
           // Enter there leaves the container (a paragraph after it); Backspace
           // removes it (an empty callout leaves an empty paragraph behind).
-          if (box && /^(insertParagraph|delete(Content|Word)Backward)$/.test(e.inputType)) {
+          if (
+            box?.cell === undefined &&
+            box &&
+            /^(insertParagraph|delete(Content|Word)Backward)$/.test(e.inputType)
+          ) {
             e.preventDefault();
             commit(
-              e.inputType === 'insertParagraph' ? runExitContainer(doc, box) : runUnwrap(doc, box),
+              e.inputType === 'insertParagraph'
+                ? runExitContainer(doc, box.id)
+                : runUnwrap(doc, box.id),
               'other',
             );
             return;
@@ -1811,8 +1885,14 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           const inCode = b?.type === 'code_block' && sel.anchor.blockId === sel.focus.blockId;
           if (inCode) codeSelRef.current = sel;
           setCodeBlockId(inCode ? b.id : null);
-          setCaretInList(!!b && isListItem(b));
-        }
+          // A table cell captures Tab too (cell navigation), like a list item.
+          setCaretInList(
+            (!!b && isListItem(b)) ||
+              (!!root &&
+                !!cellElementAt(root, root.ownerDocument.getSelection()?.anchorNode ?? null)),
+          );
+        } else if (root && emptyContainerAtSelection(root)?.cell !== undefined)
+          setCaretInList(true);
         if (toolbarOn) {
           setSelection(sel);
           if (sel != null) lastSelectionRef.current = sel;
@@ -1983,6 +2063,109 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       };
     }, [readOnly, usesShell, imageFigureIdAt]);
 
+    // Table cell navigation (DS-97), read from the DOM — it IS the visual order:
+    // cells row-major, a cell's blocks top to bottom, over-cap content after the
+    // table outside every [data-cell] (so ordinary blocks, never cells). Tab /
+    // Shift+Tab: next / previous cell (Tab in the last cell adds a row); arrows at
+    // a cell's edge: the neighbouring cell, or out of the table. True = key taken.
+    const tableKey = useCallback(
+      (e: React.KeyboardEvent<HTMLDivElement>, range: RichRange | null): boolean => {
+        const root = rootRef.current;
+        const sel = root?.ownerDocument.getSelection();
+        const node = sel?.anchorNode;
+        if (!root || !sel || !node || e.metaKey || e.ctrlKey || e.altKey) return false;
+        const cell = cellElementAt(root, node);
+        const box = cell?.closest<HTMLElement>('[data-table]');
+        const tableId = box?.getAttribute('data-container-id');
+        if (!cell || !box || !tableId) return false;
+        const cells = Array.from(box.querySelectorAll<HTMLElement>('[data-cell]'));
+        const at = cells.indexOf(cell);
+        const lengthOf = (el: Element) => {
+          const b = value.blocks.find((x) => x.id === el.getAttribute('data-block-id'));
+          return b && el.tagName !== 'FIGURE' ? blockLength(b) : 0;
+        };
+        // Caret at the start / end of block element `el`.
+        const toBlock = (el: Element, end: boolean) =>
+          writeSelection(
+            root,
+            collapsedRange(el.getAttribute('data-block-id')!, end ? lengthOf(el) : 0),
+          );
+        // Caret at the start / end of a cell; an empty one: its virtual paragraph.
+        const toCell = (target: Element, end: boolean) => {
+          const el = blockWithin(target, end ? 'last' : 'first');
+          if (el) return toBlock(el, end);
+          const v = virtualParagraphOf(target);
+          if (!v) return;
+          const r = root.ownerDocument.createRange();
+          r.setStart(v, 0);
+          sel.removeAllRanges();
+          sel.addRange(r);
+        };
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          const next = cells[at + (e.shiftKey ? -1 : 1)];
+          if (next) toCell(next, false);
+          else if (!e.shiftKey) {
+            const t = value.blocks.find((b) => b.id === tableId);
+            const rows = t ? gridIds(t).rows : [];
+            if (rows.length)
+              commit(addRow(value, tableId, rows[rows.length - 1], 'below'), 'other');
+          }
+          return true;
+        }
+        const back = e.key === 'ArrowUp' || e.key === 'ArrowLeft';
+        const vertical = e.key === 'ArrowUp' || e.key === 'ArrowDown';
+        if (!vertical && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return false;
+        if (e.shiftKey || (range && !isCollapsed(range))) return false;
+        // Only at the cell's edge in the arrow's direction (a virtual paragraph is both).
+        const blockEl = range
+          ? root.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(range.anchor.blockId)}"]`)
+          : null;
+        if (blockEl) {
+          if (blockEl !== blockWithin(cell, back ? 'first' : 'last')) return false;
+          const edge = vertical
+            ? blockEl.tagName === 'FIGURE' ||
+              caretOnEdgeLine(blockEl, node, sel.anchorOffset, back ? 'up' : 'down')
+            : range!.anchor.offset === (back ? 0 : lengthOf(blockEl));
+          if (!edge) return false;
+        } else if (!virtualParagraphOf(cell)) return false;
+        let target: Element | undefined;
+        if (!vertical) target = cells[at + (back ? -1 : 1)];
+        else {
+          const tr = cell.parentElement!;
+          const trs = Array.from(
+            box.querySelectorAll(':scope > [data-table-scroll] > table > * > tr'),
+          );
+          target =
+            trs[trs.indexOf(tr) + (back ? -1 : 1)]?.children[Array.from(tr.children).indexOf(cell)];
+        }
+        if (target) {
+          e.preventDefault();
+          toCell(target, back);
+          return true;
+        }
+        // Past the first / last cell sideways: the browser's caret move.
+        if (!vertical) return false;
+        // Out of the table: the nearest visible block before / after it.
+        const side = back ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+        const outside = Array.from(root.querySelectorAll<HTMLElement>('[data-block-id]')).filter(
+          (el) =>
+            !box.contains(el) &&
+            !el.contains(box) &&
+            !el.closest('[hidden]') &&
+            (box.compareDocumentPosition(el) & side) !== 0,
+        );
+        const to = back ? outside[outside.length - 1] : outside[0];
+        if (to) toBlock(to, back);
+        else if (back) return false;
+        // Nothing below the table: an empty paragraph after it, the caret in it.
+        else commit(insertEmptyBlockBelow(value, tableId), 'other');
+        e.preventDefault();
+        return true;
+      },
+      [value, commit],
+    );
+
     const onKeyDown = useCallback(
       (e: React.KeyboardEvent<HTMLDivElement>) => {
         if (readOnly) return;
@@ -2014,7 +2197,15 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         // handling against the text caret behind them.
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return;
         const range = readSelection(root);
-        if (!range) return;
+        if (!range) {
+          // An empty table cell's virtual paragraph: only cell navigation applies.
+          if (emptyContainerAtSelection(root)?.cell === undefined) return;
+          const escaped = escapeTabRef.current;
+          if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key))
+            setEscapeArmed(e.key === 'Escape');
+          if (!(e.key === 'Tab' && escaped)) tableKey(e, null);
+          return;
+        }
         if (controlsOn) {
           const caretBlock = range.anchor.blockId;
           if (mod && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
@@ -2188,6 +2379,9 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           return;
         }
 
+        // In a table cell: Tab / Shift+Tab and arrows at a cell edge move between cells.
+        if (tableKey(e, range)) return;
+
         // Tab / Shift+Tab indent/outdent — only inside a list, so Tab still
         // moves focus out of the editor everywhere else (keyboard a11y).
         if (e.key === 'Tab' && inList) {
@@ -2230,6 +2424,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         applyVoidDelete,
         setEscapeArmed,
         toggleOpenNow,
+        tableKey,
       ],
     );
 
@@ -2238,7 +2433,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // In an empty container's virtual paragraph there is no model point: `box`
     // names the container instead, and the composed text becomes its first child.
     const compositionRef = useRef<
-      { range: RichRange; before: string; box?: undefined } | { box: string } | null
+      { range: RichRange; before: string; box?: undefined } | { box: EmptyBox } | null
     >(null);
     const onCompositionStart = useCallback(() => {
       isComposingRef.current = true;
@@ -2262,7 +2457,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           // The browser composed into the virtual paragraph. Commit its text; the
           // re-render replaces the virtual paragraph (stray text and all) with the
           // real child.
-          const el = root.querySelector(`[data-container-id="${CSS.escape(snap.box)}"]`);
+          const box = `[data-container-id="${CSS.escape(snap.box.id)}"]`;
+          const el = root.querySelector(
+            snap.box.cell === undefined ? box : `${box} [data-cell="${CSS.escape(snap.box.cell)}"]`,
+          );
           const text = (el && virtualParagraphOf(el)?.textContent) || '';
           const typed = text ? typeIntoEmptyContainer(value, snap.box, text) : null;
           if (typed) commit(typed, 'type');

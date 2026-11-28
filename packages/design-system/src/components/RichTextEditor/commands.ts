@@ -19,6 +19,7 @@ import {
   deleteRange,
   insertText,
   snapCalloutEnds,
+  tableSafeEnds,
 } from '../RichText/engine/transforms';
 import { insertVoidBlock, isVoidBlock } from '../RichText/engine/attachment';
 import {
@@ -45,7 +46,9 @@ import {
   parentIndexes,
   resolveTree,
   subtreeEnd,
+  textDescendant,
   unwrapContainer,
+  visualRanks,
   withBody,
 } from '../RichText/engine/containers';
 
@@ -720,11 +723,14 @@ export function selectionSlice(
   hidden: (toggleId: string) => boolean,
 ): { doc: RichDoc; text: string; whole: string[] } {
   const ord = orderedRange(doc, range);
-  const { start, end } = snapCalloutEnds(doc, ord.start, ord.end);
+  const snapped = snapCalloutEnds(doc, ord.start, ord.end);
+  // Over tables: the span every range edit acts on (see tableSafeEnds).
+  const { start, end } = tableSafeEnds(doc, snapped.start, snapped.end);
   let si = findBlockIndex(doc, start.blockId);
   const ei = findBlockIndex(doc, end.blockId);
   if (si === -1 || ei === -1) return { doc: { blocks: [] }, text: '', whole: [] };
-  const { parent } = resolveTree(doc.blocks);
+  const tree = resolveTree(doc.blocks);
+  const { parent } = tree;
   const whole: string[] = [];
   const last = doc.blocks[ei];
   const atEnd = end.offset === blockLength(last);
@@ -766,10 +772,44 @@ export function selectionSlice(
   }
   // A callout taken whole brings its trailing text-less blocks (cut removes them too).
   for (const id of whole) stop = Math.max(stop, subtreeEnd(doc, findBlockIndex(doc, id)));
-  const sliced = doc.blocks.slice(si, stop).map((b, k) => {
+  // Over tables, what lies visually between the ends (a cell's blocks are
+  // interleaved with other cells' in the flat list; over-cap content reads after
+  // the table), in visual order; a container taken whole comes with its subtree.
+  let picked = Array.from({ length: stop - si }, (_, k) => si + k);
+  if (doc.blocks.some((b) => b.type === 'table')) {
+    const rank = visualRanks(doc.blocks, tree);
+    // A table an end sits in, with all of its text in range, is taken whole
+    // (visual first / last text: a table's cells read row-major).
+    doc.blocks.forEach((b, t) => {
+      if (b.type !== 'table' || tree.hidden[t] || whole.includes(b.id)) return;
+      const e = subtreeEnd(doc, t);
+      if (!(s0 > t && s0 < e) && !(ei > t && ei < e)) return;
+      const f = textDescendant(doc.blocks, tree, t, false);
+      const l = textDescendant(doc.blocks, tree, t, true);
+      if (
+        f !== -1 &&
+        (rank[s0] < rank[f] || (s0 === f && start.offset === 0)) &&
+        (rank[ei] > rank[l] || (ei === l && atEnd))
+      )
+        whole.push(b.id);
+    });
+    const inWhole = whole.map((id) => {
+      const w = findBlockIndex(doc, id);
+      return [w, subtreeEnd(doc, w)] as const;
+    });
+    picked = doc.blocks
+      .map((_, k) => k)
+      .filter(
+        (k) =>
+          (rank[k] >= rank[s0] && rank[k] <= rank[ei]) || inWhole.some(([w, e]) => k >= w && k < e),
+      )
+      .sort((x, y) => rank[x] - rank[y] || x - y);
+  }
+  const sliced = picked.map((i) => {
+    const b = doc.blocks[i];
     if (isVoidBlock(b) || isTextless(b)) return b;
-    const from = k === 0 ? start.offset : 0;
-    const to = si + k === ei ? end.offset : blockLength(b);
+    const from = i === s0 ? start.offset : 0;
+    const to = i === ei ? end.offset : blockLength(b);
     return { ...b, inlines: normalizeInlines(sliceInlines(b.inlines, from, to)) };
   });
   const first = sliced[0];
