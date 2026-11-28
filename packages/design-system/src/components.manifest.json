@@ -910,7 +910,8 @@
       "Button",
       "CircularProgress",
       "CodeBlock",
-      "Tooltip"
+      "Tooltip",
+      "VisuallyHidden"
     ],
     "composedBy": [
       "RichTextEditor"
@@ -1255,6 +1256,7 @@
       "Heatmap",
       "LaneChart",
       "LiveRegion",
+      "RichText",
       "RichTextEditor",
       "ScatterChart",
       "StagePath",

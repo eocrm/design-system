@@ -11,6 +11,7 @@ import { textColorVar, bgColorVar } from './colorMarks';
 import { isListItem, effectiveDepths } from './listDepths';
 import { attachmentIsImage } from './attachment';
 import { MARK_ORDER } from './marks';
+import { calloutIcon, calloutTone, isContainer, resolveTree } from './containers';
 
 /** Wrap an already-escaped HTML string in one mark's tag. */
 function wrapMark(type: MarkType, mark: Mark, inner: string): string {
@@ -62,20 +63,21 @@ function inlineRun(run: Inline): string {
   return html;
 }
 
-const inlines = (block: Block): string => block.inlines.map(inlineRun).join('');
+/** INTERNAL. A block's inline content as HTML (also used for toMarkdown's `<summary>`). */
+export const inlines = (block: Block): string => block.inlines.map(inlineRun).join('');
 
 /** Serialize a contiguous run of list items starting at `start` (its base depth). */
-function listHtml(blocks: Block[], start: number, eff: number[]): [string, number] {
+function listHtml(blocks: Block[], start: number, end: number, eff: number[]): [string, number] {
   const base = eff[start];
   const checklist = blocks[start].type === 'checklist_item';
   const tag = blocks[start].type === 'ordered_item' ? 'ol' : 'ul';
   const items: string[] = [];
   let i = start;
-  while (i < blocks.length && isListItem(blocks[i])) {
+  while (i < end && isListItem(blocks[i])) {
     const d = eff[i];
     if (d < base) break;
     if (d > base) {
-      const [child, next] = listHtml(blocks, i, eff);
+      const [child, next] = listHtml(blocks, i, end, eff);
       if (items.length > 0) {
         items[items.length - 1] = items[items.length - 1].replace(/<\/li>$/, `${child}</li>`);
       }
@@ -147,16 +149,44 @@ function blockHtml(block: Block): string {
  * const html = toHtml(doc); // '<h2>Title</h2><p>Hello <strong>world</strong></p>'
  */
 export function toHtml(doc: RichDoc): string {
-  const eff = effectiveDepths(doc.blocks);
+  return seqHtml(
+    doc.blocks,
+    0,
+    doc.blocks.length,
+    effectiveDepths(doc.blocks),
+    resolveTree(doc.blocks).depth,
+  );
+}
+
+/** Serialize the sibling sequence `[start, end)`; a container recurses into its subtree. */
+function seqHtml(
+  blocks: Block[],
+  start: number,
+  end: number,
+  eff: number[],
+  depth: number[],
+): string {
   let out = '';
-  let i = 0;
-  while (i < doc.blocks.length) {
-    if (isListItem(doc.blocks[i])) {
-      const [html, next] = listHtml(doc.blocks, i, eff);
+  let i = start;
+  while (i < end) {
+    const b = blocks[i];
+    if (isListItem(b)) {
+      const [html, next] = listHtml(blocks, i, end, eff);
       out += html;
       i = next;
+    } else if (isContainer(b)) {
+      let stop = i + 1;
+      while (stop < end && depth[stop] > depth[i]) stop += 1;
+      const body = seqHtml(blocks, i + 1, stop, eff, depth);
+      if (b.type === 'callout') {
+        const icon = calloutIcon(b.icon);
+        out += `<aside data-callout data-tone="${calloutTone(b.tone)}"${icon ? ` data-icon="${escapeAttr(icon)}"` : ''}>${body}</aside>`;
+      } else {
+        out += `<details data-toggle${b.defaultOpen ? ' open' : ''}><summary>${inlines(b)}</summary>${body}</details>`;
+      }
+      i = stop;
     } else {
-      out += blockHtml(doc.blocks[i]);
+      out += blockHtml(b);
       i += 1;
     }
   }

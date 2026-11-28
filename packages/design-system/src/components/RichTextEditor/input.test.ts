@@ -216,3 +216,31 @@ describe('voidDelete', () => {
     expect(voidDelete(solo, 'v', 'before', 'backward')).toBeNull();
   });
 });
+
+describe('applyInput at container edges', () => {
+  const blk = (id: string, type: 'paragraph' | 'callout', text = '', parent?: string) =>
+    createBlock(type, text, { id, parent });
+  const at0 = (id: string) => ({
+    anchor: { blockId: id, offset: 0 },
+    focus: { blockId: id, offset: 0 },
+  });
+  it('Enter on an empty last child exits; Shift+Enter (line break) does not', () => {
+    const d: RichDoc = {
+      blocks: [
+        blk('c', 'callout'),
+        blk('a', 'paragraph', 'a', 'c'),
+        blk('e', 'paragraph', '', 'c'),
+      ],
+    };
+    expect(applyInput(d, at0('e'), 'insertParagraph', null)!.doc.blocks[2].parent).toBeUndefined();
+    expect(applyInput(d, at0('e'), 'insertLineBreak', null)!.doc.blocks).toHaveLength(4);
+  });
+  it('Backspace (char or word) in an empty only child unwraps', () => {
+    const d: RichDoc = { blocks: [blk('c', 'callout'), blk('e', 'paragraph', '', 'c')] };
+    for (const t of ['deleteContentBackward', 'deleteWordBackward']) {
+      expect(applyInput(d, at0('e'), t, null)!.doc.blocks.map((b) => b.type)).toEqual([
+        'paragraph',
+      ]);
+    }
+  });
+});

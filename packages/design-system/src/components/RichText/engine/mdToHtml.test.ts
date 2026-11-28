@@ -49,3 +49,81 @@ describe('mdToHtml — inline', () => {
     );
   });
 });
+
+describe('mdToHtml — hostile nesting depth', () => {
+  const run = (md: string) => {
+    let html = '';
+    expect(() => {
+      html = mdToHtml(md);
+    }).not.toThrow();
+    return html;
+  };
+
+  it('blockquote `>` x20000 keeps the text', () => {
+    expect(run('>'.repeat(20_000) + ' deep text')).toContain('deep text');
+  });
+
+  it('a list indented one more space per line (5000 lines) keeps every item', () => {
+    const md = Array.from({ length: 5000 }, (_, i) => `${' '.repeat(i)}- item${i}`).join('\n');
+    const html = run(md);
+    expect(html).toContain('item0<');
+    expect(html).toContain('item4999');
+  });
+
+  it('nested <details> x5000 keeps the text', () => {
+    const md = '<details>\n'.repeat(5000) + 'deep text\n' + '</details>\n'.repeat(5000);
+    expect(run(md)).toContain('deep text');
+  });
+
+  it('nested GitHub alerts keep the text', () => {
+    const md = '> [!NOTE]\n' + '> '.repeat(5000) + '> [!NOTE]\n> deep text';
+    expect(run('> [!NOTE]\n'.repeat(1) + '>'.repeat(5000) + ' deep text')).toContain('deep text');
+    expect(run(md)).toContain('deep text');
+  });
+
+  it('keeps structure below the cap (60 nested quotes)', () => {
+    const html = run('>'.repeat(60) + ' x');
+    expect(html.match(/<blockquote>/g)).toHaveLength(60);
+  });
+});
+
+describe('pre-push r1: raw <summary> passthrough', () => {
+  it.each([
+    'plaintext',
+    'xmp',
+    'textarea',
+    'style',
+    'script',
+    'title',
+    'iframe',
+    'noembed',
+    'noframes',
+    'noscript',
+  ])('<%s> inside a summary is escaped, not passed through', (tag) => {
+    const html = mdToHtml(`<details>\n<summary><${tag}>x</summary>\n\nbody\n\n</details>\n\nafter`);
+    expect(html).not.toMatch(new RegExp(`<${tag}`, 'i'));
+    expect(html).toContain(`&lt;${tag}>x</summary>`);
+    expect(html).toContain('<p>after</p>');
+  });
+  it('keeps plain inline formatting tags', () => {
+    expect(
+      mdToHtml('<details>\n<summary>a <b>b</b> <a href="/x">c</a><!-- d</summary>\n</details>'),
+    ).toContain('<summary>a <b>b</b> <a href="/x">c</a>&lt;!-- d</summary>');
+  });
+  it('<b/> opens bold in HTML, so it is closed at the summary end and never leaks', () => {
+    const html = mdToHtml('<details>\n<summary>s <b/>x</summary>\n\nbody\n\n</details>\n\nafter');
+    expect(html).toContain('<summary>s <b/>x</b></summary>');
+    expect(html).toMatch(/<p>body<\/p>/);
+    expect(html).toContain('<p>after</p>');
+  });
+  it('closes inline tags still open at the summary end', () => {
+    const html = mdToHtml(
+      '<details>\n<summary>s <a href="https://e.x"><b>open</summary>\n\nbody\n\n</details>\n\nafter',
+    );
+    expect(html).toContain('<summary>s <a href="https://e.x"><b>open</b></a></summary>');
+    // A stray close tag with nothing open is dropped, not emitted.
+    expect(mdToHtml('<details>\n<summary>a</b> c</summary>\n</details>')).toContain(
+      '<summary>a c</summary>',
+    );
+  });
+});

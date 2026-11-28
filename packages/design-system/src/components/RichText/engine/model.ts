@@ -5,6 +5,9 @@
  * types (`bullet_item`, `ordered_item`, `checklist_item`) accept a `depth` for
  * nesting, and `checklist_item` also carries `checked`. `code_block` may carry a
  * `language`. `attachment` and `divider` are void blocks (no editable text).
+ * `callout` and `toggle` are containers: their body is the blocks that follow
+ * them with `parent` set to their id (a `toggle` also holds its summary line in
+ * `inlines`; a `callout` holds no text itself).
  */
 export type BlockType =
   | 'paragraph'
@@ -15,7 +18,15 @@ export type BlockType =
   | 'code_block'
   | 'attachment'
   | 'divider'
-  | 'checklist_item';
+  | 'checklist_item'
+  | 'callout'
+  | 'toggle';
+
+/**
+ * Colour tone of a `callout` block (Alert's tone colours; `neutral` = a muted
+ * surface with a lightbulb). Absent on the block = `'info'`.
+ */
+export type CalloutTone = 'info' | 'success' | 'warning' | 'danger' | 'neutral';
 
 /**
  * All supported inline mark types. `link` carries `href`; `mention` carries `id` + `label`;
@@ -55,11 +66,27 @@ export interface Inline {
   marks: Mark[];
 }
 
-/** One line-level block. Lists are flat items addressed by `depth` (no tree). */
+/**
+ * One line-level block. Lists are flat items addressed by `depth` (no tree);
+ * containers nest via `parent`, with descendants following their container
+ * contiguously in document order.
+ */
 export interface Block {
   /** Stable id → React keys + position stability. */
   id: string;
   type: BlockType;
+  /**
+   * Id of the containing container block (`callout` / `toggle`). Absent = top
+   * level. A `parent` that doesn't resolve is read as top level (tolerant view,
+   * see `containers.ts`), never repaired in place.
+   */
+  parent?: string;
+  /** Callout tone, only for `type: 'callout'`. Absent = `'info'`. */
+  tone?: CalloutTone;
+  /** Callout icon (an emoji), only for `type: 'callout'`. */
+  icon?: string;
+  /** Toggle's initial open state, only for `type: 'toggle'`. View state is never stored. */
+  defaultOpen?: boolean;
   /** Heading level, only for `type: 'heading'`. */
   level?: 1 | 2 | 3;
   /** List nesting depth (0-based), only for list items. */
@@ -142,32 +169,41 @@ export interface CreateBlockAttrs {
   marks?: Mark[];
   checked?: boolean;
   language?: string;
+  /** Containing container's id (see `Block.parent`). */
+  parent?: string;
   /** Pin the id (tests / deterministic construction). */
   id?: string;
 }
 
 /** Build a block. Empty `text` → a single empty run. */
 export function createBlock(type: BlockType, text = '', attrs: CreateBlockAttrs = {}): Block {
-  const { level, depth, marks = [], id, checked, language } = attrs;
+  const { level, depth, marks = [], id, checked, language, parent } = attrs;
   const inlines: Inline[] = text === '' ? [{ text: '', marks: [] }] : [{ text, marks }];
   const block: Block = { id: id ?? nextId(), type, inlines };
   if (level !== undefined) block.level = level;
   if (depth !== undefined) block.depth = depth;
   if (checked !== undefined) block.checked = checked;
   if (language !== undefined) block.language = language;
+  if (parent !== undefined) block.parent = parent;
   return block;
 }
 
 /**
  * INTERNAL. The right half of a split `block`: same type and attrs (level, depth,
- * language), a fresh id, unchecked; holds `inlines`.
+ * language, parent), a fresh id, unchecked; holds `inlines`. A split `toggle`
+ * summary instead yields a paragraph that is the toggle's first child — the
+ * caller places it directly after the toggle, i.e. at the start of its body.
  */
 export function rightHalf(block: Block, inlines: Inline[]): Block {
+  if (block.type === 'toggle') {
+    return { ...createBlock('paragraph', '', { parent: block.id }), inlines };
+  }
   return {
     ...createBlock(block.type, '', {
       level: block.level,
       depth: block.depth,
       language: block.language,
+      parent: block.parent,
       ...(block.type === 'checklist_item' ? { checked: false } : {}),
     }),
     inlines,

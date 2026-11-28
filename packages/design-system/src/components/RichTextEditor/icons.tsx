@@ -193,4 +193,23 @@ export function ImageIcon() {
 // Lives in RichText because RichTextAttachment — which renders in the read-only
 // viewer too — needs it, and RichText must not import from RichTextEditor
 // (#509). Re-exported here so the toolbar's import site is unchanged.
+export function CalloutIcon() {
+  return (
+    <svg {...base}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <line x1="8" y1="9" x2="8" y2="15" />
+      <line x1="12" y1="10" x2="17" y2="10" />
+      <line x1="12" y1="14" x2="17" y2="14" />
+    </svg>
+  );
+}
+export function ToggleIcon() {
+  return (
+    <svg {...base}>
+      <polyline points="4 6 8 9 4 12" />
+      <line x1="11" y1="9" x2="20" y2="9" />
+      <line x1="11" y1="15" x2="20" y2="15" />
+    </svg>
+  );
+}
 export { AttachFileIcon } from '../RichText/attachmentIcon';

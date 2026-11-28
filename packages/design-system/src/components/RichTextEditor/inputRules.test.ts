@@ -130,3 +130,51 @@ describe('applyBlockRule', () => {
     expect(r.doc.blocks[0]).toMatchObject({ type: 'checklist_item', depth: 0, checked: true });
   });
 });
+
+describe('toggle input rule (">> ")', () => {
+  it('matches ">>" only with toggles enabled; "> " stays a blockquote', () => {
+    expect(matchBlockRule('paragraph', '>>', ' ', { toggle: true })).toEqual({
+      change: { type: 'toggle' },
+      markerLen: 2,
+    });
+    expect(matchBlockRule('paragraph', '>>', ' ')).toBeNull();
+    expect(matchBlockRule('paragraph', '>>', ' ', { callout: true })).toBeNull();
+    expect(matchBlockRule('paragraph', '>', ' ', { toggle: true })).toEqual({
+      change: { type: 'blockquote' },
+      markerLen: 1,
+    });
+  });
+
+  it("makes a toggle with the paragraph's remaining text as summary and one empty child", () => {
+    const doc: RichDoc = {
+      blocks: [createBlock('paragraph', '>>Title', { id: 'a' }), createBlock('paragraph', 'x')],
+    };
+    const r = applyBlockRule(doc, 'a', { change: { type: 'toggle' }, markerLen: 2 });
+    expect(r.doc.blocks[0]).toMatchObject({
+      id: 'a',
+      type: 'toggle',
+      inlines: [{ text: 'Title' }],
+    });
+    expect(r.doc.blocks[1]).toMatchObject({
+      type: 'paragraph',
+      parent: 'a',
+      inlines: [{ text: '' }],
+    });
+    expect(r.doc.blocks[2].parent).toBeUndefined();
+    expect(r.selection).toEqual({
+      anchor: { blockId: 'a', offset: 0 },
+      focus: { blockId: 'a', offset: 0 },
+    });
+  });
+});
+
+describe('toggle input rule at the nesting cap', () => {
+  it('">> " in a paragraph at MAX_CONTAINER_DEPTH is refused (doc unchanged, same ref)', () => {
+    const blocks: RichDoc['blocks'] = [];
+    for (let i = 0; i < 16; i += 1)
+      blocks.push(createBlock('callout', '', { id: `c${i}`, parent: i ? `c${i - 1}` : undefined }));
+    blocks.push(createBlock('paragraph', '>>T', { id: 'a', parent: 'c15' }));
+    const doc: RichDoc = { blocks };
+    expect(applyBlockRule(doc, 'a', { change: { type: 'toggle' }, markerLen: 2 }).doc).toBe(doc);
+  });
+});

@@ -7,6 +7,8 @@ import { ru } from '../../i18n/ru';
 import { RichText } from './RichText';
 import { createBlock, docFromText } from './engine/model';
 import type { RichDoc } from './engine/model';
+import { fromHtml } from './engine/fromHtml';
+import { runsText } from './engine/inlines';
 
 describe('RichText', () => {
   it('renders a document', () => {
@@ -293,5 +295,45 @@ describe('RichText — code blocks and checklists (DS-99/104)', () => {
       vi.doUnmock('../CodeBlock/highlight');
       vi.resetModules();
     }
+  });
+});
+
+describe('RichText — callout and toggle (DS-100/102)', () => {
+  const doc: RichDoc = {
+    blocks: [
+      { ...createBlock('callout', '', { id: 'c' }), tone: 'warning' },
+      createBlock('paragraph', 'Mind the gap', { id: 'p', parent: 'c' }),
+      createBlock('toggle', 'Details', { id: 't' }),
+      createBlock('paragraph', 'More', { id: 'q', parent: 't' }),
+    ],
+  };
+
+  it('the callout is a note whose text starts with its tone label', () => {
+    render(<RichText value={doc} />);
+    expect(screen.getByRole('note')).toHaveTextContent(/^Warning:Mind the gap$/);
+  });
+
+  it('ru locale provides the tone label', () => {
+    render(
+      <I18nProvider locale="ru" messages={ru}>
+        <RichText value={doc} />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('note')).toHaveTextContent(/^Предупреждение:/);
+  });
+
+  it('its rendered HTML (as a browser copies it) imports back without the chrome text', () => {
+    const withIcon: RichDoc = {
+      blocks: [{ ...doc.blocks[0], icon: '🔥' }, ...doc.blocks.slice(1)],
+    };
+    const { container } = render(<RichText value={withIcon} />);
+    const back = fromHtml(container.innerHTML);
+    expect(back.blocks.map((b) => [b.type, runsText(b.inlines)])).toEqual([
+      ['callout', ''],
+      ['paragraph', 'Mind the gap'],
+      ['toggle', 'Details'],
+      ['paragraph', 'More'],
+    ]);
+    expect(back.blocks[0]).toMatchObject({ tone: 'warning', icon: '🔥' });
   });
 });

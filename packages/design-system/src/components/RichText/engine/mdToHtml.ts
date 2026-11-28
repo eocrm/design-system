@@ -1,6 +1,8 @@
 // mdToHtml.ts — minimal Markdown → HTML-subset converter (INTERNAL). Emits only
-// the tags fromHtml understands (h1-6, p, pre>code, blockquote, ul/ol/li, and
-// inline strong/em/del/code/a), so fromMarkdown = fromHtml(mdToHtml(md)) reuses
+// the tags fromHtml understands (h1-6, p, pre>code, blockquote, ul/ol/li,
+// aside (GitHub `> [!NOTE]` alerts), details/summary (raw `<details>` blocks,
+// summary passed through for fromHtml to sanitize), and inline
+// strong/em/del/code/a), so fromMarkdown = fromHtml(mdToHtml(md)) reuses
 // one mapping. CommonMark + GFM strikethrough subset. Never throws.
 
 import { escapeHtml, escapeAttr } from './escape';
@@ -8,6 +10,64 @@ import { escapeHtml, escapeAttr } from './escape';
 const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const HR_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const TASK_RE = /^\[([ xX])\](?:\s+(.*))?$/;
+// HTML block lines: up to 3 spaces of indent (4+ is an indented code line).
+const DETAILS_OPEN_RE = /^ {0,3}<details\b([^>]*)>(.*)$/i;
+const DETAILS_CLOSE_RE = /^ {0,3}<\/details>\s*$/i;
+// Tags that could close or open structure from inside a raw <summary>.
+const SUMMARY_STRIP_RE = /<\/?(?:details|summary|aside)\b[^>]*>?/gi;
+// A well-formed inline formatting tag fromHtml maps (attribute values without
+// `<`, `>` or a stray quote). Any other `<` in a raw summary is escaped, so a
+// raw-text / void / structural tag (`<plaintext>`, `<script>`, `<textarea>`,
+// a comment…) can never swallow or restructure what follows.
+const SUMMARY_INLINE_RE =
+  /<\/?(?:strong|b|em|i|u|s|del|strike|code|a|span|br)(?:\s+[\w-]+(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'<>=`]+))?)*\s*\/?>/gi;
+
+/**
+ * Raw summary HTML minus container tags, with every non-inline `<` escaped and
+ * the kept tags balanced: a close with nothing open is dropped, and anything
+ * still open at the end is closed, so no mark leaks into the body.
+ */
+function summaryHtml(raw: string): string {
+  const src = raw.replace(SUMMARY_STRIP_RE, '');
+  const open: string[] = [];
+  let out = '';
+  let last = 0;
+  for (const m of src.matchAll(SUMMARY_INLINE_RE)) {
+    out += src.slice(last, m.index).replace(/</g, '&lt;');
+    last = m.index + m[0].length;
+    const name = /^<\/?([a-z]+)/i.exec(m[0])![1].toLowerCase();
+    if (m[0][1] === '/') {
+      const at = open.lastIndexOf(name);
+      if (at === -1) continue;
+      out += open
+        .splice(at)
+        .reverse()
+        .map((t) => `</${t}>`)
+        .join('');
+    } else {
+      out += m[0];
+      // HTML ignores `/>` on non-void elements (`<b/>` opens bold): only br is void.
+      if (name !== 'br') open.push(name);
+    }
+  }
+  out += src.slice(last).replace(/</g, '&lt;');
+  return (
+    out +
+    open
+      .reverse()
+      .map((t) => `</${t}>`)
+      .join('')
+  );
+}
+const ALERT_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i;
+// GitHub alert type → our callout tone.
+const ALERT_TONE: Record<string, string> = {
+  NOTE: 'info',
+  TIP: 'success',
+  IMPORTANT: 'neutral',
+  WARNING: 'warning',
+  CAUTION: 'danger',
+};
 
 /** Convert inline Markdown to HTML. Unbalanced markers degrade to literal text. */
 function inline(src: string): string {
@@ -91,8 +151,13 @@ function inline(src: string): string {
   return out;
 }
 
+// Recursion cap over block nesting (quotes, lists, <details>). Past it the
+// remaining content is emitted as escaped plain text, so hostile input can't
+// overflow the stack.
+const MAX_MD_DEPTH = 64;
+
 /** Parse one list starting at `lines[start]` whose marker indent is `indent`. */
-function parseList(lines: string[], start: number, indent: number): [string, number] {
+function parseList(lines: string[], start: number, indent: number, d = 0): [string, number] {
   const ordered = /\d/.test(LIST_RE.exec(lines[start])![2]);
   const tag = ordered ? 'ol' : 'ul';
   let i = start;
@@ -113,8 +178,11 @@ function parseList(lines: string[], start: number, indent: number): [string, num
     i += 1;
     while (i < lines.length) {
       const deeper = LIST_RE.exec(lines[i]);
-      if (deeper && deeper[1].length > indent) {
-        const [nested, consumed] = parseList(lines, i, deeper[1].length);
+      if (deeper && deeper[1].length > indent && d >= MAX_MD_DEPTH) {
+        item += ' ' + escapeHtml(lines[i].trim()); // too deep: keep the text, drop the nesting
+        i += 1;
+      } else if (deeper && deeper[1].length > indent) {
+        const [nested, consumed] = parseList(lines, i, deeper[1].length, d + 1);
         item += nested;
         i = consumed;
       } else break;
@@ -127,6 +195,11 @@ function parseList(lines: string[], start: number, indent: number): [string, num
 
 /** Convert a Markdown string to the HTML subset fromHtml understands. */
 export function mdToHtml(md: string): string {
+  return convert(md, 0);
+}
+
+function convert(md: string, d: number): string {
+  if (d >= MAX_MD_DEPTH) return md.trim() ? '<p>' + escapeHtml(md.trim()) + '</p>' : '';
   const lines = md.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
   let i = 0;
@@ -167,11 +240,51 @@ export function mdToHtml(md: string): string {
         quote.push(lines[i].replace(/^>\s?/, ''));
         i += 1;
       }
-      out.push('<blockquote>' + mdToHtml(quote.join('\n')) + '</blockquote>');
+      const alert = ALERT_RE.exec(quote[0].trim());
+      out.push(
+        alert
+          ? `<aside data-callout data-tone="${ALERT_TONE[alert[1].toUpperCase()]}">` +
+              convert(quote.slice(1).join('\n'), d + 1) +
+              '</aside>'
+          : '<blockquote>' + convert(quote.join('\n'), d + 1) + '</blockquote>',
+      );
+      continue;
+    }
+    const details = DETAILS_OPEN_RE.exec(line);
+    if (details) {
+      // Raw <details> block: find its matching close (nesting counted per line,
+      // skipping fenced code — same fence rule as below, so the body parses the
+      // way it was scanned), pass <summary> through for fromHtml to sanitize
+      // (inline formatting tags only, see summaryHtml), convert the rest.
+      const oneLine = /^(.*)<\/details>\s*$/i.exec(details[2]);
+      const inner = [oneLine ? oneLine[1] : details[2]];
+      let nest = oneLine ? 0 : 1;
+      i += 1;
+      let fenceMark = '';
+      while (nest > 0 && i < lines.length) {
+        const f = /^(```|~~~)/.exec(lines[i]);
+        if (fenceMark) {
+          if (lines[i].startsWith(fenceMark)) fenceMark = '';
+        } else if (f) fenceMark = f[1];
+        else if (DETAILS_OPEN_RE.test(lines[i])) nest += 1;
+        else if (DETAILS_CLOSE_RE.test(lines[i]) && --nest === 0) break;
+        inner.push(lines[i]);
+        i += 1;
+      }
+      if (!oneLine) i += 1; // skip </details> (or step past the end)
+      let body = inner.join('\n');
+      let summary = '';
+      const sm = /^\s*<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(body);
+      if (sm) {
+        summary = summaryHtml(sm[1]);
+        body = body.slice(sm[0].length);
+      }
+      const open = /\bopen\b/i.test(details[1]) ? ' open' : '';
+      out.push(`<details${open}><summary>${summary}</summary>${convert(body, d + 1)}</details>`);
       continue;
     }
     if (LIST_RE.test(line)) {
-      const [html, consumed] = parseList(lines, i, LIST_RE.exec(line)![1].length);
+      const [html, consumed] = parseList(lines, i, LIST_RE.exec(line)![1].length, d);
       out.push(html);
       i = consumed;
       continue;
@@ -184,6 +297,7 @@ export function mdToHtml(md: string): string {
       !HR_RE.test(lines[i]) &&
       !/^#{1,6}\s/.test(lines[i]) &&
       !/^>\s?/.test(lines[i]) &&
+      !DETAILS_OPEN_RE.test(lines[i]) &&
       !LIST_RE.test(lines[i])
     ) {
       buf.push(lines[i].trim());

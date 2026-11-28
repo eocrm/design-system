@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { pointFromDom, pointToDom, selectionRect, rangeRect } from './selection';
+import { pointFromDom, pointToDom, selectionRect, rangeRect, emptyContainerAt } from './selection';
 
 // Build: <div root><p data-block-id="a">He<strong>ll</strong>o</p><p data-block-id="b"><br></p></div>
 function buildRoot(): HTMLElement {
@@ -449,5 +449,99 @@ describe('rangeRect — model range → live DOM rect (scroll-tracking anchor)',
       else delete proto.getBoundingClientRect;
     }
     document.body.removeChild(root);
+  });
+});
+
+// DS-100/102: blocks nested in callout/toggle wrappers (renderDoc editable markup).
+describe('container-aware selection', () => {
+  function build(html: string): HTMLElement {
+    const root = document.createElement('div');
+    root.innerHTML = html;
+    document.body.appendChild(root);
+    return root;
+  }
+  const CONTAINERS =
+    '<aside data-container-id="c" data-tone="info"><p data-block-id="a">Hi</p><p data-block-id="b">yo</p></aside>' +
+    '<div data-container-id="t"><span contenteditable="false"><button type="button"></button></span>' +
+    '<p data-block-id="t">Sum</p><div id="t-body"><p data-block-id="k">kid</p></div></div>' +
+    '<p data-block-id="x">after</p>';
+  const q = (root: HTMLElement, sel: string) => root.querySelector<HTMLElement>(sel)!;
+
+  it('reads and places carets in a callout child and a toggle body child', () => {
+    const root = build(CONTAINERS);
+    expect(pointFromDom(root, q(root, '[data-block-id="a"]').firstChild!, 1)).toEqual({
+      blockId: 'a',
+      offset: 1,
+    });
+    const dom = pointToDom(root, { blockId: 'k', offset: 2 })!;
+    expect(dom.node.textContent).toBe('kid');
+    expect(dom.offset).toBe(2);
+    expect(pointFromDom(root, dom.node, dom.offset)).toEqual({ blockId: 'k', offset: 2 });
+    root.remove();
+  });
+
+  it('a point on a wrapper maps to the nearest child edge, never to the container', () => {
+    const root = build(CONTAINERS);
+    const aside = q(root, 'aside');
+    const toggle = q(root, 'div[data-container-id]');
+    const body = q(root, '#t-body');
+    expect(pointFromDom(root, aside, 0)).toEqual({ blockId: 'a', offset: 0 });
+    expect(pointFromDom(root, aside, 1)).toEqual({ blockId: 'b', offset: 0 });
+    expect(pointFromDom(root, aside, 2)).toEqual({ blockId: 'b', offset: 2 });
+    // Before the chevron wrapper (no block in it) → the summary.
+    expect(pointFromDom(root, toggle, 0)).toEqual({ blockId: 't', offset: 0 });
+    expect(pointFromDom(root, body, 1)).toEqual({ blockId: 'k', offset: 3 });
+    // Between the callout and the toggle → the next block (the toggle summary).
+    expect(pointFromDom(root, root, 1)).toEqual({ blockId: 't', offset: 0 });
+    expect(pointToDom(root, { blockId: 'c', offset: 0 })).toBeNull();
+    root.remove();
+  });
+
+  it('a closed toggle body is skipped: the end of a collapsed toggle is its summary', () => {
+    const root = build(CONTAINERS);
+    q(root, '#t-body').hidden = true;
+    const toggle = q(root, 'div[data-container-id]');
+    expect(pointFromDom(root, toggle, toggle.childNodes.length)).toEqual({
+      blockId: 't',
+      offset: 3,
+    });
+    root.remove();
+  });
+
+  it('a void figure inside a callout resolves from a caret on the wrapper', () => {
+    const root = build(
+      '<aside data-container-id="c"><figure data-block-id="f" contenteditable="false"><hr></figure></aside>',
+    );
+    const aside = q(root, 'aside');
+    expect(pointFromDom(root, aside, 0)).toEqual({ blockId: 'f', offset: 0 });
+    expect(pointFromDom(root, aside, 1)).toEqual({ blockId: 'f', offset: 0 });
+    root.remove();
+  });
+
+  it("an empty container's virtual paragraph maps to no point; emptyContainerAt names it", () => {
+    const root = build(
+      '<aside data-container-id="e"><p><br></p></aside>' +
+        '<div data-container-id="t"><p data-block-id="t">S</p><div id="t-body"><p><br></p></div></div>',
+    );
+    const virt = q(root, 'aside > p');
+    expect(pointFromDom(root, virt, 0)).toBeNull();
+    expect(pointFromDom(root, q(root, 'aside'), 0)).toBeNull();
+    expect(emptyContainerAt(root, virt)).toBe('e');
+    expect(emptyContainerAt(root, q(root, 'aside'))).toBe('e');
+    expect(emptyContainerAt(root, q(root, '#t-body > p'))).toBe('t');
+    expect(emptyContainerAt(root, q(root, '[data-block-id="t"]'))).toBeNull();
+    root.remove();
+  });
+
+  it("offsets count only a block's own text, not a nested child block's", () => {
+    const root = build(
+      '<ul><li data-block-id="l1">ab<ul><li data-block-id="l2">cd</li></ul></li></ul>',
+    );
+    const li = q(root, '[data-block-id="l1"]');
+    expect(pointFromDom(root, li, li.childNodes.length)).toEqual({ blockId: 'l1', offset: 2 });
+    const dom = pointToDom(root, { blockId: 'l1', offset: 3 })!;
+    expect(dom.node.textContent).toBe('ab'); // clamped to its own end, not into "cd"
+    expect(dom.offset).toBe(2);
+    root.remove();
   });
 });

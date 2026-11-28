@@ -24,3 +24,16 @@ describe('effectiveDepths', () => {
     expect(effectiveDepths([li(0), li(1), p(), li(2)])).toEqual([0, 1, 0, 0]);
   });
 });
+
+describe('effectiveDepths per sibling group', () => {
+  it('a list inside a callout starts at depth 0 for that callout', () => {
+    const blocks: Block[] = [
+      createBlock('bullet_item', 'a', { id: 'a', depth: 0 }),
+      createBlock('callout', '', { id: 'c' }),
+      createBlock('bullet_item', 'b', { id: 'b', depth: 1, parent: 'c' }),
+      createBlock('bullet_item', 'b2', { id: 'b2', depth: 1, parent: 'c' }),
+      createBlock('bullet_item', 'x', { id: 'x', depth: 1 }),
+    ];
+    expect(effectiveDepths(blocks)).toEqual([0, 0, 0, 1, 0]);
+  });
+});

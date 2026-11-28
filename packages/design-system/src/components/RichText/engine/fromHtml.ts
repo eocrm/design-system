@@ -3,13 +3,23 @@
 // allowlist — the walk IS the sanitizer, since it only extracts text + known
 // marks + safeHref-checked links and emits a plain model. Requires a DOM
 // environment (browser; jsdom in tests).
-import type { RichDoc, Block, Inline, Mark, BlockType } from './model';
+import type { RichDoc, Block, Inline, Mark, BlockType, CalloutTone } from './model';
 import { nextId, emptyDoc } from './model';
 import { normalizeInlines } from './inlines';
 import { safeHref } from './safeHref';
 import { withMark } from './marks';
 import { normalizeCodeLanguage } from './codeLanguage';
 import { textColorKeyFrom, bgColorKeyFrom } from './colorMarks';
+import { calloutIcon, capContainerDepth, calloutTone, isContainer, withParent } from './containers';
+
+// GitHub's rendered alert markup (`.markdown-alert-<kind>`) → callout tone.
+const GITHUB_ALERT: Record<string, CalloutTone> = {
+  note: 'info',
+  tip: 'success',
+  important: 'neutral',
+  warning: 'warning',
+  caution: 'danger',
+};
 
 const HEADING_LEVEL: Record<string, 1 | 2 | 3> = { H1: 1, H2: 2, H3: 3, H4: 3, H5: 3, H6: 3 };
 
@@ -40,6 +50,8 @@ const BLOCK_TAGS = new Set([
   'DT',
   'DD',
   'FIGCAPTION',
+  'DETAILS',
+  'SUMMARY',
 ]);
 
 // Tags whose entire subtree is dropped (no text extracted).
@@ -84,6 +96,30 @@ const HTML_NS = 'http://www.w3.org/1999/xhtml';
 const isElement = (n: Node): n is HTMLElement =>
   n.nodeType === 1 && (n as Element).namespaceURI === HTML_NS;
 const isText = (n: Node): n is Text => n.nodeType === 3;
+// Presentation-only markup: hidden from assistive tech, or our own chrome (a
+// callout's tone label, a toggle's fallback name). Copied from a rendered page,
+// it is not content — skipped with its subtree.
+const isChrome = (el: Element): boolean =>
+  el.getAttribute('aria-hidden') === 'true' || el.hasAttribute('data-rich-text-chrome');
+
+// Recursion cap over DOM nesting (parse5/jsdom don't bound depth; a browser's
+// DOMParser does at 512, but fromHtml may run in Node). Past it, a subtree is
+// flattened to its plain text in the current level (no marks, no structure).
+const MAX_HTML_DEPTH = 64;
+
+/** Plain text of a subtree, iteratively (no recursion), honouring the same drop rules. */
+function flatText(root: Node): string {
+  let out = '';
+  const stack: Node[] = [root];
+  while (stack.length) {
+    const n = stack.pop()!;
+    if (isText(n)) out += n.nodeValue ?? '';
+    else if (n === root || (isElement(n) && !DROP_TAGS.has(n.tagName) && !isChrome(n))) {
+      for (let c = n.lastChild; c; c = c.previousSibling) stack.push(c);
+    }
+  }
+  return collapseWs(out);
+}
 
 const collapseWs = (s: string): string => s.replace(/\s+/g, ' ');
 
@@ -159,20 +195,25 @@ function applyCssMarks(el: HTMLElement, marks: Mark[]): Mark[] {
 }
 
 /** Walk inline content, appending runs to `segments` (last entry = current soft-line). */
-function walkInline(node: Node, marks: Mark[], segments: Inline[][]): void {
+function walkInline(node: Node, marks: Mark[], segments: Inline[][], d = 0): void {
   if (isText(node)) {
     const t = collapseWs(node.nodeValue ?? '');
     if (t) segments[segments.length - 1].push({ text: t, marks });
     return;
   }
   if (!isElement(node)) return;
-  if (DROP_TAGS.has(node.tagName)) return;
+  if (DROP_TAGS.has(node.tagName) || isChrome(node)) return;
   if (node.tagName === 'BR') {
     segments.push([]);
     return;
   }
+  if (d >= MAX_HTML_DEPTH) {
+    const t = flatText(node);
+    if (t) segments[segments.length - 1].push({ text: t, marks });
+    return;
+  }
   const next = marksFor(node, marks);
-  for (const child of Array.from(node.childNodes)) walkInline(child, next, segments);
+  for (const child of Array.from(node.childNodes)) walkInline(child, next, segments, d + 1);
 }
 
 /** Trim leading whitespace of the first run and trailing whitespace of the last. */
@@ -205,9 +246,10 @@ function pushInlineBlocks(
   type: BlockType,
   out: Block[],
   attrs: { level?: 1 | 2 | 3 },
+  d: number,
 ): void {
   const segments: Inline[][] = [[]];
-  for (const child of Array.from(el.childNodes)) walkInline(child, [], segments);
+  for (const child of Array.from(el.childNodes)) walkInline(child, [], segments, d);
   let pushed = false;
   for (const seg of segments) {
     const inlines = normalizeInlines(trimSegment(seg));
@@ -218,7 +260,13 @@ function pushInlineBlocks(
   if (!pushed) out.push(blockFrom(type, [{ text: '', marks: [] }], attrs));
 }
 
-function emitListItem(li: HTMLElement, itemType: BlockType, out: Block[], depth: number): void {
+function emitListItem(
+  li: HTMLElement,
+  itemType: BlockType,
+  out: Block[],
+  depth: number,
+  d: number,
+): void {
   const segments: Inline[][] = [[]];
   const nested: HTMLElement[] = [];
   // Checklist item when: `data-checked` on the <li> (ours, TipTap's taskItem), a
@@ -243,7 +291,7 @@ function emitListItem(li: HTMLElement, itemType: BlockType, out: Block[], depth:
     flag === 'true' || flag === 'false' ? flag === 'true' : !!box?.hasAttribute('checked');
   for (const child of Array.from(li.childNodes)) {
     if (isElement(child) && (child.tagName === 'UL' || child.tagName === 'OL')) nested.push(child);
-    else walkInline(child, [], segments);
+    else walkInline(child, [], segments, d);
   }
   for (const seg of segments) {
     const inlines = normalizeInlines(trimSegment(seg));
@@ -252,17 +300,23 @@ function emitListItem(li: HTMLElement, itemType: BlockType, out: Block[], depth:
       out.push({ id: nextId(), type: 'checklist_item', depth, checked, inlines });
     } else out.push({ id: nextId(), type: itemType, depth, inlines });
   }
-  for (const sub of nested) emitBlock(sub, out, depth + 1);
+  for (const sub of nested) {
+    if (d + 1 >= MAX_HTML_DEPTH) {
+      // Too deep to keep nesting: the sublist's text joins the current item's level.
+      const t = flatText(sub).trim();
+      if (t) out.push({ id: nextId(), type: itemType, depth, inlines: [{ text: t, marks: [] }] });
+    } else emitBlock(sub, out, depth + 1, d + 1);
+  }
 }
 
-function emitBlock(el: HTMLElement, out: Block[], listDepth: number): void {
+function emitBlock(el: HTMLElement, out: Block[], listDepth: number, d: number): void {
   const tag = el.tagName;
   if (tag in HEADING_LEVEL) {
-    pushInlineBlocks(el, 'heading', out, { level: HEADING_LEVEL[tag] });
+    pushInlineBlocks(el, 'heading', out, { level: HEADING_LEVEL[tag] }, d);
     return;
   }
   if (tag === 'P') {
-    pushInlineBlocks(el, 'paragraph', out, {});
+    pushInlineBlocks(el, 'paragraph', out, {}, d);
     return;
   }
   if (tag === 'PRE') {
@@ -275,32 +329,97 @@ function emitBlock(el: HTMLElement, out: Block[], listDepth: number): void {
   }
   if (tag === 'BLOCKQUOTE') {
     const inner: Block[] = [];
-    collectBlocks(el, inner, listDepth);
+    collectBlocks(el, inner, listDepth, undefined, d + 1);
     // Hoist void blocks (e.g. an inner <img> → attachment) out as their own blocks
     // rather than coercing them to a text-less `{type:'blockquote', inlines:[]}`,
     // which would violate the "every text block holds ≥1 run" invariant.
+    // Containers and their bodies keep their structure (a `> [!NOTE]` nested in a
+    // quote, a pasted <aside> inside a <blockquote>).
     for (const b of inner) {
-      if (b.type === 'attachment' || b.type === 'divider') out.push(b);
-      else out.push({ id: nextId(), type: 'blockquote', inlines: b.inlines });
+      if (b.type === 'attachment' || b.type === 'divider' || isContainer(b) || b.parent) {
+        out.push(b);
+      } else out.push({ id: nextId(), type: 'blockquote', inlines: b.inlines });
     }
     return;
   }
   if (tag === 'UL' || tag === 'OL') {
     const itemType: BlockType = tag === 'OL' ? 'ordered_item' : 'bullet_item';
     for (const child of Array.from(el.children)) {
-      if (child.tagName === 'LI') emitListItem(child as HTMLElement, itemType, out, listDepth);
+      if (child.tagName === 'LI') emitListItem(child as HTMLElement, itemType, out, listDepth, d);
     }
     return;
   }
   if (tag === 'LI') {
-    emitListItem(el, 'bullet_item', out, listDepth);
+    emitListItem(el, 'bullet_item', out, listDepth, d);
     return;
   }
-  // Unknown block container → unwrap.
-  collectBlocks(el, out, listDepth);
+  if (tag === 'ASIDE') {
+    const block = { ...blockFrom('callout', []), tone: calloutTone(el.getAttribute('data-tone')) };
+    const icon = calloutIcon(el.getAttribute('data-icon'));
+    if (icon) block.icon = icon;
+    emitContainer(block, el, out, d);
+    return;
+  }
+  const alert = tag === 'DIV' ? /(?:^|\s)markdown-alert-(\w+)/.exec(el.className) : null;
+  if (alert && alert[1] in GITHUB_ALERT) {
+    const title = Array.from(el.children).find((c) => c.classList.contains('markdown-alert-title'));
+    emitContainer({ ...blockFrom('callout', []), tone: GITHUB_ALERT[alert[1]] }, el, out, d, title);
+    return;
+  }
+  if (tag === 'DETAILS') {
+    const summary = Array.from(el.children).find((c) => c.tagName === 'SUMMARY');
+    const segments: Inline[][] = [[]];
+    if (summary) walkInline(summary, [], segments, d + 1);
+    const block = blockFrom('toggle', trimSegment(segments.flat()));
+    if (el.hasAttribute('open')) block.defaultOpen = true;
+    emitContainer(block, el, out, d, summary);
+    return;
+  }
+  // The editor's own toggle markup (`div[data-container-id]`: chevron, summary
+  // `<p>`, body `<div>`), from a native copy out of an editor.
+  if (tag === 'DIV' && el.hasAttribute('data-container-id')) {
+    const summary = Array.from(el.children).find((c) => c.tagName === 'P');
+    const segments: Inline[][] = [[]];
+    if (summary) walkInline(summary, [], segments, d + 1);
+    emitContainer(blockFrom('toggle', trimSegment(segments.flat())), el, out, d, summary);
+    return;
+  }
+  // Unknown block container (incl. a stray <summary>) → unwrap.
+  collectBlocks(el, out, listDepth, undefined, d + 1);
 }
 
-function collectBlocks(parent: Node, out: Block[], listDepth: number): void {
+/**
+ * Push container `block`, then `el`'s content (minus `skip`) as its body: the
+ * body's top-level blocks get `parent` = the container. An empty body gets one
+ * empty paragraph, so import always yields a well-formed container.
+ */
+function emitContainer(
+  block: Block,
+  el: HTMLElement,
+  out: Block[],
+  d: number,
+  skip?: Element,
+): void {
+  const inner: Block[] = [];
+  collectBlocks(el, inner, 0, skip, d + 1);
+  if (inner.length === 0) inner.push(blockFrom('paragraph', []));
+  out.push(block);
+  for (const b of inner) out.push(b.parent === undefined ? withParent(b, block.id) : b);
+}
+
+function collectBlocks(
+  parent: Node,
+  out: Block[],
+  listDepth: number,
+  skip: Node | undefined,
+  d: number,
+): void {
+  if (d >= MAX_HTML_DEPTH) {
+    // Too deep to keep structure: the whole subtree becomes one paragraph of text.
+    const t = flatText(parent).trim();
+    if (t) out.push(blockFrom('paragraph', [{ text: t, marks: [] }]));
+    return;
+  }
   let buffer: Inline[][] = [[]];
   const flush = () => {
     for (const seg of buffer) {
@@ -311,6 +430,7 @@ function collectBlocks(parent: Node, out: Block[], listDepth: number): void {
     buffer = [[]];
   };
   for (const child of Array.from(parent.childNodes)) {
+    if (child === skip) continue;
     if (isText(child)) {
       const t = collapseWs(child.nodeValue ?? '');
       if (t) buffer[buffer.length - 1].push({ text: t, marks: [] });
@@ -354,12 +474,12 @@ function collectBlocks(parent: Node, out: Block[], listDepth: number): void {
       out.push({ id: nextId(), type: 'divider', inlines: [{ text: '', marks: [] }] });
       continue;
     }
-    if (DROP_TAGS.has(child.tagName)) continue;
+    if (DROP_TAGS.has(child.tagName) || isChrome(child)) continue;
     if (BLOCK_TAGS.has(child.tagName)) {
       flush();
-      emitBlock(child, out, listDepth);
+      emitBlock(child, out, listDepth, d);
     } else {
-      walkInline(child, [], buffer); // unknown inline element → into the buffer
+      walkInline(child, [], buffer, d); // unknown inline element → into the buffer
     }
   }
   flush();
@@ -368,8 +488,12 @@ function collectBlocks(parent: Node, out: Block[], listDepth: number): void {
 /**
  * Parse an HTML string into a `RichDoc`. Recognized tags map to blocks/marks; an
  * inline-CSS subset (font-weight/style/text-decoration) recovers Word/Docs
- * formatting; unknown containers unwrap (text kept); script/style/table/img/etc.
- * are dropped. Hrefs are sanitized via `safeHref`. Requires a DOM environment.
+ * formatting; `<aside>` (ours, generic → info) and GitHub alert markup become
+ * callouts, `<details>` (and the editor's own toggle markup) becomes a toggle
+ * (children get `parent`; nesting past `MAX_CONTAINER_DEPTH` is flattened, text
+ * kept); `aria-hidden` and rendered chrome (a callout's tone label) are skipped;
+ * unknown containers unwrap (text kept); script/style/table/etc. are dropped.
+ * Hrefs are sanitized via `safeHref`. Requires a DOM environment.
  *
  * @example
  * const doc = fromHtml('<h1>Title</h1><p>Hello <strong>world</strong></p>');
@@ -380,6 +504,7 @@ export function fromHtml(html: string): RichDoc {
   // tree as real elements — remove them so their content isn't extracted.
   parsed.body.querySelectorAll('noscript').forEach((el) => el.remove());
   const blocks: Block[] = [];
-  collectBlocks(parsed.body, blocks, 0);
-  return blocks.length ? { blocks } : emptyDoc();
+  collectBlocks(parsed.body, blocks, 0, undefined, 0);
+  // Never store a nesting the engine reads as capped (MAX_CONTAINER_DEPTH).
+  return blocks.length ? capContainerDepth({ blocks }, 0) : emptyDoc();
 }

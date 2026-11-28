@@ -1,16 +1,20 @@
 // renderDoc.tsx — pure model → React. Read-only; used by <RichText>. The model
 // is flat; this reconstructs list nesting from `depth` at render time.
 import { Fragment, type ReactElement, type ReactNode } from 'react';
+import { ChevronRight } from 'lucide-react';
 import type { RichDoc, Block, Inline, Mark, MarkType } from './model';
 import { runsLength } from './inlines';
 import { safeHref } from './safeHref';
 import { textColorVar, bgColorVar } from './colorMarks';
 import { isListItem, effectiveDepths } from './listDepths';
+import { isContainer, resolveTree, calloutTone, calloutIcon } from './containers';
 import { MARK_ORDER, marksSignature } from './marks';
 import type { RenderLink } from './renderLink';
 import type { RenderMention } from './renderMention';
 import { RichTextAttachment, type RichTextImageActivateHandler } from '../RichTextAttachment';
 import { RichTextCodeBlock } from '../RichTextCodeBlock';
+import { RichTextCallout } from '../RichTextCallout';
+import { VisuallyHidden } from '../../VisuallyHidden';
 import { useTranslation } from '../../../i18n';
 
 export interface RenderDocOptions {
@@ -57,6 +61,23 @@ export interface RenderDocOptions {
    * editor re-applies its caret.
    */
   onCodeHighlight?: (blockId: string) => void;
+  /**
+   * Editable only: whether a toggle's body is shown (view state, never in the
+   * doc). Unset: every toggle open. A closed body renders `hidden`.
+   */
+  toggleOpen?: (blockId: string) => boolean;
+  /**
+   * Editable only: renders each toggle's chevron button (`aria-expanded`,
+   * `aria-controls` → the body) and is called with the requested open state.
+   * Unset: no chevron.
+   */
+  onToggleOpen?: (blockId: string, open: boolean) => void;
+  /**
+   * Editable only: the surface has a caret, so ⌘/Ctrl+Enter in a summary is the
+   * keyboard route and chevrons leave the Tab order (`aria-keyshortcuts` says so).
+   * Unset (e.g. a read-only editor): chevrons stay Tab stops.
+   */
+  caretToggles?: boolean;
 }
 
 // Resolved options threaded through the render call chain (never module state).
@@ -68,10 +89,20 @@ interface ResolvedOptions {
   onToggleCheck?: (blockId: string, checked: boolean) => void;
   idPrefix?: string;
   onCodeHighlight?: (blockId: string) => void;
+  toggleOpen?: (blockId: string) => boolean;
+  onToggleOpen?: (blockId: string, open: boolean) => void;
+  caretToggles?: boolean;
+  // Read-only toggle summary: links render as styled text, not `<a>` (a
+  // `<summary>` must hold no interactive content).
+  plainLinks?: boolean;
 }
 
 const labelId = (block: Block, opts: ResolvedOptions) =>
   opts.idPrefix ? `${opts.idPrefix}-${block.id}-label` : `${block.id}-label`;
+
+/** INTERNAL. DOM id of an editable toggle's body (for the chevron's `aria-controls`). */
+export const toggleBodyId = (blockId: string, idPrefix?: string) =>
+  idPrefix ? `${idPrefix}-${blockId}-body` : `${blockId}-body`;
 
 // Per-block element cache for CONTEXT-INDEPENDENT blocks only (paragraph, heading,
 // blockquote, code_block, attachment). The model is immutable: a block keeps its
@@ -119,7 +150,7 @@ function cachedBlockEl(
   return el;
 }
 
-function wrapMark(type: MarkType, mark: Mark, child: ReactNode): ReactNode {
+function wrapMark(type: MarkType, mark: Mark, child: ReactNode, plainLinks: boolean): ReactNode {
   switch (type) {
     case 'bold':
       return <strong>{child}</strong>;
@@ -145,6 +176,7 @@ function wrapMark(type: MarkType, mark: Mark, child: ReactNode): ReactNode {
       // The `renderLink` substitution is handled in `renderInlines` (which coalesces
       // contiguous same-href runs into one logical link); here we only emit the
       // default <a> for the unsubstituted path.
+      if (plainLinks) return <span data-link="">{child}</span>;
       const href = mark.type === 'link' ? safeHref(mark.href) : undefined;
       return (
         <a href={href} rel="noopener noreferrer">
@@ -167,14 +199,14 @@ function wrapMark(type: MarkType, mark: Mark, child: ReactNode): ReactNode {
   }
 }
 
-function renderRun(run: Inline, key: string): ReactNode {
+function renderRun(run: Inline, key: string, plainLinks = false): ReactNode {
   const present = MARK_ORDER.filter((t) => run.marks.some((m) => m.type === t));
   let node: ReactNode = run.text;
   // Wrap innermost-first so present[0] (link) ends up outermost.
   for (let i = present.length - 1; i >= 0; i -= 1) {
     const type = present[i];
     const mark = run.marks.find((m) => m.type === type)!;
-    node = wrapMark(type, mark, node);
+    node = wrapMark(type, mark, node, plainLinks);
   }
   return <Fragment key={key}>{node}</Fragment>;
 }
@@ -264,7 +296,7 @@ function renderInlines(inlines: Inline[], opts: ResolvedOptions): ReactNode {
     // Key folds in the run's mark signature (not just its index): when a run's
     // formatting changes, React replaces its subtree cleanly instead of re-wrapping
     // a live contentEditable text node in place (which orphaned text / reset colors).
-    out.push(renderRun(run, `${i}:${marksSignature(run.marks)}`));
+    out.push(renderRun(run, `${i}:${marksSignature(run.marks)}`, opts.plainLinks));
     i += 1;
   }
   return out;
@@ -392,6 +424,7 @@ function ChecklistBox({
 function collectList(
   blocks: Block[],
   start: number,
+  end: number,
   eff: number[],
   opts: ResolvedOptions,
 ): { tag: ListTag; items: ListItemNode[]; next: number } {
@@ -400,11 +433,11 @@ function collectList(
   const tag = checklist ? 'checklist' : blocks[start].type === 'ordered_item' ? 'ol' : 'ul';
   const items: ListItemNode[] = [];
   let i = start;
-  while (i < blocks.length && isListItem(blocks[i])) {
+  while (i < end && isListItem(blocks[i])) {
     const d = eff[i];
     if (d < baseDepth) break;
     if (d > baseDepth) {
-      const sub = collectList(blocks, i, eff, opts);
+      const sub = collectList(blocks, i, end, eff, opts);
       if (items.length > 0)
         items[items.length - 1].children.push(
           <Fragment key={blocks[i].id}>{renderListTree(sub.tag, sub.items, opts)}</Fragment>,
@@ -469,6 +502,160 @@ function renderListTree(tag: ListTag, items: ListItemNode[], opts: ResolvedOptio
   );
 }
 
+interface RenderCtx {
+  blocks: Block[];
+  eff: number[];
+  // Container nesting depth per index (resolveTree): a container's body is the
+  // following run of deeper blocks.
+  depth: number[];
+  opts: ResolvedOptions;
+}
+
+// Render the sibling run `[start, end)`: lists grouped (bounded by `end`, so a
+// list never merges across a container edge), containers recurse into their body.
+function renderRange(ctx: RenderCtx, start: number, end: number): ReactNode[] {
+  const { blocks, eff, depth, opts } = ctx;
+  const out: ReactNode[] = [];
+  let i = start;
+  while (i < end) {
+    const block = blocks[i];
+    if (isListItem(block)) {
+      const { tag, items, next } = collectList(blocks, i, end, eff, opts);
+      out.push(<Fragment key={`list-${block.id}`}>{renderListTree(tag, items, opts)}</Fragment>);
+      i = next;
+    } else if (isContainer(block)) {
+      let bodyEnd = i + 1;
+      while (bodyEnd < end && depth[bodyEnd] > depth[i]) bodyEnd += 1;
+      out.push(renderContainer(block, renderRange(ctx, i + 1, bodyEnd), opts));
+      i = bodyEnd;
+    } else {
+      out.push(renderBlock(block, opts));
+      i += 1;
+    }
+  }
+  return out;
+}
+
+// Not cached: the output depends on the children. An empty body (malformed peer
+// doc) renders a virtual empty paragraph in the editor only — never written back.
+function renderContainer(block: Block, body: ReactNode[], opts: ResolvedOptions): ReactElement {
+  if (opts.editable && body.length === 0) {
+    body = [
+      <p key="virtual">
+        <br />
+      </p>,
+    ];
+  }
+  if (block.type === 'callout') {
+    const tone = calloutTone(block.tone);
+    return (
+      <RichTextCallout
+        key={block.id}
+        tone={tone}
+        icon={calloutIcon(block.icon)}
+        containerId={opts.editable ? block.id : undefined}
+      >
+        {body}
+      </RichTextCallout>
+    );
+  }
+  // toggle
+  if (opts.editable) {
+    const bodyId = toggleBodyId(block.id, opts.idPrefix);
+    const open = opts.toggleOpen?.(block.id) ?? true;
+    return (
+      <div key={block.id} data-container-id={block.id}>
+        {opts.onToggleOpen && (
+          <ToggleChevron
+            id={block.id}
+            bodyId={bodyId}
+            summaryId={labelId(block, opts)}
+            open={open}
+            onToggle={opts.onToggleOpen}
+            caretRoute={opts.caretToggles === true}
+          />
+        )}
+        <p data-block-id={block.id} id={labelId(block, opts)}>
+          {blockContent(block, opts)}
+        </p>
+        <div id={bodyId} hidden={!open || undefined}>
+          {body}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <details key={block.id} open={block.defaultOpen === true}>
+      <ToggleSummary block={block} opts={opts} />
+      <div data-toggle-body="">{body}</div>
+    </details>
+  );
+}
+
+// Editable toggle chevron: a non-editable island beside the summary (so caret
+// offsets skip it), described by the summary so each "Expand" says which toggle.
+// pointerdown preventDefault: a click opens/closes without moving the editor's
+// caret or focus.
+function ToggleChevron({
+  id,
+  bodyId,
+  summaryId,
+  open,
+  onToggle,
+  caretRoute,
+}: {
+  id: string;
+  bodyId: string;
+  summaryId: string;
+  open: boolean;
+  onToggle: (blockId: string, open: boolean) => void;
+  caretRoute: boolean;
+}) {
+  const t = useTranslation();
+  return (
+    <span contentEditable={false} data-toggle-control="">
+      <button
+        type="button"
+        // With a caret, not a Tab stop (Tab out of the editor must not walk every
+        // chevron): ⌘/Ctrl+Enter in the summary is the keyboard route. Without one
+        // (read-only), the chevron is the only keyboard route, so it stays tabbable.
+        tabIndex={caretRoute ? -1 : undefined}
+        aria-keyshortcuts={caretRoute ? 'Control+Enter Meta+Enter' : undefined}
+        aria-expanded={open}
+        aria-controls={bodyId}
+        aria-describedby={summaryId}
+        aria-label={t(open ? 'richTextEditor.toggleCollapse' : 'richTextEditor.toggleExpand')}
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={() => onToggle(id, !open)}
+      >
+        <ChevronRight size={16} aria-hidden="true" data-toggle-chevron="" />
+      </button>
+    </span>
+  );
+}
+
+// Read-only summary. A `<summary>` is itself the control, so its content stays
+// non-interactive: no `renderLink`/`renderMention` substitution, links as
+// styled text. An empty summary gets a hidden fallback name.
+function ToggleSummary({ block, opts }: { block: Block; opts: ResolvedOptions }) {
+  const t = useTranslation();
+  return (
+    <summary>
+      <ChevronRight size={16} aria-hidden="true" data-toggle-chevron="" />
+      {runsLength(block.inlines) === 0 ? (
+        <VisuallyHidden data-rich-text-chrome="">{t('richText.toggleUntitled')}</VisuallyHidden>
+      ) : (
+        renderInlines(block.inlines, {
+          ...opts,
+          renderLink: undefined,
+          renderMention: undefined,
+          plainLinks: true,
+        })
+      )}
+    </summary>
+  );
+}
+
 /**
  * Render a `RichDoc` to React nodes.
  *
@@ -478,7 +665,10 @@ function renderListTree(tag: ListTag, items: ListItemNode[], opts: ResolvedOptio
  * lossy-free: depths are normalized gap-free first, so malformed depth jumps
  * never drop items). Inline runs render as nested mark tags in a deterministic
  * order (`link` outermost … `code` innermost). Block `id` is the React key. An
- * empty document renders nothing. `code_block` content renders as plain text,
+ * empty document renders nothing. Containers render their body inside: a
+ * `callout` as an `<aside>` (tone icon or emoji + hidden tone label), a `toggle`
+ * as `<details>`/`<summary>` (`open` from `defaultOpen`); a malformed `parent`
+ * reads as top level. `code_block` content renders as plain text,
  * then syntax-highlighted once the lazy highlighter loads when its `language`
  * is a known one (unknown or absent = plain).
  *
@@ -495,20 +685,14 @@ export function renderDoc(doc: RichDoc, options: RenderDocOptions = {}): ReactNo
     onToggleCheck: options.onToggleCheck,
     idPrefix: options.idPrefix,
     onCodeHighlight: options.onCodeHighlight,
+    toggleOpen: options.toggleOpen,
+    onToggleOpen: options.onToggleOpen,
+    caretToggles: options.caretToggles,
   };
-  const eff = effectiveDepths(doc.blocks);
-  const out: ReactNode[] = [];
-  let i = 0;
-  while (i < doc.blocks.length) {
-    if (isListItem(doc.blocks[i])) {
-      const startId = doc.blocks[i].id;
-      const { tag, items, next } = collectList(doc.blocks, i, eff, opts);
-      out.push(<Fragment key={`list-${startId}`}>{renderListTree(tag, items, opts)}</Fragment>);
-      i = next;
-    } else {
-      out.push(renderBlock(doc.blocks[i], opts));
-      i += 1;
-    }
-  }
-  return out;
+  const { depth } = resolveTree(doc.blocks);
+  return renderRange(
+    { blocks: doc.blocks, eff: effectiveDepths(doc.blocks), depth, opts },
+    0,
+    doc.blocks.length,
+  );
 }

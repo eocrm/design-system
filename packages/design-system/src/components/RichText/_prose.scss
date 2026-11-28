@@ -3,6 +3,8 @@
 // Divider and CodeBlock tokens are reused (their :root blocks emit here too).
 @use '../Divider/Divider.tokens';
 @use '../CodeBlock/CodeBlock.tokens';
+@use '../../styles/mixins' as *;
+@use './RichText.tokens';
 
 @mixin prose {
   display: flex;
@@ -119,6 +121,12 @@
     text-decoration: underline;
   }
 
+  // A link inside a read-only toggle summary: link styling, no anchor.
+  :where([data-link]) {
+    color: var(--color-accent);
+    text-decoration: underline;
+  }
+
   :where([data-mention]) {
     padding: 0 var(--space-1);
     border-radius: var(--radius-sm);
@@ -126,5 +134,95 @@
     color: var(--color-accent);
     font-weight: var(--font-weight-medium);
     white-space: nowrap;
+  }
+
+  // Callout (RichTextCallout, read-only and editable): icon column + body.
+  :where(aside[data-tone]) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--rich-text-callout-gap);
+    align-items: start;
+    padding: var(--rich-text-callout-padding-y) var(--rich-text-callout-padding-x);
+    border-radius: var(--rich-text-callout-radius);
+    border-inline-start: var(--rich-text-callout-border-width) solid
+      var(--rich-text-callout-border-color-info);
+    background: var(--rich-text-callout-bg-info);
+  }
+
+  @each $tone in info, success, warning, danger, neutral {
+    :where(aside[data-tone='#{$tone}']) {
+      border-inline-start-color: var(--rich-text-callout-border-color-#{$tone});
+      background: var(--rich-text-callout-bg-#{$tone});
+    }
+
+    :where(aside[data-tone='#{$tone}'] > [data-callout-icon]) {
+      color: var(--rich-text-callout-icon-#{$tone});
+    }
+  }
+
+  // Icon box = the first text line's box, so the icon centres on that line.
+  :where([data-callout-icon]) {
+    display: grid;
+    place-items: center;
+    min-height: var(--rich-text-callout-icon-row-height);
+  }
+
+  :where([data-callout-body]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  // Toggle. Read-only: native <details>; editable: summary block + body div.
+  :where(summary) {
+    display: flex;
+    align-items: center;
+    gap: var(--rich-text-toggle-gap);
+    border-radius: var(--radius-sm);
+    list-style: none;
+    cursor: pointer;
+  }
+
+  :where(summary)::-webkit-details-marker {
+    display: none;
+  }
+
+  :where(summary):focus-visible {
+    @include focus-ring(var(--rich-text-toggle-ring));
+  }
+
+  :where([data-toggle-chevron]) {
+    flex-shrink: 0;
+    color: var(--rich-text-toggle-chevron-fg);
+    transition: transform var(--transition-fast);
+  }
+
+  :where(details[open] > summary > [data-toggle-chevron]) {
+    transform: rotate(90deg);
+  }
+
+  // Closed chevron points along the reading direction.
+  :where([dir='rtl'] details:not([open]) > summary > [data-toggle-chevron]) {
+    transform: scaleX(-1);
+  }
+
+  :where(div[data-container-id]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--rich-text-toggle-gap);
+  }
+
+  :where([data-toggle-body], div[data-container-id] > div) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding-block-start: var(--rich-text-toggle-gap);
+    padding-inline-start: var(--rich-text-toggle-body-indent);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where([data-toggle-chevron]) {
+      transition: none;
+    }
   }
 }

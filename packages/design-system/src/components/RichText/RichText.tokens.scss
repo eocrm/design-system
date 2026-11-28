@@ -1,0 +1,43 @@
+// RichText.tokens.scss — tokens for the prose containers: callout (Alert's tone
+// surfaces, so a callout reads as the same tone family) and toggle. Shared by
+// <RichText> and <RichTextEditor> through `_prose.scss`.
+@use '../Alert/Alert.tokens';
+
+:root,
+:where(:root [data-theme='light'], :root [data-theme='dark']) {
+  // Callout shape
+  --rich-text-callout-radius: var(--alert-radius);
+  --rich-text-callout-padding-y: var(--alert-padding-y);
+  --rich-text-callout-padding-x: var(--alert-padding-x);
+  --rich-text-callout-gap: var(--alert-gap);
+  --rich-text-callout-border-width: var(--alert-border-width);
+  --rich-text-callout-icon-row-height: calc(var(--font-size-md) * var(--line-height-normal));
+
+  // Callout tones (danger = Alert's error/danger tone)
+  --rich-text-callout-bg-info: var(--alert-bg-info);
+  --rich-text-callout-border-color-info: var(--alert-border-color-info);
+  --rich-text-callout-icon-info: var(--alert-icon-info);
+
+  --rich-text-callout-bg-success: var(--alert-bg-success);
+  --rich-text-callout-border-color-success: var(--alert-border-color-success);
+  --rich-text-callout-icon-success: var(--alert-icon-success);
+
+  --rich-text-callout-bg-warning: var(--alert-bg-warning);
+  --rich-text-callout-border-color-warning: var(--alert-border-color-warning);
+  --rich-text-callout-icon-warning: var(--alert-icon-warning);
+
+  --rich-text-callout-bg-danger: var(--alert-bg-danger);
+  --rich-text-callout-border-color-danger: var(--alert-border-color-danger);
+  --rich-text-callout-icon-danger: var(--alert-icon-danger);
+
+  // Neutral has no Alert tone: the muted surface Alert's untoned default sits next to.
+  --rich-text-callout-bg-neutral: var(--color-bg-muted);
+  --rich-text-callout-border-color-neutral: var(--color-border-strong);
+  --rich-text-callout-icon-neutral: var(--color-fg-muted);
+
+  // Toggle
+  --rich-text-toggle-gap: var(--space-1);
+  --rich-text-toggle-chevron-fg: var(--color-fg-muted);
+  --rich-text-toggle-body-indent: var(--space-5);
+  --rich-text-toggle-ring: var(--ring-accent);
+}

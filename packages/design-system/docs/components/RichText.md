@@ -1,6 +1,6 @@
 # `<RichText>` — read-only rich-text renderer
 
-Renders a `RichDoc` (the in-house rich-text model) read-only: paragraphs, H1–H3, bullet/ordered lists, checklists, blockquotes, code blocks (syntax-highlighted, with a Copy button), dividers, image/file attachments, and inline marks (bold/italic/underline/strike/code/link/mention/colour). No editor libraries. Build docs with the exported engine constructors/transforms.
+Renders a `RichDoc` (the in-house rich-text model) read-only: paragraphs, H1–H3, bullet/ordered lists, checklists, blockquotes, code blocks (syntax-highlighted, with a Copy button), dividers, image/file attachments, callouts and toggles (containers holding other blocks), and inline marks (bold/italic/underline/strike/code/link/mention/colour). No editor libraries. Build docs with the exported engine constructors/transforms.
 
 ```tsx
 const doc = {
@@ -65,9 +65,29 @@ const onToggleCheck = useCallback(
 
 **Dividers** render as `<hr>` (implicit `role="separator"`).
 
+**Callouts** render as `<aside role="note" data-tone="…">` in the tone's Alert colours, holding their child blocks. The tone is never carried by colour alone: the tone icon (or the block's emoji `icon`, which replaces it) is decorative and a visually hidden label leads the content — "Note:" (info), "Tip:" (success), "Important:" (neutral), "Warning:", "Caution:" (danger), translated. An unknown `tone` renders as info; a non-emoji `icon` is ignored.
+
+**Toggles** render as native `<details>`/`<summary>`: keyboard (Enter/Space on the summary), expanded state and find-in-page come from the browser. They start open only when `defaultOpen` is set; opening/closing is per viewer and never changes `value`. A summary is the button that opens the section, so links and mentions in it render as styled text, not interactive anchors or `renderLink`/`renderMention` chips (nested controls inside `<summary>` are unreachable); put links in the body. An empty summary gets a visually hidden "Toggle" name.
+
+Every block type renders whatever the editor's `blocks` flags (they only gate creation). Malformed structure from a shared doc is shown, never repaired: a block whose `parent` doesn't resolve renders at top level, and nesting is capped at 16 containers (see Stored format in `RichTextEditor.md`).
+
+```tsx
+const doc: RichDoc = {
+  blocks: [
+    { ...createBlock('callout', '', { id: 'c1' }), tone: 'warning' },
+    createBlock('paragraph', 'Back up the database before migrating.', { parent: 'c1' }),
+    createBlock('toggle', 'Why does it take so long?', { id: 't1' }),
+    createBlock('paragraph', 'Each invoice is re-priced against the new plan.', { parent: 't1' }),
+  ],
+};
+<RichText value={doc} />;
+```
+
 When NOT to use: plain text → `Text`. For editing → `<RichTextEditor>`. The model is immutable; render the doc returned by a transform, never mutate in place.
 
 - ❌ Hand-writing HTML to display rich content — feed a `RichDoc` to `<RichText>`.
 - ❌ Expecting `onToggleCheck` to tick the box by itself — RichText is controlled by `value`; update the doc or the box snaps back.
 - ❌ Asserting highlighted token markup right after the first render (tests, SSR snapshots) — highlighting is lazy; wait for it, or assert on text.
+- ❌ Putting the only link to something in a toggle summary — it renders as text there; put it in the body.
+- ❌ Driving a toggle's open state from app state or writing it into `defaultOpen` on click — it is the viewer's own view state (native `<details>`).
 - ❌ A delegated `onClick` on the `<RichText>` root to open images — mouse/touch only: the `<img>` isn't focusable, has no button role and leaves nothing to return focus to. Use `onImageActivate`.

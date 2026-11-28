@@ -45,15 +45,50 @@ function figureBlock(node: Node | null | undefined): HTMLElement | null {
     : null;
 }
 
-/** The first/last block element at or inside a root-level child node — the node
- *  itself when it IS a block, else its first/last `[data-block-id]` descendant
- *  (a `<ul>`/`<ol>` wrapper contains its `<li data-block-id>` items). Null for
- *  text/absent nodes. */
+/** The first/last VISIBLE block element at or inside a non-block child node — the
+ *  node itself when it IS a block, else its first/last `[data-block-id]`
+ *  descendant (a `<ul>`/`<ol>` wrapper holds `<li>` items; a callout/toggle
+ *  wrapper holds its children). Blocks in a closed toggle body (`[hidden]`) are
+ *  skipped, so a caret never lands in hidden content. Null for text/absent nodes. */
 function blockWithin(node: Node | undefined, which: 'first' | 'last'): HTMLElement | null {
-  if (!(node instanceof HTMLElement)) return null;
+  if (!(node instanceof HTMLElement) || node.closest('[hidden]')) return null;
   if (node.hasAttribute('data-block-id')) return node;
-  const all = node.querySelectorAll<HTMLElement>('[data-block-id]');
+  const all = Array.from(node.querySelectorAll<HTMLElement>('[data-block-id]')).filter(
+    (b) => !b.closest('[hidden]'),
+  );
   return all.length > 0 ? all[which === 'first' ? 0 : all.length - 1] : null;
+}
+
+/** True when `el` is a block element nested inside `blockEl` (a list item's
+ *  sublist item) rather than `blockEl`'s own content. */
+const isNestedBlock = (blockEl: HTMLElement, el: HTMLElement) =>
+  el !== blockEl && el.hasAttribute('data-block-id');
+
+/** The innermost block element containing `el` (itself included), or null. */
+const ownerBlock = (el: Element) => el.closest('[data-block-id]');
+
+/** An empty container element's virtual paragraph (a callout's own `<p>`, or one
+ *  in a toggle's body) — a `<p>` with no `data-block-id` — or null. */
+export function virtualParagraphOf(box: Element): Element | null {
+  return box.querySelector(
+    ':scope > p:not([data-block-id]), :scope > div > p:not([data-block-id])',
+  );
+}
+
+/**
+ * The id of the empty container whose virtual paragraph (`<p>` with no
+ * `data-block-id`, rendered only in the editor) holds the DOM point `node`, or
+ * null. Such a point has no model position — `pointFromDom` returns null for it —
+ * so the editor materialises the container's first child when the user types there.
+ */
+export function emptyContainerAt(root: HTMLElement, node: Node): string | null {
+  const el = node instanceof Element ? node : node.parentElement;
+  const box = el?.closest<HTMLElement>('[data-container-id]');
+  if (!box || !root.contains(box) || blockElementFor(root, node)) return null;
+  const virtual = virtualParagraphOf(box);
+  return virtual && virtual.parentNode!.contains(node)
+    ? box.getAttribute('data-container-id')
+    : null;
 }
 
 /**
@@ -82,7 +117,20 @@ function offsetWithinBlock(blockEl: HTMLElement, node: Node, offset: number): nu
     return 0; // node not inside blockEl (shouldn't happen) → block start
   }
   let len = range.toString().length;
+  // Fully passed iff the range end is at/after the point just past `el`.
+  const passed = (el: HTMLElement) => {
+    const after = doc.createRange();
+    after.setStartAfter(el);
+    after.collapse(true);
+    return range.compareBoundaryPoints(Range.END_TO_END, after) >= 0;
+  };
+  // Own text only: a nested block (a list item's sublist) the range passes over
+  // is not part of this block's model text.
+  for (const nb of blockEl.querySelectorAll<HTMLElement>('[data-block-id]')) {
+    if (ownerBlock(nb.parentElement!) === blockEl && passed(nb)) len -= nb.textContent?.length ?? 0;
+  }
   for (const w of blockEl.querySelectorAll<HTMLElement>(ATOMIC_WIDGET_SELECTOR)) {
+    if (ownerBlock(w) !== blockEl) continue; // a nested block's widget — subtracted above
     // The widget's display text is included in `len` iff our range end is at or
     // past the point immediately AFTER the widget. Compare our range's END
     // boundary against a collapsed range positioned just after the widget:
@@ -92,10 +140,7 @@ function offsetWithinBlock(blockEl: HTMLElement, node: Node, offset: number): nu
     // [blockStart, (node,offset)] and we replace its display length with data-len.
     // (END_TO_END, not END_TO_START: the latter compares against afterW's START
     // and mis-classifies the exact-boundary case in jsdom.)
-    const afterW = doc.createRange();
-    afterW.setStartAfter(w);
-    afterW.collapse(true);
-    if (range.compareBoundaryPoints(Range.END_TO_END, afterW) >= 0) {
+    if (passed(w)) {
       const declared = widgetLen(w);
       const shown = w.textContent?.length ?? 0;
       len += declared - shown;
@@ -115,17 +160,18 @@ function offsetWithinBlock(blockEl: HTMLElement, node: Node, offset: number): nu
  *   element with a `data-block-id` attribute.
  */
 export function pointFromDom(root: HTMLElement, node: Node, offset: number): Point | null {
-  // Root-level caret (between blocks): if it sits at the boundary of a void
-  // figure, resolve to that void's {id, 0}. (A void can't host an interior caret,
-  // so the browser anchors the selection on the root around it.)
-  if (node === root) {
-    const kids = root.childNodes; // root Selection offsets count ALL child nodes
+  const blockEl = blockElementFor(root, node);
+  // Container-level caret (between blocks — on the root, a list wrapper or a
+  // callout/toggle wrapper): if it sits at the boundary of a void figure, resolve
+  // to that void's {id, 0}. (A void can't host an interior caret, so the browser
+  // anchors the selection on the element around it.)
+  if (!blockEl && node instanceof HTMLElement) {
+    const kids = node.childNodes; // element Selection offsets count ALL child nodes
     // Prefer the figure just AFTER the caret (caret-before-next-node), else the
     // one just before it. `kids[-1]` (offset 0) is undefined → figureBlock null.
     const fig = figureBlock(kids[offset]) ?? figureBlock(kids[offset - 1]);
     if (fig) return { blockId: fig.getAttribute('data-block-id')!, offset: 0 };
   }
-  const blockEl = blockElementFor(root, node);
   if (blockEl) {
     // A void figure block has no text — its only position is offset 0. (A caret on a
     // figure descendant ascends to the figure via blockElementFor.)
@@ -138,29 +184,36 @@ export function pointFromDom(root: HTMLElement, node: Node, offset: number): Poi
     };
   }
   // Container-level caret: an element inside the editor with no block ancestor —
-  // the root itself or a <ul>/<ol> list wrapper (the only elements renderDoc puts
-  // between root and blocks). This happens when the block the selection lived in
-  // is removed from the DOM — e.g. a controlled external value replacement
-  // (parent setDoc(emptyDoc())) swaps the block elements, and the DOM collapses
-  // the live selection boundary to (container, childIndex). Resolve to the start
-  // of the next block, else the end of the previous one. Returning null here
-  // would make readSelection null, and the beforeinput handler would cede the
-  // keystroke to the browser — which then mutates the contentEditable DOM
-  // outside the model (raw text over the re-rendered content, onChange
-  // stalled). See #321.
+  // the root, a <ul>/<ol> list wrapper, a callout/toggle wrapper or toggle body,
+  // or a toggle's chevron wrapper. Clicks on a wrapper's padding and arrow keys
+  // past a container edge land here; the point maps to the nearest child block
+  // edge, never to the container (a callout has no text). It also happens when
+  // the block the selection lived in is removed from the DOM — e.g. a controlled
+  // external value replacement (parent setDoc(emptyDoc())) swaps the block
+  // elements, and the DOM collapses the live selection boundary to (container,
+  // childIndex). Resolve to the start of the next block, else the end of the
+  // previous one. Returning null here would make readSelection null, and the
+  // beforeinput handler would cede the keystroke to the browser — which then
+  // mutates the contentEditable DOM outside the model (raw text over the
+  // re-rendered content, onChange stalled). See #321. An empty container's
+  // virtual paragraph has no model position (see emptyContainerAt) — the editor
+  // handles typing there itself.
   if (node instanceof HTMLElement && (node === root || root.contains(node))) {
+    if (emptyContainerAt(root, node)) return null;
     const kids = node.childNodes;
-    const next = blockWithin(kids[offset], 'first');
-    if (next) return { blockId: next.getAttribute('data-block-id')!, offset: 0 };
-    const prev = blockWithin(kids[offset - 1], 'last');
-    if (prev) {
-      // A figure here is unreachable (root-adjacent figures are caught by the
-      // figureBlock check above; figures never nest in list wrappers), so the
-      // end offset is always the block's widget-corrected full model length.
-      return {
-        blockId: prev.getAttribute('data-block-id')!,
-        offset: offsetWithinBlock(prev, prev, prev.childNodes.length),
-      };
+    for (let i = offset; i < kids.length; i += 1) {
+      const next = blockWithin(kids[i], 'first');
+      if (next) return { blockId: next.getAttribute('data-block-id')!, offset: 0 };
+    }
+    for (let i = offset - 1; i >= 0; i -= 1) {
+      const prev = blockWithin(kids[i], 'last');
+      if (prev) {
+        return {
+          blockId: prev.getAttribute('data-block-id')!,
+          // A figure's only position is 0; else the widget-corrected own length.
+          offset: figureBlock(prev) ? 0 : offsetWithinBlock(prev, prev, prev.childNodes.length),
+        };
+      }
     }
   }
   return null;
@@ -196,6 +249,8 @@ export function pointToDom(root: HTMLElement, point: Point): { node: Node; offse
     NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
     {
       acceptNode(n) {
+        // A nested child block (a list item's sublist) isn't this block's text.
+        if (n instanceof HTMLElement && isNestedBlock(blockEl, n)) return NodeFilter.FILTER_REJECT;
         if (n instanceof HTMLElement && isAtomicWidget(n)) return NodeFilter.FILTER_ACCEPT; // the widget itself, atomic
         // Reject the widget's contents so the walk treats it as one opaque unit
         // (a TreeWalker descends into an ACCEPTED element, so we must REJECT its
@@ -409,7 +464,7 @@ export function blockOwnText(root: HTMLElement, blockId: string): string | null 
   const walk = (n: Node): string => {
     if (n.nodeType === Node.TEXT_NODE) return n.textContent ?? '';
     if (!(n instanceof HTMLElement)) return '';
-    if (n !== el && n.hasAttribute('data-block-id')) return '';
+    if (isNestedBlock(el, n)) return '';
     if (isAtomicWidget(n)) return '\uFFFC'.repeat(widgetLen(n));
     return Array.from(n.childNodes, walk).join('');
   };

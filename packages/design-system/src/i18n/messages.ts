@@ -1182,6 +1182,21 @@ export interface Messages {
     openImage: (params: { name: string }) => string;
     /** Accessible name of a checklist checkbox whose item text is empty. */
     checklistItem: string;
+    /** Hidden accessible name of a read-only toggle whose summary line is empty. */
+    toggleUntitled: string;
+    /** Visually hidden label that opens a callout, so its tone is not carried by colour alone. */
+    calloutTone: {
+      /** `info` callout (GitHub alert NOTE). */
+      info: string;
+      /** `success` callout (GitHub alert TIP). */
+      success: string;
+      /** `neutral` callout (GitHub alert IMPORTANT). */
+      neutral: string;
+      /** `warning` callout (GitHub alert WARNING). */
+      warning: string;
+      /** `danger` callout (GitHub alert CAUTION). */
+      danger: string;
+    };
   };
   richTextEditor: {
     /** Status indicator text: every change has reached the app's transport. */
@@ -1230,6 +1245,10 @@ export interface Messages {
     inlineCode: string;
     /** aria-label of the language picker shown on a focused code block. */
     codeLanguage: string;
+    /** aria-label on a collapsed toggle block's chevron button (click expands it). */
+    toggleExpand: string;
+    /** aria-label on an expanded toggle block's chevron button (click collapses it). */
+    toggleCollapse: string;
     /** Language-picker option for a code block with no language. */
     plainText: string;
     /** aria-label on the bullet-list toggle button. */
@@ -1316,6 +1335,32 @@ export interface Messages {
     blockMoveDown: string;
     /** "Delete" item in the block menu. */
     blockDelete: string;
+    /** Container block name: toolbar block dropdown, "Turn into" and slash-menu item. */
+    callout: string;
+    /** Collapsible container block name: toolbar block dropdown, "Turn into" and slash-menu item. */
+    toggle: string;
+    /** Slash-menu hint under "Callout". */
+    slashCalloutHint: string;
+    /** Slash-menu hint under "Toggle". */
+    slashToggleHint: string;
+    /** Block-menu item on a callout / toggle that lifts its blocks out and removes it. */
+    unwrap: string;
+    /** Block-menu submenu on a callout: its tone. */
+    calloutTone: string;
+    /** Callout tone option `info`. */
+    toneInfo: string;
+    /** Callout tone option `success`. */
+    toneSuccess: string;
+    /** Callout tone option `warning`. */
+    toneWarning: string;
+    /** Callout tone option `danger`. */
+    toneDanger: string;
+    /** Callout tone option `neutral`. */
+    toneNeutral: string;
+    /** Block-menu item on a callout that opens the emoji picker for its icon; also the picker's accessible name. */
+    calloutIcon: string;
+    /** Button in the callout icon picker that removes the icon. */
+    removeIcon: string;
     /** aria-label on the toolbar upload button. */
     upload: string;
     /** Spinner aria-label while a file uploads. */

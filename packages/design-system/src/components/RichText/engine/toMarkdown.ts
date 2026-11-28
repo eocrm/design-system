@@ -6,15 +6,26 @@ import { runsText } from './inlines';
 import { safeHref } from './safeHref';
 import { isListItem, effectiveDepths } from './listDepths';
 import { attachmentIsImage } from './attachment';
+import { calloutTone, isContainer, resolveTree } from './containers';
+import { inlines as inlinesHtml } from './toHtml';
+
+// Callout tone → GitHub alert type.
+const ALERT: Record<string, string> = {
+  info: 'NOTE',
+  success: 'TIP',
+  neutral: 'IMPORTANT',
+  warning: 'WARNING',
+  danger: 'CAUTION',
+};
 
 /** Backslash-escape inline specials so literal chars don't become formatting. */
 function escapeMd(s: string): string {
   return s.replace(/[\\*_`[\]]/g, (c) => `\\${c}`);
 }
 
-/** Escape a leading block marker at the very start of the content. */
+/** Escape a leading block marker (or a `<` that could open an HTML block) at the very start. */
 function escapeLineStart(s: string): string {
-  return s.replace(/^(\s*)([#>+-]|\d+\.)/, '$1\\$2');
+  return s.replace(/^(\s*)([#>+-]|<(?=[A-Za-z/!?])|\d+\.)/, '$1\\$2');
 }
 
 // Inline marks innermost → outermost (link applied last, outermost).
@@ -80,29 +91,64 @@ function blockMd(block: Block, depth: number): string {
  * of `fromMarkdown`. Lossy: **underline and text/background color are dropped** (no
  * Markdown syntax — use `toHtml` for full fidelity) and **mentions degrade to plain
  * `@label` text** (the id is not representable in Markdown — `toHtml`/`fromHtml`
- * preserve mentions); images/tables aren't modeled; MD-special escaping
+ * preserve mentions); a callout becomes a GitHub alert (`> [!NOTE]` …, its icon is
+ * dropped) and a toggle a raw `<details>` block; tables aren't modeled; MD-special escaping
  * is best-effort.
  *
  * @example
  * const md = toMarkdown(doc); // '# Title\n\n- one\n- two'
  */
 export function toMarkdown(doc: RichDoc): string {
-  const eff = effectiveDepths(doc.blocks);
+  return seqMd(
+    doc.blocks,
+    0,
+    doc.blocks.length,
+    effectiveDepths(doc.blocks),
+    resolveTree(doc.blocks).depth,
+  );
+}
+
+/** Serialize the sibling sequence `[start, end)`; a container recurses into its subtree. */
+function seqMd(
+  blocks: Block[],
+  start: number,
+  end: number,
+  eff: number[],
+  depth: number[],
+): string {
   let out = '';
-  for (let i = 0; i < doc.blocks.length; i += 1) {
-    const b = doc.blocks[i];
-    if (i > 0) {
+  let prev: Block | undefined;
+  let i = start;
+  while (i < end) {
+    const b = blocks[i];
+    if (prev) {
       // Consecutive list items stay in one list (single newline) — a blank line
       // ends the whole list, flattening any deeper item that follows. Only a
       // bullet↔ordered switch INTO a top-level item gets a blank line (cosmetic: a marker-kind
       // change starts a new list anyway; checklist items are `-` bullets).
-      const prev = doc.blocks[i - 1];
       const ordered = (x: Block) => x.type === 'ordered_item';
       const sameList =
         isListItem(prev) && isListItem(b) && !(eff[i] === 0 && ordered(prev) !== ordered(b));
       out += sameList ? '\n' : '\n\n';
     }
-    out += blockMd(b, isListItem(b) ? eff[i] : 0);
+    prev = b;
+    if (!isContainer(b)) {
+      out += blockMd(b, isListItem(b) ? eff[i] : 0);
+      i += 1;
+      continue;
+    }
+    let stop = i + 1;
+    while (stop < end && depth[stop] > depth[i]) stop += 1;
+    const body = seqMd(blocks, i + 1, stop, eff, depth);
+    if (b.type === 'callout') {
+      // GitHub alert; the icon has no Markdown form and is not exported.
+      const lines = [`[!${ALERT[calloutTone(b.tone)]}]`, ...(body ? body.split('\n') : [])];
+      out += lines.map((l) => (l ? `> ${l}` : '>')).join('\n');
+    } else {
+      // Raw HTML block (GFM); the summary is HTML since Markdown isn't parsed there.
+      out += `<details${b.defaultOpen ? ' open' : ''}>\n<summary>${inlinesHtml(b)}</summary>\n\n${body}\n\n</details>`;
+    }
+    i = stop;
   }
   return out;
 }

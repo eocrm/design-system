@@ -1,5 +1,6 @@
 @use '../../styles/mixins' as *;
 @use '../RichText/prose';
+@use '../RichText/RichText.tokens';
 
 .root {
   @include prose.prose;
@@ -31,6 +32,69 @@
 .root.readOnly {
   cursor: default;
   background: var(--color-bg-muted);
+}
+
+// Editable toggle (DS-100/102): the chevron button sits beside the summary line,
+// the body below both. A closed body is `hidden` — the prose body rule sets
+// `display`, which would otherwise override the attribute.
+.root div[data-container-id] {
+  display: grid;
+  grid-template-areas:
+    'chevron summary'
+    'body body';
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+
+  > [data-toggle-control] {
+    display: inline-flex;
+    grid-area: chevron;
+  }
+
+  > [data-block-id] {
+    grid-area: summary;
+  }
+
+  > div {
+    grid-area: body;
+  }
+
+  > div[hidden] {
+    display: none;
+  }
+}
+
+// Target ≥ 24×24 (WCAG 2.5.8) around the 16px icon; 44px on touch.
+.root [data-toggle-control] > button {
+  @include touch-hit-area;
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--size-sm);
+  block-size: var(--size-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--color-bg-muted);
+  }
+
+  &:focus-visible {
+    @include focus-ring(var(--rich-text-toggle-ring));
+  }
+
+  &[aria-expanded='true'] > [data-toggle-chevron] {
+    transform: rotate(90deg);
+  }
+}
+
+// Closed chevron points along the reading direction.
+[dir='rtl'] .root [data-toggle-control] > button[aria-expanded='false'] > [data-toggle-chevron] {
+  transform: scaleX(-1);
 }
 
 // DS-104: a permanent strip at the top of every editable code block holds the
@@ -305,7 +369,7 @@
 // a drag; block boxes get a transient inline translateY (set by JS) and slide via
 // this transition to open the dragged row's slot. The lifted row itself follows the
 // pointer 1:1, so it opts out of the transition.
-.reflowing [data-block-id]:not(.blockLifted) {
+.reflowing :is([data-block-id], [data-container-id]):not(.blockLifted) {
   transition: transform var(--transition-base);
 }
 
@@ -318,13 +382,31 @@
 .blockLifted {
   position: relative;
   z-index: 1;
-  background: var(--color-bg);
   cursor: grabbing;
   transition: none; // track the pointer with no lag
 }
 
+// A lifted callout keeps its own tone background.
+.blockLifted:not(aside) {
+  background: var(--color-bg);
+}
+
+// The container a block drag would drop into (DS-100/102): at a container's end
+// the inside and outside gaps share a row, so the level needs a visible cue.
+.dropTarget {
+  box-shadow: inset 0 0 0 var(--border-width-emphasis) var(--color-accent);
+}
+
+// Forced colors drop box-shadow: draw the ring as an outline in the system palette.
+@media (forced-colors: active) {
+  .dropTarget {
+    outline: var(--border-width-emphasis) solid Highlight;
+    outline-offset: calc(-1 * var(--border-width-emphasis));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .reflowing [data-block-id] {
+  .reflowing :is([data-block-id], [data-container-id]) {
     transition: none;
   }
 }

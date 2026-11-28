@@ -102,6 +102,15 @@ describe('toMarkdown — inline', () => {
       '\\# not a heading',
     );
   });
+
+  it('escapes a leading "<" only when it could open an HTML block (a tag, comment or PI)', () => {
+    const md = (text: string) => toMarkdown({ blocks: [para('a', [{ text, marks: [] }])] });
+    expect(md('<3 you')).toBe('<3 you');
+    expect(md('< 5')).toBe('< 5');
+    expect(md('<details>x')).toBe('\\<details>x');
+    expect(md('</div>')).toBe('\\</div>');
+    expect(md('<!-- c -->')).toBe('\\<!-- c -->');
+  });
 });
 
 describe('toMarkdown — attachments', () => {

@@ -5,6 +5,9 @@ import { useRef } from 'react';
 import { I18nProvider } from '../../i18n';
 import { ru } from '../../i18n/ru';
 import { RichTextBlockControls } from './RichTextBlockControls';
+import { createBlock, type RichDoc } from '../RichText/engine/model';
+
+const oneBlock: RichDoc = { blocks: [createBlock('paragraph', 'hello', { id: 'b1' })] };
 
 function Harness({
   locale = 'en',
@@ -17,6 +20,7 @@ function Harness({
         <p data-block-id="b1">hello</p>
         <RichTextBlockControls
           rootRef={rootRef}
+          getDoc={() => oneBlock}
           activeBlockId="b1"
           menuOpen={false}
           onMenuOpenChange={() => {}}
@@ -82,6 +86,7 @@ it('renders nothing when activeBlockId is null', () => {
         <div ref={rootRef}>
           <RichTextBlockControls
             rootRef={rootRef}
+            getDoc={() => oneBlock}
             activeBlockId={null}
             menuOpen={false}
             onMenuOpenChange={() => {}}
@@ -154,6 +159,7 @@ it('re-measures the gutter position when blockOrderKey changes (post-drop / inse
           <p data-block-id="b1">hello</p>
           <RichTextBlockControls
             rootRef={rootRef}
+            getDoc={() => oneBlock}
             activeBlockId="b1"
             blockOrderKey={orderKey}
             menuOpen={false}
@@ -212,4 +218,151 @@ it('announces the block drag in Russian under locale="ru"', () => {
   expect(live()).toBe('Взято: «hello».');
   fireEvent.pointerUp(document, { clientX: 0, clientY: 10 });
   expect(live()).toBe('Перемещено: «hello».');
+});
+
+// --- containers (DS-100/102) ------------------------------------------------
+// jsdom has no layout: each box gets a stand-in rect. The pure drop math is
+// gapTarget (blockDrop.test.ts); these prove the DOM measuring + wiring.
+describe('containers', () => {
+  const containerDoc: RichDoc = {
+    blocks: [
+      createBlock('paragraph', 'y', { id: 'y' }),
+      createBlock('callout', '', { id: 'c' }),
+      createBlock('paragraph', 'a', { id: 'a', parent: 'c' }),
+      createBlock('paragraph', 'b', { id: 'b', parent: 'c' }),
+      createBlock('paragraph', 'x', { id: 'x' }),
+    ],
+  };
+  function place(el: Element, top: number, height: number, left = 0) {
+    (el as HTMLElement).getBoundingClientRect = () =>
+      ({
+        top,
+        height,
+        left,
+        width: 200,
+        bottom: top + height,
+        right: left + 200,
+        x: left,
+        y: top,
+      }) as DOMRect;
+  }
+  function ContainerHarness({
+    rtl,
+    ...props
+  }: Partial<React.ComponentProps<typeof RichTextBlockControls>> & { rtl?: boolean }) {
+    const rootRef = useRef<HTMLDivElement>(null);
+    return (
+      <I18nProvider locale="en">
+        <div ref={rootRef} style={rtl ? { direction: 'rtl' } : undefined}>
+          <p data-block-id="y">y</p>
+          <aside data-container-id="c">
+            <span data-callout-icon="" />
+            <div data-callout-body="">
+              <p data-block-id="a">a</p>
+              <p data-block-id="b">b</p>
+            </div>
+          </aside>
+          <p data-block-id="x">x</p>
+          <RichTextBlockControls
+            rootRef={rootRef}
+            getDoc={() => containerDoc}
+            activeBlockId="x"
+            menuOpen={false}
+            onMenuOpenChange={() => {}}
+            onInsertBelow={() => {}}
+            onAction={() => {}}
+            onTurnInto={() => {}}
+            onInsertDivider={() => {}}
+            onReorder={() => {}}
+            {...props}
+          />
+        </div>
+      </I18nProvider>
+    );
+  }
+  /** `inset` = the callout children's inline-start indent (negative mirrors it to the right). */
+  function layout(container: HTMLElement, inset = 16) {
+    const q = (s: string) => container.querySelector(s)!;
+    place(q('[data-block-id="y"]'), 0, 20);
+    place(q('[data-container-id="c"]'), 20, 56);
+    place(q('[data-block-id="a"]'), 28, 20, inset);
+    place(q('[data-block-id="b"]'), 48, 20, inset);
+    place(q('[data-block-id="x"]'), 76, 20);
+  }
+  function drag(container: HTMLElement, fromY: number, toY: number, dx = 0) {
+    const gutter = container.querySelector('[contenteditable="false"]') as HTMLElement;
+    fireEvent.pointerDown(gutter, { clientX: 0, clientY: fromY, button: 0, isPrimary: true });
+    fireEvent.pointerMove(document, { clientX: 0, clientY: fromY + 10 });
+    fireEvent.pointerMove(document, { clientX: dx, clientY: toY });
+  }
+
+  it('shows the gutter for a callout (no data-block-id) at its wrapper', () => {
+    const { container, rerender } = render(<ContainerHarness activeBlockId={null} />);
+    layout(container);
+    rerender(<ContainerHarness activeBlockId="c" />);
+    const gutter = screen
+      .getByRole('button', { name: 'Insert block below' })
+      .closest('[contenteditable="false"]') as HTMLElement;
+    expect(gutter.style.top).toBe('20px');
+  });
+
+  it('drops a top-level block between two callout children into the callout', () => {
+    const onReorder = vi.fn();
+    const { container } = render(<ContainerHarness onReorder={onReorder} />);
+    layout(container);
+    drag(container, 86, 45);
+    expect(container.querySelector('aside')!.className).toContain('dropTarget');
+    fireEvent.pointerUp(document, { clientX: 0, clientY: 45 });
+    expect(onReorder).toHaveBeenCalledWith('x', 3, 'c');
+    expect(container.querySelector('aside')!.className).not.toContain('dropTarget');
+  });
+
+  it('drags a child out of the callout to top level', () => {
+    const onReorder = vi.fn();
+    const { container } = render(<ContainerHarness activeBlockId="a" onReorder={onReorder} />);
+    layout(container);
+    drag(container, 38, 200);
+    fireEvent.pointerUp(document, { clientX: 0, clientY: 200 });
+    expect(onReorder).toHaveBeenCalledWith('a', 5, undefined);
+  });
+
+  it('at the callout end, the horizontal travel picks inside vs outside', () => {
+    const onReorder = vi.fn();
+    const { container } = render(<ContainerHarness activeBlockId="y" onReorder={onReorder} />);
+    layout(container);
+    drag(container, 10, 70); // no horizontal travel: stays at the block's own (top) level
+    fireEvent.pointerUp(document, { clientX: 0, clientY: 70 });
+    expect(onReorder).toHaveBeenLastCalledWith('y', 4, undefined);
+    drag(container, 10, 70, 20); // moved right past the callout's body edge
+    fireEvent.pointerUp(document, { clientX: 20, clientY: 70 });
+    expect(onReorder).toHaveBeenLastCalledWith('y', 4, 'c');
+  });
+
+  it('in RTL the nesting gesture mirrors: travel toward the inline end (left) goes inside', () => {
+    const onReorder = vi.fn();
+    const { container } = render(<ContainerHarness rtl activeBlockId="y" onReorder={onReorder} />);
+    layout(container, -16); // children's right edge sits 16px in from the callout's
+    drag(container, 10, 70);
+    fireEvent.pointerUp(document, { clientX: 0, clientY: 70 });
+    expect(onReorder).toHaveBeenLastCalledWith('y', 4, undefined);
+    drag(container, 10, 70, -20);
+    fireEvent.pointerUp(document, { clientX: -20, clientY: 70 });
+    expect(onReorder).toHaveBeenLastCalledWith('y', 4, 'c');
+  });
+
+  it('drags a callout as one unit (its children travel with it)', () => {
+    const onReorder = vi.fn();
+    const { container } = render(<ContainerHarness activeBlockId="c" onReorder={onReorder} />);
+    layout(container);
+    drag(container, 24, 200);
+    const box = container.querySelector('aside') as HTMLElement;
+    expect(box.className).toContain('blockLifted');
+    expect(box.style.transform).not.toBe('');
+    // Children inherit the wrapper's travel: no extra translate of their own.
+    expect((container.querySelector('[data-block-id="a"]') as HTMLElement).style.transform).toBe(
+      '',
+    );
+    fireEvent.pointerUp(document, { clientX: 0, clientY: 200 });
+    expect(onReorder).toHaveBeenCalledWith('c', 5, undefined);
+  });
 });

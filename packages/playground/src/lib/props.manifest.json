@@ -6348,6 +6348,13 @@
           "required": false,
           "default": "",
           "description": "Who owns each in-flight or failed upload in a shared doc (see {@link RichTextUploadOwner}):\n`'orphaned'` shows \"Upload interrupted\" with Remove; Retry appears only for `'mine'`. Omit\nand every failed upload offers Retry, and none reads as interrupted. Its identity drives\nre-rendering: pass a new function whenever ownership changes (e.g. `useMemo` on presence)."
+        },
+        {
+          "name": "blocks",
+          "type": "{ callout?: boolean; toggle?: boolean; table?: boolean; }",
+          "required": false,
+          "default": "{} (all off)",
+          "description": "Which container block types the user can CREATE (toolbar, block menu, slash\nmenu, input rules; pasted content of a disabled type degrades to its text).\n`callout`: a toned note box holding blocks. `toggle`: a collapsible block —\nan editable summary line and a body of blocks. `table`: reserved; currently\nhas no effect. Callouts and toggles already in `value` always render and\nstay editable whatever the flags. Turn a type on only once everything that\nstores or syncs the doc handles it (`parent` links, the new block types)."
         }
       ]
     },

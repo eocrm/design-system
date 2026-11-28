@@ -14,13 +14,19 @@ import {
 } from '@dnd-kit/core';
 import { Button } from '../Button';
 import { useTranslation } from '../../i18n';
-import { RichTextBlockMenu, type BlockAction } from './RichTextBlockMenu';
+import {
+  RichTextBlockMenu,
+  type BlockAction,
+  type RichTextBlockContainerMenu,
+} from './RichTextBlockMenu';
 import type { BlockChoice } from './RichTextToolbar';
-import type { BlockType } from '../RichText/engine/model';
+import type { BlockType, RichDoc } from '../RichText/engine/model';
+import { blockUnitRange } from '../RichText/engine/blockUnit';
+import { isContainer } from '../RichText/engine/containers';
 import { PlusIcon } from './icons';
 import { preventSelectionLoss } from './preventSelectionLoss';
-import { computeReflow, type BlockRect, type UnitRange } from './blockReflow';
-import { gapIndexFromY } from './blockDrop';
+import { computeReflow, type UnitRange } from './blockReflow';
+import { gapTarget, type DropRow, type DropTarget } from './blockDrop';
 import { useShellRelativeRect, useDraggingReporter } from './useOverlayRect';
 import { tidy } from '../_internal/dragAnnouncements';
 import styles from './RichTextEditor.module.scss';
@@ -28,7 +34,16 @@ import styles from './RichTextEditor.module.scss';
 export interface RichTextBlockControlsProps {
   /** The editor shell element ref — used to locate block boxes + anchor overlays. */
   rootRef: RefObject<HTMLElement | null>;
-  /** Block currently hovered or holding the caret; null hides the gutter. */
+  /**
+   * The current doc (read at drag start / drop, so a stable getter keeps this
+   * memoized overlay from re-rendering per keystroke). Drives the dragged unit
+   * and the drop's nesting level.
+   */
+  getDoc: () => RichDoc;
+  /**
+   * Block currently hovered or holding the caret; null hides the gutter. A
+   * callout id targets its `[data-container-id]` wrapper (it has no block element).
+   */
   activeBlockId: string | null;
   /**
    * A signature of the current block order (e.g. the ids joined). The gutter's
@@ -62,12 +77,15 @@ export interface RichTextBlockControlsProps {
    * hide the submenu.
    */
   onColor?: (blockId: string, type: 'textColor' | 'bgColor', key: string | null) => void;
+  /** Container entries for the ⠿ menu (Turn into ▸ Callout/Toggle, Unwrap, Tone, Icon), bound by the editor. */
+  containerMenu?: RichTextBlockContainerMenu;
   /**
    * Reorder the active block to land at `targetIndex` — a "gap" (0..N) in the
-   * CURRENT block array. Fired when a block drag is dropped. Wired by the editor
-   * to the subtree-aware `moveBlockUnitToIndex` engine transform.
+   * CURRENT block array — as a child of container `parentId` (undefined = top
+   * level). Fired when a block drag is dropped. Wired by the editor to the
+   * subtree-aware `moveBlockUnitToIndex` engine transform.
    */
-  onReorder: (blockId: string, targetIndex: number) => void;
+  onReorder: (blockId: string, targetIndex: number, parentId: string | undefined) => void;
   /**
    * Reports block-drag lifecycle so the editor can suppress hover-driven active-block
    * changes while a drag is in progress (mirrors how `menuOpen` is mirrored into a
@@ -76,12 +94,14 @@ export interface RichTextBlockControlsProps {
   onDraggingChange?: (dragging: boolean) => void;
 }
 
+const BOX_SELECTOR = '[data-block-id], [data-container-id]';
+
 // Stable draggable id — there is only ever one active gutter handle at a time.
 const GUTTER_DRAGGABLE_ID = 'rte-block-gutter';
 
 /** Strip all transient drag styles a reflow applied. */
 function clearReflow(
-  snap: { els: HTMLElement[]; unit: UnitRange } | null,
+  snap: { els: HTMLElement[]; unit: UnitRange; boxes: Map<string, HTMLElement> } | null,
   shell: HTMLElement | null,
 ): void {
   if (snap) {
@@ -89,6 +109,7 @@ function clearReflow(
     for (let i = snap.unit.u0; i <= snap.unit.u1; i += 1) {
       snap.els[i]?.classList.remove(styles.blockLifted);
     }
+    for (const el of snap.boxes.values()) el.classList.remove(styles.dropTarget);
   }
   shell?.classList.remove(styles.reflowing);
 }
@@ -144,6 +165,7 @@ function DraggableGutter({
  */
 export const RichTextBlockControls = memo(function RichTextBlockControls({
   rootRef,
+  getDoc,
   activeBlockId,
   blockOrderKey,
   activeBlockType,
@@ -155,6 +177,7 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
   onInsertDivider,
   onConfigure,
   onColor,
+  containerMenu,
   onReorder,
   onDraggingChange,
 }: RichTextBlockControlsProps) {
@@ -162,10 +185,21 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
   // Drag snapshot, captured once at drag start (measuring transformed DOM would feed
   // back on itself). null when not dragging.
   const dragRef = useRef<{
-    rects: BlockRect[];
+    doc: RichDoc;
+    rows: DropRow[];
     els: HTMLElement[];
     unit: UnitRange;
+    /** The unit's half-open range in the model. */
+    span: { start: number; end: number };
     parentIdx: number[];
+    /** Open containers' body inline-start edge (shell-relative) → the drop's nesting level. */
+    bodyStart: Map<string, number>;
+    /** Container wrappers by id (drop-target highlight). */
+    boxes: Map<string, HTMLElement>;
+    /** The dragged head's inline-start edge: the pointer's X travel is measured from it. */
+    startX: number;
+    /** Right-to-left editor: inline start is the right edge. */
+    rtl: boolean;
   } | null>(null);
   // Block id captured at drag start — reorder by this, not the live activeBlockId.
   const draggedIdRef = useRef<string | null>(null);
@@ -199,15 +233,16 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
   // activeBlockId (null → no target); blockOrderKey + menuOpen drive re-measure via
   // `key` — a reorder/insert/delete keeps the active block's id but moves its row, so
   // an order-derived key re-measures rather than leaving the gutter stranded.
-  const blockEl = useCallback(
-    () =>
-      activeBlockId
-        ? (rootRef.current?.querySelector<HTMLElement>(
-            `[data-block-id="${CSS.escape(activeBlockId)}"]`,
-          ) ?? null)
-        : null,
-    [rootRef, activeBlockId],
-  );
+  const blockEl = useCallback(() => {
+    if (!activeBlockId) return null;
+    const id = CSS.escape(activeBlockId);
+    const root = rootRef.current;
+    return (
+      root?.querySelector<HTMLElement>(`[data-block-id="${id}"]`) ??
+      root?.querySelector<HTMLElement>(`[data-container-id="${id}"]`) ??
+      null
+    );
+  }, [rootRef, activeBlockId]);
   const rect = useShellRelativeRect(rootRef, blockEl, `${blockOrderKey ?? ''}|${menuOpen}`);
   const top = rect?.top ?? null;
   const height = rect?.height ?? null;
@@ -215,45 +250,90 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
   const handleDragStart = (_event: DragStartEvent) => {
     const root = rootRef.current;
     if (!activeBlockId || !root) return;
+    const doc = getDoc();
+    const head = doc.blocks.findIndex((b) => b.id === activeBlockId);
+    if (head === -1) return;
 
-    const shellTop = root.getBoundingClientRect().top;
-    const nodes = Array.from(root.querySelectorAll<HTMLElement>('[data-block-id]'));
-    const rects: BlockRect[] = nodes.map((el) => {
-      const b = el.getBoundingClientRect();
-      return { top: b.top - shellTop, height: b.height };
-    });
-    // The dragged unit = the active block element PLUS its nested descendant blocks
-    // (renderDoc nests deeper list items inside the parent <li>) — a contiguous run.
-    const activeEl = nodes.find((el) => el.getAttribute('data-block-id') === activeBlockId);
-    const unitIds = new Set<string>([activeBlockId]);
-    activeEl?.querySelectorAll<HTMLElement>('[data-block-id]').forEach((d) => {
-      const id = d.getAttribute('data-block-id');
-      if (id) unitIds.add(id);
-    });
-    const idxs: number[] = [];
-    nodes.forEach((el, i) => {
+    // One row per visible block, in model order. Geometry comes from the block's
+    // own element (a toggle's summary); a callout has none, so its row is its
+    // wrapper's head strip (down to its first visible child). The element a row
+    // MOVES is the container wrapper when there is one, so a dragged container
+    // carries its body.
+    const shell = root.getBoundingClientRect();
+    // Nesting indents at the inline start (`padding-inline-start`): the right edge in RTL.
+    const rtl = getComputedStyle(root).direction === 'rtl';
+    const startEdge = (r: DOMRect) => (rtl ? r.right : r.left) - shell.left;
+    const own = new Map<string, HTMLElement>();
+    const boxes = new Map<string, HTMLElement>();
+    root.querySelectorAll<HTMLElement>(BOX_SELECTOR).forEach((el) => {
       const id = el.getAttribute('data-block-id');
-      if (id && unitIds.has(id)) idxs.push(i);
+      const box = el.getAttribute('data-container-id');
+      if (id && !own.has(id)) own.set(id, el);
+      if (box && !boxes.has(box)) boxes.set(box, el);
     });
-    if (idxs.length === 0) return;
-    const unit: UnitRange = { u0: idxs[0], u1: idxs[idxs.length - 1] };
+    const rows: DropRow[] = [];
+    const els: HTMLElement[] = [];
+    let startX = 0;
+    doc.blocks.forEach((b, i) => {
+      const geom = own.get(b.id) ?? boxes.get(b.id);
+      if (!geom || geom.closest('[hidden]')) return; // in a closed toggle body
+      const r = geom.getBoundingClientRect();
+      if (i === head) startX = startEdge(r);
+      rows.push({ index: i, top: r.top - shell.top, height: r.height });
+      els.push(boxes.get(b.id) ?? geom);
+    });
+    rows.forEach((row, k) => {
+      const b = doc.blocks[row.index];
+      const nextRow = rows[k + 1];
+      if (!own.has(b.id) && nextRow && nextRow.index < blockUnitRange(doc.blocks, row.index).end)
+        row.height = nextRow.top - row.top;
+    });
+    const bodyStart = new Map<string, number>();
+    for (const b of doc.blocks) {
+      const box = isContainer(b) ? boxes.get(b.id) : undefined;
+      // A container's body is its wrapper's last child (after a callout's icon, a toggle's summary).
+      const body = box?.lastElementChild;
+      const first = body && !body.closest('[hidden]') ? body.firstElementChild : null;
+      if (first) bodyStart.set(b.id, startEdge(first.getBoundingClientRect()));
+    }
+    // The dragged unit (a list item's deeper run, a container's subtree), in rows.
+    const span = blockUnitRange(doc.blocks, head);
+    const ks = rows.flatMap((r, k) => (r.index >= span.start && r.index < span.end ? [k] : []));
+    if (ks.length === 0) return;
+    const unit: UnitRange = { u0: ks[0], u1: ks[ks.length - 1] };
 
-    // For each box, the index of its nearest [data-block-id] ANCESTOR (or -1). CSS
+    // For each moved element, the index of its nearest moved ANCESTOR (or -1). CSS
     // transforms inherit, so a nested box's own translate is offset against its
     // ancestor's in handleDragMove to land at exactly the desired shift.
-    const indexOf = new Map<HTMLElement, number>(nodes.map((el, i) => [el, i]));
-    const parentIdx = nodes.map((el) => {
-      const anc = el.parentElement?.closest<HTMLElement>('[data-block-id]') ?? null;
-      return anc && indexOf.has(anc) ? (indexOf.get(anc) as number) : -1;
+    const indexOf = new Map<HTMLElement, number>(els.map((el, i) => [el, i]));
+    const parentIdx = els.map((el) => {
+      let anc = el.parentElement?.closest<HTMLElement>(BOX_SELECTOR) ?? null;
+      while (anc && !indexOf.has(anc))
+        anc = anc.parentElement?.closest<HTMLElement>(BOX_SELECTOR) ?? null;
+      return anc ? (indexOf.get(anc) as number) : -1;
     });
 
     draggedIdRef.current = activeBlockId;
-    dragLabelRef.current = tidy(nodes[unit.u0].textContent ?? '');
+    dragLabelRef.current = tidy(els[unit.u0].textContent ?? '');
     onMenuOpenChange(false); // a drag should never leave the block menu open
     reportDragging(true);
-    dragRef.current = { rects, els: nodes, unit, parentIdx };
+    dragRef.current = { doc, rows, els, unit, span, parentIdx, bodyStart, boxes, startX, rtl };
     root.classList.add(styles.reflowing);
-    nodes[unit.u0].classList.add(styles.blockLifted);
+    els[unit.u0].classList.add(styles.blockLifted);
+  };
+
+  /** The drop target for a drag event, or null when the pointer origin is unknown. */
+  const targetAt = (event: DragMoveEvent | DragEndEvent): DropTarget | null => {
+    const snap = dragRef.current;
+    const root = rootRef.current;
+    if (!snap || !root) return null;
+    const activator = event.activatorEvent as PointerEvent;
+    if (typeof activator?.clientY !== 'number') return null;
+    const pointerY = activator.clientY + event.delta.y - root.getBoundingClientRect().top;
+    // The pointer grabs the gutter, beside the content: its X TRAVEL, applied to
+    // the dragged block's own inline-start edge, picks the nesting level.
+    const x = snap.startX + event.delta.x;
+    return gapTarget(snap.doc.blocks, snap.rows, snap.bodyStart, snap.span, pointerY, x, snap.rtl);
   };
 
   const handleDragMove = (event: DragMoveEvent) => {
@@ -264,7 +344,7 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     const initialY = typeof activator?.clientY === 'number' ? activator.clientY : null;
     if (initialY == null) return;
     const pointerY = initialY + event.delta.y - root.getBoundingClientRect().top;
-    const reflow = computeReflow(snap.rects, snap.unit, event.delta.y, pointerY);
+    const reflow = computeReflow(snap.rows, snap.unit, event.delta.y, pointerY);
     // Transforms inherit: set each box's OWN transform to the desired shift minus its
     // ancestor's desired shift, so inheritance composes to exactly shifts[i].
     for (let i = 0; i < snap.els.length; i += 1) {
@@ -272,6 +352,10 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
       const own = reflow.shifts[i] - (pid >= 0 ? reflow.shifts[pid] : 0);
       snap.els[i].style.transform = own ? `translateY(${own}px)` : '';
     }
+    // Outline the container the drop would land in (the level is otherwise
+    // invisible at a container's end, where inside and outside share a row gap).
+    const into = targetAt(event)?.parentId;
+    for (const [id, el] of snap.boxes) el.classList.toggle(styles.dropTarget, id === into);
     // Carry the gutter (＋ / ⠿) along with the lifted row by the same clamped
     // travel, so the controls feel attached to the row being dragged. The gutter is
     // not nested, so it shifts by the unit's net movement (liftDy) directly.
@@ -289,20 +373,10 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
-    const snap = dragRef.current;
-    const root = rootRef.current;
     const id = draggedIdRef.current;
-    let gap: number | null = null;
-    if (snap && root) {
-      const activator = event.activatorEvent as PointerEvent;
-      const initialY = typeof activator?.clientY === 'number' ? activator.clientY : null;
-      if (initialY != null) {
-        const pointerY = initialY + event.delta.y - root.getBoundingClientRect().top;
-        gap = gapIndexFromY(snap.rects, pointerY);
-      }
-    }
+    const target = targetAt(event);
     endDrag(); // clear transforms BEFORE the reorder re-render so no inline styles linger
-    if (id != null && gap != null) onReorder(id, gap);
+    if (id != null && target) onReorder(id, target.index, target.parentId);
   };
 
   const handleDragCancel = () => {
@@ -362,6 +436,7 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
           blockType={activeBlockType}
           onConfigure={onConfigure ? () => onConfigure(activeBlockId) : undefined}
           onColor={onColor ? (type, key) => onColor(activeBlockId, type, key) : undefined}
+          {...containerMenu}
         />
       </DraggableGutter>
     </DndContext>
