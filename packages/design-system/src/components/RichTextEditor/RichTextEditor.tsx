@@ -2268,7 +2268,15 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       (choice: BlockChoice) => {
         const root = rootRef.current;
         const range = (root ? readSelection(root) : null) ?? lastSelectionRef.current;
-        if (range) commit(runSetBlock(latest.current.value, range, choice));
+        if (!range) return;
+        const v = latest.current.value;
+        // Paragraph on a toggle summary unwraps it: retyping would orphan its body.
+        const box = v.blocks.find((b) => b.id === range.anchor.blockId);
+        if (box?.type === 'toggle' && range.focus.blockId === box.id) {
+          if (choice.type === 'paragraph') commit(runUnwrap(v, box.id), 'other');
+          return;
+        }
+        commit(runSetBlock(v, range, choice));
       },
       [commit],
     );

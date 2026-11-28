@@ -407,7 +407,9 @@ export function setColorMark(
  * converting it would strip the figure rendering and silently lose the file),
  * and when the type would change to or from a container (`callout` / `toggle`):
  * a container's body is the following blocks, so retyping one would orphan its
- * children — wrap / unwrap it instead (`wrapInContainer` / `unwrapContainer`).
+ * children, so the doc comes back unchanged. Containers are created and
+ * removed through the editor's wrap / unwrap actions (toolbar, block menu,
+ * slash menu), never by retyping a block.
  */
 export function setBlockType(
   doc: RichDoc,

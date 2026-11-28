@@ -219,3 +219,45 @@ describe('applySlashItem with containers', () => {
     expect(z).toMatchObject({ id: 'z', parent: 'c' });
   });
 });
+
+describe('applySlashItem insertBlocks gating', () => {
+  const tpl: SlashItem = {
+    id: 'tpl',
+    group: 'advanced',
+    label: 'T',
+    run: (api) =>
+      api.insertBlocks([
+        createBlock('callout', '', { id: 'cc' }),
+        createBlock('paragraph', 'inside', { id: 'ii', parent: 'cc' }),
+      ]),
+  };
+  it('degrades a template callout when callouts are disabled; its text joins the anchor container', () => {
+    const doc: RichDoc = {
+      blocks: [
+        { id: 't', type: 'toggle', inlines: [{ text: 'S', marks: [] }] },
+        { id: 'k', type: 'paragraph', parent: 't', inlines: [{ text: 'ab /t', marks: [] }] },
+      ],
+    };
+    const { result } = applySlashItem(
+      doc,
+      { blockId: 'k', from: 3, to: 5, enabled: { toggle: true } },
+      tpl,
+    );
+    expect(result.doc.blocks.map((b) => [b.type, b.parent, b.inlines[0].text])).toEqual([
+      ['toggle', undefined, 'S'],
+      ['paragraph', 't', 'ab '],
+      ['paragraph', 't', 'inside'],
+    ]);
+  });
+  it('keeps the callout when enabled', () => {
+    const doc: RichDoc = {
+      blocks: [{ id: 'k', type: 'paragraph', inlines: [{ text: '/t', marks: [] }] }],
+    };
+    const { result } = applySlashItem(
+      doc,
+      { blockId: 'k', from: 0, to: 2, enabled: { callout: true } },
+      tpl,
+    );
+    expect(result.doc.blocks.map((b) => b.type)).toEqual(['callout', 'paragraph']);
+  });
+});

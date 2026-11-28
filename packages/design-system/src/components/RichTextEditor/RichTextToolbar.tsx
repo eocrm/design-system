@@ -46,7 +46,10 @@ export interface RichTextToolbarProps {
   disabled?: boolean;
   /** Toggle a mark over the current selection. */
   onToggleMark: (type: MarkType) => void;
-  /** Set the block type of every block in the selection. */
+  /**
+   * Set the block type of every block in the selection. With the caret in a
+   * toggle summary only `paragraph` is offered; the editor unwraps the toggle.
+   */
   onSetBlock: (choice: BlockChoice) => void;
   /** Container types the block dropdown offers ("Callout", "Toggle"); all off by default. */
   containers?: { callout?: boolean; toggle?: boolean };
@@ -180,6 +183,9 @@ function RichTextToolbarImpl({
   })();
 
   const isList = (lt: ListType) => block?.type === lt;
+  // A toggle summary is never retyped (its body would be orphaned): "Paragraph"
+  // unwraps it (the editor routes that choice), the other types are disabled.
+  const inToggle = block?.type === 'toggle';
 
   return (
     <div className={styles.toolbar} role="toolbar" aria-label={t('richTextEditor.toolbar')}>
@@ -223,19 +229,34 @@ function RichTextToolbarImpl({
           <DropdownMenu.Item onSelect={() => onSetBlock({ type: 'paragraph' })}>
             {t('richTextEditor.paragraph')}
           </DropdownMenu.Item>
-          <DropdownMenu.Item onSelect={() => onSetBlock({ type: 'heading', level: 1 })}>
+          <DropdownMenu.Item
+            disabled={inToggle}
+            onSelect={() => onSetBlock({ type: 'heading', level: 1 })}
+          >
             {t('richTextEditor.heading1')}
           </DropdownMenu.Item>
-          <DropdownMenu.Item onSelect={() => onSetBlock({ type: 'heading', level: 2 })}>
+          <DropdownMenu.Item
+            disabled={inToggle}
+            onSelect={() => onSetBlock({ type: 'heading', level: 2 })}
+          >
             {t('richTextEditor.heading2')}
           </DropdownMenu.Item>
-          <DropdownMenu.Item onSelect={() => onSetBlock({ type: 'heading', level: 3 })}>
+          <DropdownMenu.Item
+            disabled={inToggle}
+            onSelect={() => onSetBlock({ type: 'heading', level: 3 })}
+          >
             {t('richTextEditor.heading3')}
           </DropdownMenu.Item>
-          <DropdownMenu.Item onSelect={() => onSetBlock({ type: 'blockquote' })}>
+          <DropdownMenu.Item
+            disabled={inToggle}
+            onSelect={() => onSetBlock({ type: 'blockquote' })}
+          >
             {t('richTextEditor.blockquote')}
           </DropdownMenu.Item>
-          <DropdownMenu.Item onSelect={() => onSetBlock({ type: 'code_block' })}>
+          <DropdownMenu.Item
+            disabled={inToggle}
+            onSelect={() => onSetBlock({ type: 'code_block' })}
+          >
             {t('richTextEditor.codeBlock')}
           </DropdownMenu.Item>
           {containers.callout && (

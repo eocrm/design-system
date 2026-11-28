@@ -13,7 +13,13 @@ import {
 } from '../RichText/engine/model';
 import { blockLength, findBlockIndex } from '../RichText/engine/position';
 import { deleteRange, setBlockType } from '../RichText/engine/transforms';
-import { isContainer, resolveTree, subtreeEnd, withParent } from '../RichText/engine/containers';
+import {
+  degradeContainers,
+  isContainer,
+  resolveTree,
+  subtreeEnd,
+  withParent,
+} from '../RichText/engine/containers';
 import { runWrap } from './commands';
 import {
   AttachFileIcon,
@@ -64,7 +70,8 @@ export interface SlashApi {
    * Insert blocks after it (after its body, for a toggle summary); if it is an
    * empty text block, it is replaced. Ids are reassigned via createBlockId, and
    * `parent` refs between the inserted blocks follow them; the rest join the
-   * block's container, if any.
+   * block's container, if any. A container type the editor hasn't enabled
+   * (`blocks` prop) degrades to its text, like a paste.
    */
   insertBlocks(blocks: Block[]): void;
   /** Open the editor's upload picker (only when `upload` is set). */
@@ -291,9 +298,12 @@ export function applySlashItem(
       if (idx === -1 || !blocks.length) return;
       // Fresh ids; refs between the inserted blocks follow them, and their top
       // level joins the anchor block's container (if any).
-      const ids = new Map(blocks.map((b) => [b.id, nextId()]));
+      // A container type the editor can't create degrades to its text first
+      // (gating), so its lifted blocks get the same remapping below.
+      const gated = degradeContainers({ blocks }, ctx.enabled ?? {}).blocks;
+      const ids = new Map(gated.map((b) => [b.id, nextId()]));
       const level = resolveTree(list).parent[idx];
-      const fresh = blocks.map((b) =>
+      const fresh = gated.map((b) =>
         withParent(
           { ...b, id: ids.get(b.id)! },
           b.parent !== undefined && ids.has(b.parent) ? ids.get(b.parent) : level,

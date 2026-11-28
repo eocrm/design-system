@@ -4232,11 +4232,42 @@ describe('RichTextEditor container editing (DS-100/102)', () => {
         document.dispatchEvent(new Event('selectionchange'));
       });
       expect(screen.getByRole('button', { name: 'Text style' })).toHaveTextContent('Toggle');
-      // Choosing a non-container type with the caret in a toggle summary never
-      // retypes the toggle (its body would be orphaned).
+    });
+
+    it('in a toggle summary, Paragraph unwraps it (undo restores) and other types are disabled', async () => {
+      const user = userEvent.setup();
+      const initial: RichDoc = {
+        blocks: [
+          { id: 't', type: 'toggle', inlines: [{ text: 'Sum', marks: [] }] },
+          p('k', 'kid', 't'),
+        ],
+      };
+      const { editor, docs, edits } = setup(initial, {
+        toolbar: true,
+        blocks: { toggle: true },
+      });
+      // jsdom moves the DOM selection when the toolbar takes focus: pin the caret.
+      mockReadSelection.mockReturnValue(caret('t', 1));
+      editor.focus();
+      act(() => {
+        document.dispatchEvent(new Event('selectionchange'));
+      });
+      expect(screen.getByRole('button', { name: 'Text style' })).toHaveTextContent('Toggle');
       await user.click(screen.getByRole('button', { name: 'Text style' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Heading 1' }));
-      expect(docs.at(-1)!.blocks[0].type).toBe('toggle');
+      for (const name of ['Heading 1', 'Heading 2', 'Heading 3', 'Quote', 'Code block']) {
+        expect(await screen.findByRole('menuitem', { name })).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
+      }
+      await user.click(screen.getByRole('menuitem', { name: 'Paragraph' }));
+      expect(shape(docs.at(-1)!)).toEqual([
+        ['t', 'paragraph', undefined],
+        ['k', 'paragraph', undefined],
+      ]);
+      expect(edits.at(-1)).toBe('other');
+      undo(editor);
+      expect(docs.at(-1)).toEqual(initial);
     });
   });
 
