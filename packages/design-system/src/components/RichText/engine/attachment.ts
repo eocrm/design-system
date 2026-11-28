@@ -3,6 +3,7 @@ import type { RichDoc, Block, Point, Range } from './model';
 import { createBlock, nextId, rightHalf } from './model';
 import { findBlockIndex, blockLength, collapsedRange } from './position';
 import { sliceInlines, normalizeInlines } from './inlines';
+import { withParent } from './containers';
 
 /**
  * Fields for creating/patching an attachment block. All optional; only the
@@ -81,7 +82,9 @@ function attachmentBlock(attrs: AttachmentAttrs): Block {
  * Always leaves an editable block AFTER the void (the caret's home, offset 0). If
  * `point` is inside a void block, inserts after it (plus a fresh paragraph)
  * instead of splitting. `null` when `point.blockId` isn't found. Shared by
- * attachment and divider insertion.
+ * attachment and divider insertion. The void and the new editable block land in
+ * the target block's container (`parent`); at a toggle summary they open the
+ * toggle's body.
  */
 export function insertVoidBlock(
   doc: RichDoc,
@@ -93,10 +96,10 @@ export function insertVoidBlock(
   const block = doc.blocks[idx];
 
   if (isVoidBlock(block)) {
-    const after = createBlock('paragraph');
+    const after = createBlock('paragraph', '', { parent: block.parent });
     const blocks = [
       ...doc.blocks.slice(0, idx + 1),
-      voidBlock,
+      withParent(voidBlock, block.parent),
       after,
       ...doc.blocks.slice(idx + 1),
     ];
@@ -114,7 +117,7 @@ export function insertVoidBlock(
   const blocks = [
     ...doc.blocks.slice(0, idx),
     left,
-    voidBlock,
+    withParent(voidBlock, right.parent),
     right,
     ...doc.blocks.slice(idx + 1),
   ];

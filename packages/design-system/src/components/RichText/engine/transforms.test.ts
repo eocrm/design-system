@@ -529,3 +529,135 @@ describe('insertFragment around void blocks', () => {
     expect(new Set(r.doc.blocks.map((b) => b.id)).size).toBe(3);
   });
 });
+
+describe('container-aware transforms', () => {
+  const blk = (type: Block['type'], id: string, parent?: string, text = id) =>
+    createBlock(type, type === 'callout' ? '' : text, { id, parent });
+  const parents = (d: RichDoc) => d.blocks.map((b) => b.parent);
+  const ids = (d: RichDoc) => d.blocks.map((b) => b.id);
+  const texts = (d: RichDoc) => d.blocks.map((b) => runsText(b.inlines));
+  const cdoc = (): RichDoc => ({
+    blocks: [
+      blk('callout', 'c'),
+      blk('paragraph', 'a', 'c'),
+      blk('paragraph', 'b', 'c'),
+      blk('paragraph', 'x'),
+    ],
+  });
+  const collapsedAt = (blockId: string, offset: number) =>
+    span(at(blockId, offset), at(blockId, offset));
+
+  it('splitBlock inside a callout child keeps the parent', () => {
+    const r = splitBlock(cdoc(), at('a', 1));
+    expect(r.doc.blocks[2].parent).toBe('c');
+    expect(r.doc.blocks[2].id).toBe(r.selection.anchor.blockId);
+  });
+  it('splitBlock on a toggle summary makes the right half its first child', () => {
+    const d: RichDoc = {
+      blocks: [blk('toggle', 't', undefined, 'Summary'), blk('paragraph', 'y', 't')],
+    };
+    const r = splitBlock(d, at('t', 3));
+    expect(r.doc.blocks.map((b) => b.type)).toEqual(['toggle', 'paragraph', 'paragraph']);
+    expect(texts(r.doc)).toEqual(['Sum', 'mary', 'y']);
+    expect(parents(r.doc)).toEqual([undefined, 't', 't']);
+  });
+  it('splitBlock / insertText on a void inside a callout keep the new paragraph inside', () => {
+    const d: RichDoc = {
+      blocks: [blk('callout', 'c'), blk('divider', 'v', 'c'), blk('paragraph', 'x')],
+    };
+    expect(splitBlock(d, at('v', 0)).doc.blocks[2].parent).toBe('c');
+    expect(insertText(d, at('v', 0), 'hi').doc.blocks[2].parent).toBe('c');
+  });
+  it('mergeBlockBackward merges siblings inside a callout', () => {
+    const r = mergeBlockBackward(cdoc(), 'b');
+    expect(ids(r.doc)).toEqual(['c', 'a', 'x']);
+    expect(texts(r.doc)[1]).toBe('ab');
+  });
+  it('mergeBlockBackward at the first child of a container is a no-op', () => {
+    const d = cdoc();
+    const r = mergeBlockBackward(d, 'a');
+    expect(r.doc).toBe(d);
+    expect(r.selection).toEqual(collapsedAt('a', 0));
+  });
+  it('Backspace after a container moves the caret to its last text descendant, no merge', () => {
+    const d = cdoc();
+    const r = mergeBlockBackward(d, 'x');
+    expect(r.doc).toBe(d);
+    expect(r.selection).toEqual(collapsedAt('b', 1));
+  });
+  it('Backspace after a toggle whose last descendant is void lands on the summary', () => {
+    const d: RichDoc = {
+      blocks: [
+        blk('toggle', 't', undefined, 'Sum'),
+        blk('divider', 'v', 't'),
+        blk('paragraph', 'x'),
+      ],
+    };
+    const r = mergeBlockBackward(d, 'x');
+    expect(r.doc).toBe(d);
+    expect(r.selection).toEqual(collapsedAt('t', 3));
+  });
+  it('mergeBlockBackward never merges a container into its predecessor', () => {
+    const d: RichDoc = {
+      blocks: [blk('paragraph', 'p'), blk('toggle', 't'), blk('paragraph', 'y', 't')],
+    };
+    expect(mergeBlockBackward(d, 't').doc).toBe(d);
+  });
+  it('deleteRange across a callout boundary trims both ends and does not merge', () => {
+    const r = deleteRange(cdoc(), span(at('a', 0), at('x', 0)));
+    expect(ids(r.doc)).toEqual(['c', 'a', 'x']);
+    expect(texts(r.doc)).toEqual(['', '', 'x']);
+    expect(parents(r.doc)).toEqual([undefined, 'c', undefined]);
+    expect(r.selection).toEqual(collapsedAt('a', 0));
+  });
+  it('deleteRange from outside into a callout keeps the callout', () => {
+    const d: RichDoc = { blocks: [blk('paragraph', 's'), ...cdoc().blocks] };
+    const r = deleteRange(d, span(at('s', 0), at('a', 1)));
+    expect(ids(r.doc)).toEqual(['s', 'c', 'a', 'b', 'x']);
+    expect(texts(r.doc).slice(0, 3)).toEqual(['', '', '']);
+  });
+  it('deleteRange removes a fully covered container subtree and merges same-parent ends', () => {
+    const d: RichDoc = { blocks: [blk('paragraph', 's'), ...cdoc().blocks] };
+    const r = deleteRange(d, span(at('s', 1), at('x', 0)));
+    expect(ids(r.doc)).toEqual(['s']);
+    expect(texts(r.doc)).toEqual(['sx']);
+  });
+  it('insertFragment remaps internal parents and adopts the target parent', () => {
+    const frag: RichDoc = {
+      blocks: [
+        blk('paragraph', 'f1'),
+        blk('callout', 'fc'),
+        blk('paragraph', 'f2', 'fc'),
+        blk('paragraph', 'f3'),
+      ],
+    };
+    const r = insertFragment(cdoc(), collapsedAt('a', 1), frag);
+    // a + f1 | fc | f2 (in fc) | f3 + rest of a
+    const [, a, fc, f2, f3] = r.doc.blocks;
+    expect(a.id).toBe('a');
+    expect(texts(r.doc).slice(1, 5)).toEqual(['af1', '', 'f2', 'f3']);
+    expect(fc.id).not.toBe('fc');
+    expect(fc.parent).toBe('c');
+    expect(f2.parent).toBe(fc.id);
+    expect(f3.parent).toBe('c');
+  });
+  it('insertFragment never merges a leading container into the caret block', () => {
+    const frag: RichDoc = { blocks: [blk('callout', 'fc'), blk('paragraph', 'f2', 'fc')] };
+    const r = insertFragment(cdoc(), collapsedAt('x', 1), frag);
+    expect(r.doc.blocks.map((b) => b.type)).toEqual([
+      'callout',
+      'paragraph',
+      'paragraph',
+      'paragraph',
+      'callout',
+      'paragraph',
+    ]);
+    const fc = r.doc.blocks[4];
+    expect(r.doc.blocks[5].parent).toBe(fc.id);
+    expect(texts(r.doc).slice(3)).toEqual(['x', '', 'f2']);
+  });
+  it('setBlockType clears container-only fields', () => {
+    const d: RichDoc = { blocks: [{ ...blk('toggle', 't'), defaultOpen: true }] };
+    expect(setBlockType(d, 't', { type: 'paragraph' }).doc.blocks[0].defaultOpen).toBeUndefined();
+  });
+});

@@ -1,0 +1,155 @@
+import { createBlock } from './model';
+import type { Block, BlockType, RichDoc } from './model';
+import {
+  isContainer,
+  resolveParents,
+  subtreeEnd,
+  childRange,
+  parentChain,
+  wrapInContainer,
+  unwrapContainer,
+} from './containers';
+
+const b = (type: BlockType, id: string, parent?: string, text = id): Block =>
+  createBlock(type, type === 'callout' ? '' : text, { id, parent });
+const doc = (...blocks: Block[]): RichDoc => ({ blocks });
+const ids = (d: RichDoc) => d.blocks.map((x) => x.id);
+const parents = (d: RichDoc) => d.blocks.map((x) => x.parent);
+
+describe('isContainer', () => {
+  it('is true for callout and toggle only', () => {
+    expect(isContainer(b('callout', 'c'))).toBe(true);
+    expect(isContainer(b('toggle', 't'))).toBe(true);
+    expect(isContainer(b('paragraph', 'p'))).toBe(false);
+    expect(isContainer(b('blockquote', 'q'))).toBe(false);
+  });
+});
+
+describe('resolveParents (tolerant view)', () => {
+  it('reads well-formed nesting', () => {
+    const d = doc(
+      b('callout', 'c'),
+      b('paragraph', 'a', 'c'),
+      b('toggle', 't', 'c'),
+      b('paragraph', 'y', 't'),
+      b('paragraph', 'z', 'c'),
+      b('paragraph', 'x'),
+    );
+    const m = resolveParents(d);
+    expect([...m.entries()]).toEqual([
+      ['c', undefined],
+      ['a', 'c'],
+      ['t', 'c'],
+      ['y', 't'],
+      ['z', 'c'],
+      ['x', undefined],
+    ]);
+  });
+  it('an orphan (parent id does not exist) resolves to top level', () => {
+    const m = resolveParents(doc(b('paragraph', 'a', 'gone'), b('paragraph', 'x')));
+    expect(m.get('a')).toBeUndefined();
+  });
+  it('a parent that is not a container does not adopt', () => {
+    const m = resolveParents(doc(b('paragraph', 'p'), b('paragraph', 'a', 'p')));
+    expect(m.get('a')).toBeUndefined();
+  });
+  it('an empty callout is fine and does not adopt the next top-level block', () => {
+    const d = doc(b('callout', 'c'), b('paragraph', 'x'));
+    expect(resolveParents(d).get('x')).toBeUndefined();
+    expect(subtreeEnd(d, 0)).toBe(1);
+    expect(childRange(d, 0)).toEqual([1, 1]);
+  });
+  it('a child separated from its container by an unrelated block resolves to top level', () => {
+    const d = doc(
+      b('callout', 'c'),
+      b('paragraph', 'a', 'c'),
+      b('paragraph', 'x'),
+      b('paragraph', 'b', 'c'),
+    );
+    const m = resolveParents(d);
+    expect(m.get('a')).toBe('c');
+    expect(m.get('b')).toBeUndefined();
+    expect(subtreeEnd(d, 0)).toBe(2);
+  });
+  it('a self-referencing parent resolves to top level', () => {
+    expect(resolveParents(doc(b('toggle', 't', 't'))).get('t')).toBeUndefined();
+  });
+});
+
+describe('subtreeEnd / childRange / parentChain', () => {
+  const d = doc(
+    b('callout', 'c'),
+    b('paragraph', 'a', 'c'),
+    b('paragraph', 'b', 'c'),
+    b('paragraph', 'x'),
+  );
+  it('subtreeEnd covers the descendants (exclusive)', () => {
+    expect(subtreeEnd(d, 0)).toBe(3);
+    expect(subtreeEnd(d, 1)).toBe(2);
+    expect(subtreeEnd(d, 3)).toBe(4);
+  });
+  it('childRange is the body after the container', () => {
+    expect(childRange(d, 0)).toEqual([1, 3]);
+  });
+  it('subtreeEnd spans nested containers', () => {
+    const n = doc(
+      b('callout', 'c'),
+      b('toggle', 't', 'c'),
+      b('paragraph', 'y', 't'),
+      b('paragraph', 'z', 'c'),
+      b('paragraph', 'x'),
+    );
+    expect(subtreeEnd(n, 0)).toBe(4);
+    expect(subtreeEnd(n, 1)).toBe(3);
+    expect(parentChain(n, 'y')).toEqual(['t', 'c']);
+    expect(parentChain(n, 'x')).toEqual([]);
+    expect(parentChain(n, 'missing')).toEqual([]);
+  });
+});
+
+describe('wrapInContainer', () => {
+  it('inserts the container before the range and adopts its top-level blocks', () => {
+    const d = doc(b('paragraph', 'p'), b('paragraph', 'q'), b('paragraph', 'r'));
+    const r = wrapInContainer(d, 0, 2, b('callout', 'k'));
+    expect(ids(r)).toEqual(['k', 'p', 'q', 'r']);
+    expect(parents(r)).toEqual([undefined, 'k', 'k', undefined]);
+  });
+  it('keeps inner structure and nests under the range parent', () => {
+    const d = doc(
+      b('callout', 'c'),
+      b('toggle', 't', 'c'),
+      b('paragraph', 'y', 't'),
+      b('paragraph', 'z', 'c'),
+    );
+    const r = wrapInContainer(d, 1, 3, b('toggle', 'k'));
+    expect(ids(r)).toEqual(['c', 'k', 't', 'y', 'z']);
+    expect(parents(r)).toEqual([undefined, 'c', 'k', 't', 'c']);
+  });
+});
+
+describe('unwrapContainer', () => {
+  it('removes a callout and lifts its direct children to its parent', () => {
+    const d = doc(
+      b('toggle', 't'),
+      b('callout', 'c', 't'),
+      b('paragraph', 'a', 'c'),
+      b('toggle', 'u', 'c'),
+      b('paragraph', 'y', 'u'),
+      b('paragraph', 'x'),
+    );
+    const r = unwrapContainer(d, 'c');
+    expect(ids(r)).toEqual(['t', 'a', 'u', 'y', 'x']);
+    expect(parents(r)).toEqual([undefined, 't', 't', 'u', undefined]);
+  });
+  it('turns a toggle summary into a paragraph in its place', () => {
+    const d = doc(b('toggle', 't', undefined, 'Sum'), b('paragraph', 'a', 't'));
+    d.blocks[0].defaultOpen = true;
+    const r = unwrapContainer(d, 't');
+    expect(r.blocks[0]).toEqual(createBlock('paragraph', 'Sum', { id: 't' }));
+    expect(r.blocks[1].parent).toBeUndefined();
+  });
+  it('unknown id is a no-op', () => {
+    const d = doc(b('paragraph', 'p'));
+    expect(unwrapContainer(d, 'nope')).toBe(d);
+  });
+});

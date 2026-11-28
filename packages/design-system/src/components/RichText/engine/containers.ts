@@ -1,0 +1,127 @@
+// containers.ts — container blocks (callout, toggle) + tree helpers over the flat
+// block list. Pure + immutable.
+//
+// Tolerant view: a peer can hand us a malformed doc (a `parent` that was
+// deleted, an empty container, a child separated from its container by an
+// unrelated block). Nothing here repairs it in place — every helper reads the
+// doc through `resolveParents`' interpretation instead: a block's `parent` only
+// counts while that container is still "open" (the block sits inside the
+// container's contiguous run); anything else is read as top level.
+import type { Block, RichDoc } from './model';
+import { createBlock } from './model';
+
+/** True for blocks whose body is the following blocks with `parent` = their id. */
+export function isContainer(block: Pick<Block, 'type'>): boolean {
+  return block.type === 'callout' || block.type === 'toggle';
+}
+
+/**
+ * INTERNAL. Effective parent id and nesting depth per index. One pass with a
+ * stack of the containers that are still open.
+ */
+export function resolveTree(blocks: Block[]): {
+  parent: (string | undefined)[];
+  depth: number[];
+} {
+  const parent: (string | undefined)[] = [];
+  const depth: number[] = [];
+  const open: string[] = [];
+  for (const b of blocks) {
+    const at = b.parent === undefined ? -1 : open.lastIndexOf(b.parent);
+    open.length = at + 1; // close every container this block is not inside
+    parent.push(at === -1 ? undefined : open[at]);
+    depth.push(open.length);
+    if (isContainer(b)) open.push(b.id);
+  }
+  return { parent, depth };
+}
+
+/**
+ * Effective parent per block id after tolerant interpretation: a missing or
+ * non-container parent, or a child outside its container's contiguous run,
+ * reads as `undefined` (top level). Insertion order = document order.
+ */
+export function resolveParents(doc: RichDoc): Map<string, string | undefined> {
+  const { parent } = resolveTree(doc.blocks);
+  return new Map(doc.blocks.map((b, i) => [b.id, parent[i]]));
+}
+
+/** Exclusive end index of the block at `index` and its descendants. */
+export function subtreeEnd(doc: RichDoc, index: number): number {
+  const { depth } = resolveTree(doc.blocks);
+  let end = index + 1;
+  while (end < doc.blocks.length && depth[end] > depth[index]) end += 1;
+  return end;
+}
+
+/** Half-open `[start, end)` index range of a container's body. */
+export function childRange(doc: RichDoc, containerIndex: number): [number, number] {
+  return [containerIndex + 1, subtreeEnd(doc, containerIndex)];
+}
+
+/** Effective ancestor ids of block `id`, nearest first. `[]` at top level / unknown id. */
+export function parentChain(doc: RichDoc, id: string): string[] {
+  const parents = resolveParents(doc);
+  const chain: string[] = [];
+  for (let p = parents.get(id); p !== undefined; p = parents.get(p)) chain.push(p);
+  return chain;
+}
+
+/** INTERNAL. `block` with `parent` set, or the key removed when `parent` is undefined. */
+export function withParent(block: Block, parent: string | undefined): Block {
+  const next = { ...block };
+  if (parent === undefined) delete next.parent;
+  else next.parent = parent;
+  return next;
+}
+
+/**
+ * Wrap blocks `[startIdx, endIdx)` in `container`: inserts it before `startIdx`
+ * under the start block's effective parent, and re-parents every block of the
+ * range whose effective parent lies outside the range (the range's top level)
+ * to it. Inner structure is kept. Pass whole units for a meaningful result.
+ */
+export function wrapInContainer(
+  doc: RichDoc,
+  startIdx: number,
+  endIdx: number,
+  container: Block,
+): RichDoc {
+  const { parent } = resolveTree(doc.blocks);
+  const inRange = new Set(doc.blocks.slice(startIdx, endIdx).map((b) => b.id));
+  const body = doc.blocks.slice(startIdx, endIdx).map((b, k) => {
+    const p = parent[startIdx + k];
+    return p !== undefined && inRange.has(p) ? b : withParent(b, container.id);
+  });
+  return {
+    blocks: [
+      ...doc.blocks.slice(0, startIdx),
+      withParent(container, parent[startIdx]),
+      ...body,
+      ...doc.blocks.slice(endIdx),
+    ],
+  };
+}
+
+/**
+ * Remove container `containerId`, lifting its direct children to its own
+ * effective parent. A toggle's summary survives as a paragraph (same id) in its
+ * place; a callout disappears. No-op (same ref) for an unknown / non-container id.
+ */
+export function unwrapContainer(doc: RichDoc, containerId: string): RichDoc {
+  const idx = doc.blocks.findIndex((b) => b.id === containerId);
+  if (idx === -1 || !isContainer(doc.blocks[idx])) return doc;
+  const { parent } = resolveTree(doc.blocks);
+  const lifted = parent[idx];
+  const box = doc.blocks[idx];
+  const blocks = doc.blocks.map((b, i) => (parent[i] === containerId ? withParent(b, lifted) : b));
+  if (box.type === 'toggle') {
+    blocks[idx] = {
+      ...createBlock('paragraph', '', { id: box.id, parent: lifted }),
+      inlines: box.inlines,
+    };
+  } else {
+    blocks.splice(idx, 1);
+  }
+  return { blocks };
+}

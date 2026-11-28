@@ -176,3 +176,86 @@ describe('unknown blockId', () => {
     expect(moveBlockUnitToIndex(d, 'nope', 0).doc).toBe(d);
   });
 });
+
+describe('container units', () => {
+  const callout = (id: string, parent?: string) => createBlock('callout', '', { id, parent });
+  const cp = (id: string, parent?: string) => createBlock('paragraph', id, { id, parent });
+  const parents = (d: RichDoc) => d.blocks.map((b) => b.parent);
+  const base = () => doc([callout('c'), cp('a', 'c'), cp('b', 'c'), cp('x')]);
+
+  it("a container's unit is itself plus its subtree", () => {
+    expect(blockUnitRange(base().blocks, 0)).toEqual({ start: 0, end: 3 });
+    expect(blockUnitRange(base().blocks, 1)).toEqual({ start: 1, end: 2 });
+  });
+  it('list units stop at the sibling group', () => {
+    const blocks = [
+      callout('c'),
+      createBlock('bullet_item', 'a', { id: 'a', depth: 0, parent: 'c' }),
+      createBlock('bullet_item', 'b', { id: 'b', depth: 1, parent: 'c' }),
+      createBlock('bullet_item', 'x', { id: 'x', depth: 0 }),
+    ];
+    expect(blockUnitRange(blocks, 1)).toEqual({ start: 1, end: 3 });
+  });
+  it('moveBlockUnit swaps a block past a whole container, never into it', () => {
+    expect(ids(moveBlockUnit(base(), 'x', -1).doc)).toEqual(['x', 'c', 'a', 'b']);
+    expect(ids(moveBlockUnit(base(), 'c', 1).doc)).toEqual(['x', 'c', 'a', 'b']);
+  });
+  it('moveBlockUnit inside a container stops at the first child', () => {
+    const d = base();
+    expect(moveBlockUnit(d, 'a', -1).doc).toBe(d);
+    expect(ids(moveBlockUnit(d, 'b', -1).doc)).toEqual(['c', 'b', 'a', 'x']);
+    expect(moveBlockUnit(d, 'b', 1).doc).toBe(d);
+  });
+  it('moveBlockUnitToIndex moves a block into a callout', () => {
+    const r = moveBlockUnitToIndex(base(), 'x', 2, 'c');
+    expect(ids(r.doc)).toEqual(['c', 'a', 'x', 'b']);
+    expect(parents(r.doc)).toEqual([undefined, 'c', 'c', 'c']);
+  });
+  it('moveBlockUnitToIndex moves a block out of a callout (same slot re-parents)', () => {
+    const r = moveBlockUnitToIndex(base(), 'b', 4);
+    expect(ids(r.doc)).toEqual(['c', 'a', 'x', 'b']);
+    expect(r.doc.blocks[3].parent).toBeUndefined();
+    const s = moveBlockUnitToIndex(base(), 'b', 2);
+    expect(ids(s.doc)).toEqual(['c', 'a', 'b', 'x']);
+    expect(s.doc.blocks[2].parent).toBeUndefined();
+  });
+  it('moveBlockUnitToIndex moves a container with its descendants', () => {
+    const r = moveBlockUnitToIndex(base(), 'c', 4);
+    expect(ids(r.doc)).toEqual(['x', 'c', 'a', 'b']);
+    expect(parents(r.doc)).toEqual([undefined, undefined, 'c', 'c']);
+  });
+  it('moveBlockUnitToIndex refuses to nest a container in itself', () => {
+    const d = doc([callout('c'), cp('a', 'c'), cp('x'), cp('y')]);
+    expect(moveBlockUnitToIndex(d, 'c', 3, 'c').doc).toBe(d);
+  });
+  it('a list dropped into a callout clamps against the callout group only', () => {
+    const d = doc([
+      createBlock('bullet_item', 'l', { id: 'l', depth: 0 }),
+      callout('c'),
+      cp('a', 'c'),
+      createBlock('bullet_item', 'm', { id: 'm', depth: 3 }),
+    ]);
+    const r = moveBlockUnitToIndex(d, 'm', 2, 'c');
+    expect(r.doc.blocks[2]).toMatchObject({ id: 'm', parent: 'c', depth: 0 });
+  });
+  it('duplicating a callout remaps cloned children to the cloned container', () => {
+    const r = duplicateBlockUnit(base(), 'c');
+    const [c, a, b, c2, a2, b2, x] = r.doc.blocks;
+    expect([c.id, a.id, b.id, x.id]).toEqual(['c', 'a', 'b', 'x']);
+    expect(c2.id).not.toBe('c');
+    expect(c2.parent).toBeUndefined();
+    expect([a2.parent, b2.parent]).toEqual([c2.id, c2.id]);
+    expect(r.selection.anchor.blockId).toBe(c2.id);
+  });
+  it('duplicating a child keeps it in its container', () => {
+    const r = duplicateBlockUnit(base(), 'a');
+    expect(r.doc.blocks[2].parent).toBe('c');
+  });
+  it('removeBlockUnit on a container removes its subtree', () => {
+    expect(ids(removeBlockUnit(base(), 'c').doc)).toEqual(['x']);
+  });
+  it('insertEmptyBlockBelow a child stays in the container', () => {
+    const r = insertEmptyBlockBelow(base(), 'a');
+    expect(r.doc.blocks[2].parent).toBe('c');
+  });
+});

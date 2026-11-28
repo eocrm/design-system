@@ -1,10 +1,12 @@
 // blockUnit.ts — Layer D. Block-"unit" helpers + structural transforms. A unit is
 // a single block, except a list item, which carries its deeper descendant run
-// (the contiguous following items at greater effective depth). Pure + immutable.
+// (the contiguous following items at greater effective depth in its sibling
+// group), and a container, which carries its whole subtree. Pure + immutable.
 import type { RichDoc, Block, Range } from './model';
 import { createBlock, nextId, emptyDoc } from './model';
 import { isListItem, effectiveDepths } from './listDepths';
 import { findBlockIndex } from './position';
+import { isContainer, resolveTree, subtreeEnd, withParent } from './containers';
 
 function collapsed(blockId: string, offset = 0): Range {
   return { anchor: { blockId, offset }, focus: { blockId, offset } };
@@ -13,23 +15,34 @@ function collapsed(blockId: string, offset = 0): Range {
 /** Half-open index range `[start, end)` of the unit anchored at `index`. */
 export function blockUnitRange(blocks: Block[], index: number): { start: number; end: number } {
   if (index < 0 || index >= blocks.length) return { start: index, end: index };
+  if (isContainer(blocks[index])) return { start: index, end: subtreeEnd({ blocks }, index) };
   if (!isListItem(blocks[index])) return { start: index, end: index + 1 };
   const eff = effectiveDepths(blocks);
+  const { parent } = resolveTree(blocks);
   const d = eff[index];
   let end = index + 1;
-  while (end < blocks.length && isListItem(blocks[end]) && eff[end] > d) end += 1;
+  while (
+    end < blocks.length &&
+    isListItem(blocks[end]) &&
+    eff[end] > d &&
+    parent[end] === parent[index]
+  )
+    end += 1;
   return { start: index, end };
 }
 
 /**
- * Index of the previous sibling's anchor (same effective depth, same list run),
- * or -1 when `index` is the first child / first block. Descendant blocks of an
- * earlier sibling (greater depth) are skipped.
+ * Index of the previous sibling's anchor (same effective parent and depth, same
+ * list run), or -1 when `index` is the first child / first block. Descendant
+ * blocks of an earlier sibling (greater depth, or inside a container) are skipped.
  */
 export function prevSiblingAnchor(blocks: Block[], index: number): number {
   const eff = effectiveDepths(blocks);
+  const { parent } = resolveTree(blocks);
   const d = eff[index];
   for (let i = index - 1; i >= 0; i -= 1) {
+    if (blocks[i].id === parent[index]) return -1; // reached the own container
+    if (parent[i] !== parent[index]) continue; // inside an earlier sibling container
     if (eff[i] < d) return -1; // hit an ancestor (or a depth-0 boundary for d>0)
     if (eff[i] === d && (d === 0 || isListItem(blocks[i]))) return i;
     // eff[i] > d → descendant of an earlier sibling: keep skipping
@@ -63,7 +76,9 @@ export function moveBlockUnit(
 
   const eff = effectiveDepths(blocks);
   const d = eff[idx];
-  if (u.end >= blocks.length || eff[u.end] !== d) return { doc, selection: collapsed(blockId) };
+  const { parent } = resolveTree(blocks);
+  if (u.end >= blocks.length || eff[u.end] !== d || parent[u.end] !== parent[idx])
+    return { doc, selection: collapsed(blockId) };
   const nextUnit = blockUnitRange(blocks, u.end);
   const moving = blocks.slice(u.start, u.end);
   const after = blocks.slice(u.end, nextUnit.end);
@@ -71,20 +86,27 @@ export function moveBlockUnit(
   return { doc: { blocks: next }, selection: collapsed(blockId) };
 }
 
-/** Clone a block with a fresh id (inline runs copied so marks aren't shared). */
-function cloneBlock(b: Block): Block {
-  // `?? []` so duplicating a void block (an `attachment` carries no `inlines`)
-  // can't crash on undefined.
-  return {
+/**
+ * Clone blocks with fresh ids (inline runs copied so marks aren't shared).
+ * `parent` refs to blocks inside `blocks` are remapped to the clones' ids.
+ */
+function cloneBlocks(blocks: Block[]): Block[] {
+  const ids = new Map(blocks.map((b) => [b.id, nextId()]));
+  return blocks.map((b) => ({
     ...b,
-    id: nextId(),
+    id: ids.get(b.id)!,
+    ...(b.parent !== undefined && ids.has(b.parent) ? { parent: ids.get(b.parent) } : {}),
+    // `?? []` so duplicating a void block (an `attachment` carries no `inlines`)
+    // can't crash on undefined.
     inlines: (b.inlines ?? []).map((r) => ({ ...r, marks: r.marks.slice() })),
-  };
+  }));
 }
 
 /**
  * Duplicate the unit anchored at `blockId`, inserting the clones immediately
- * after the unit. Fresh ids; depths preserved. Caret lands on the clone's anchor.
+ * after the unit. Fresh ids (a cloned container's children point at the cloned
+ * container); depths and the anchor's `parent` preserved. Caret lands on the
+ * clone's anchor.
  */
 export function duplicateBlockUnit(
   doc: RichDoc,
@@ -93,7 +115,7 @@ export function duplicateBlockUnit(
   const idx = findBlockIndex(doc, blockId);
   if (idx === -1) return { doc, selection: collapsed(blockId) };
   const u = blockUnitRange(doc.blocks, idx);
-  const copies = doc.blocks.slice(u.start, u.end).map(cloneBlock);
+  const copies = cloneBlocks(doc.blocks.slice(u.start, u.end));
   const blocks = [...doc.blocks.slice(0, u.end), ...copies, ...doc.blocks.slice(u.end)];
   return { doc: { blocks }, selection: collapsed(copies[0].id) };
 }
@@ -116,7 +138,10 @@ export function removeBlockUnit(doc: RichDoc, blockId: string): { doc: RichDoc; 
   return { doc: { blocks }, selection: collapsed(blocks[caretIdx].id) };
 }
 
-/** Insert an empty paragraph directly after the block unit anchored at `blockId`. */
+/**
+ * Insert an empty paragraph directly after the block unit anchored at `blockId`,
+ * as its sibling (same `parent`).
+ */
 export function insertEmptyBlockBelow(
   doc: RichDoc,
   blockId: string,
@@ -124,21 +149,26 @@ export function insertEmptyBlockBelow(
   const idx = findBlockIndex(doc, blockId);
   if (idx === -1) return { doc, selection: collapsed(blockId) };
   const u = blockUnitRange(doc.blocks, idx);
-  const fresh = createBlock('paragraph');
+  const fresh = createBlock('paragraph', '', { parent: doc.blocks[idx].parent });
   const blocks = [...doc.blocks.slice(0, u.end), fresh, ...doc.blocks.slice(u.end)];
   return { doc: { blocks }, selection: collapsed(fresh.id) };
 }
 
 /**
  * Move the unit anchored at `blockId` so its first block lands at array index
- * `target` (coordinates of the CURRENT array). The moved unit's top depth is
- * clamped to a value valid for its new predecessor (`prevListDepth + 1`, else 0);
- * descendants shift by the same delta. No-op when `target` falls inside the unit.
+ * `target` (coordinates of the CURRENT array), as a child of container
+ * `parentId` (undefined = top level). Only the unit's head is re-parented;
+ * descendants keep their `parent`. The caller picks a `target` inside
+ * `parentId`'s body. The moved unit's top depth is clamped to a value valid
+ * for its new predecessor in that sibling group (`prevListDepth + 1`, else 0);
+ * descendants shift by the same delta. No-op (same doc ref) when `target` falls
+ * inside the unit, `parentId` is inside the unit, or nothing would change.
  */
 export function moveBlockUnitToIndex(
   doc: RichDoc,
   blockId: string,
   target: number,
+  parentId?: string,
 ): { doc: RichDoc; selection: Range } {
   const blocks = doc.blocks;
   const idx = findBlockIndex(doc, blockId);
@@ -146,25 +176,32 @@ export function moveBlockUnitToIndex(
   const u = blockUnitRange(blocks, idx);
   if (target > u.start && target < u.end) return { doc, selection: collapsed(blockId) };
   const moving = blocks.slice(u.start, u.end);
+  if (moving.some((b) => b.id === parentId)) return { doc, selection: collapsed(blockId) };
   const rest = [...blocks.slice(0, u.start), ...blocks.slice(u.end)];
   let insertAt = target > u.start ? target - moving.length : target;
   insertAt = Math.max(0, Math.min(insertAt, rest.length));
-  // No movement (dropped back onto its own slot) → same doc ref, like moveBlockUnit's no-ops.
-  if (insertAt === u.start) return { doc, selection: collapsed(blockId) };
+  // No movement (dropped back onto its own slot, same container) → same doc ref,
+  // like moveBlockUnit's no-ops.
+  if (insertAt === u.start && moving[0].parent === parentId) {
+    return { doc, selection: collapsed(blockId) };
+  }
 
-  let adjusted = moving;
+  let adjusted = [withParent(moving[0], parentId), ...moving.slice(1)];
   if (isListItem(moving[0])) {
     const prev = insertAt - 1;
     // Clamp against the predecessor's EFFECTIVE depth (what the renderer shows),
-    // consistent with the rest of the engine's depth reasoning.
+    // consistent with the rest of the engine's depth reasoning — but only when it
+    // is a sibling in the destination group.
     const effRest = effectiveDepths(rest);
-    const prevDepth = prev >= 0 && isListItem(rest[prev]) ? effRest[prev] : -1;
+    const restParent = resolveTree(rest).parent;
+    const prevDepth =
+      prev >= 0 && isListItem(rest[prev]) && restParent[prev] === parentId ? effRest[prev] : -1;
     const maxDepth = prevDepth + 1;
     const topRaw = moving[0].depth ?? 0;
     const newTop = Math.max(0, Math.min(topRaw, maxDepth));
     const delta = newTop - topRaw;
     if (delta !== 0) {
-      adjusted = moving.map((b) =>
+      adjusted = adjusted.map((b) =>
         isListItem(b) ? { ...b, depth: Math.max(0, (b.depth ?? 0) + delta) } : b,
       );
     }

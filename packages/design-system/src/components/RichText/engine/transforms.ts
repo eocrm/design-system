@@ -14,6 +14,7 @@ import {
 } from './position';
 import { isVoidBlock } from './attachment';
 import { isListItem } from './listDepths';
+import { isContainer, parentChain, resolveTree, withParent } from './containers';
 
 function collapsed(point: Point): Range {
   return collapsedRange(point.blockId, point.offset);
@@ -74,7 +75,7 @@ export function insertText(
   // ponytail: a caret BEFORE a void maps to the same {void, 0} point, so it also
   // lands after; distinguishing would need a second void offset in the model.
   if (isVoidBlock(block)) {
-    const after = createBlock('paragraph', text);
+    const after = createBlock('paragraph', text, { parent: block.parent });
     const blocks = [...doc.blocks.slice(0, idx + 1), after, ...doc.blocks.slice(idx + 1)];
     return { doc: { blocks }, selection: collapsed({ blockId: after.id, offset: text.length }) };
   }
@@ -92,8 +93,12 @@ export function insertText(
 /**
  * Pure/immutable. Delete the content covered by `range`. If `range` is collapsed
  * (anchor === focus) returns `{ doc, selection }` unchanged — no-op. Cross-block
- * ranges merge the surviving text of the start and end blocks. Returns `{ doc,
- * selection }` with the caret at the deletion point.
+ * ranges remove every block in between and merge the surviving text of the start
+ * and end blocks. Across container boundaries (the two ends have different
+ * effective parents, or the end is a container) the ends are only trimmed, not
+ * merged, and containers that enclose the end block survive (a toggle's
+ * covered summary is emptied). Returns `{ doc, selection }` with the caret at
+ * the deletion point.
  */
 export function deleteRange(doc: RichDoc, range: Range): { doc: RichDoc; selection: Range } {
   const ord = orderedRange(doc, range);
@@ -114,35 +119,65 @@ export function deleteRange(doc: RichDoc, range: Range): { doc: RichDoc; selecti
   const endBlock = doc.blocks[ei];
   const startVoid = isVoidBlock(startBlock);
   const endVoid = isVoidBlock(endBlock);
+  const startInlines = startVoid ? [] : sliceInlines(startBlock.inlines, 0, start.offset);
+  const endInlines = endVoid
+    ? []
+    : sliceInlines(endBlock.inlines, end.offset, blockLength(endBlock));
+  const selection = collapsed({ blockId: startBlock.id, offset: startVoid ? 0 : start.offset });
+  const { parent } = resolveTree(doc.blocks);
+  const merge = si === ei || (parent[si] === parent[ei] && !isContainer(endBlock));
+
+  if (!merge) {
+    // Keep the containers that enclose the end block; everything else between goes.
+    const enclosing = new Set(parentChain(doc, endBlock.id));
+    const kept = doc.blocks
+      .slice(si + 1, ei)
+      .filter((b) => enclosing.has(b.id))
+      .map((b) => (blockLength(b) > 0 ? { ...b, inlines: [{ text: '', marks: [] }] } : b));
+    const startTrim: Block = startVoid
+      ? withParent(createBlock('paragraph', '', { id: startBlock.id }), startBlock.parent)
+      : { ...startBlock, inlines: normalizeInlines(startInlines) };
+    const endTrim: Block[] = endVoid
+      ? []
+      : [{ ...endBlock, inlines: normalizeInlines(endInlines) }];
+    const blocks = [
+      ...doc.blocks.slice(0, si),
+      startTrim,
+      ...kept,
+      ...endTrim,
+      ...doc.blocks.slice(ei + 1),
+    ];
+    return { doc: { blocks }, selection };
+  }
+
   // A void block contributes no text to the merge. Crucially, the survivor must be
   // a TEXT block — never `{...void, inlines: text}` (a model-illegal "attachment
   // with text" that also drops the text from render/serialize). When the start is
   // void, base the survivor on the end block (if it's text) else a fresh paragraph,
   // but keep the start block's id so the caret target stays valid.
-  const inlines = normalizeInlines([
-    ...(startVoid ? [] : sliceInlines(startBlock.inlines, 0, start.offset)),
-    ...(endVoid ? [] : sliceInlines(endBlock.inlines, end.offset, blockLength(endBlock))),
-  ]);
+  const inlines = normalizeInlines([...startInlines, ...endInlines]);
   let survivor: Block;
   if (!startVoid) {
     survivor = { ...startBlock, inlines };
   } else if (!endVoid) {
     survivor = { ...endBlock, id: startBlock.id, inlines };
   } else {
-    survivor = { ...createBlock('paragraph', '', { id: startBlock.id }), inlines };
+    survivor = withParent(
+      { ...createBlock('paragraph', '', { id: startBlock.id }), inlines },
+      startBlock.parent,
+    );
   }
   const blocks = doc.blocks.slice();
   blocks.splice(si, ei - si + 1, survivor);
-  return {
-    doc: { blocks },
-    selection: collapsed({ blockId: startBlock.id, offset: startVoid ? 0 : start.offset }),
-  };
+  return { doc: { blocks }, selection };
 }
 
 /**
- * Pure/immutable. Split the block at `point` into two blocks of the same type,
- * placing the caret at offset 0 of the new (right) block. On a void block it
- * inserts an empty paragraph after the void instead. Returns `{ doc, selection }`.
+ * Pure/immutable. Split the block at `point` into two blocks of the same type
+ * and `parent`, placing the caret at offset 0 of the new (right) block. Splitting
+ * a `toggle` summary makes the right half a paragraph at the start of the
+ * toggle's body. On a void block it inserts an empty paragraph (same `parent`)
+ * after the void instead. Returns `{ doc, selection }`.
  * No-op (returns input) when `point.blockId` is not found.
  */
 export function splitBlock(doc: RichDoc, point: Point): { doc: RichDoc; selection: Range } {
@@ -151,7 +186,7 @@ export function splitBlock(doc: RichDoc, point: Point): { doc: RichDoc; selectio
   const block = doc.blocks[idx];
   if (isVoidBlock(block)) {
     // Can't split a void — Enter beside it opens an empty paragraph after it.
-    const after = createBlock('paragraph');
+    const after = createBlock('paragraph', '', { parent: block.parent });
     const blocks = [...doc.blocks.slice(0, idx + 1), after, ...doc.blocks.slice(idx + 1)];
     return { doc: { blocks }, selection: collapsed({ blockId: after.id, offset: 0 }) };
   }
@@ -170,17 +205,37 @@ export function splitBlock(doc: RichDoc, point: Point): { doc: RichDoc; selectio
 
 /**
  * Pure/immutable. Merge the block identified by `blockId` into the preceding
- * block, appending its inlines. Returns `{ doc, selection }` with the caret at the
- * join point. No-op (returns input) when `blockId` is the first block in the doc.
+ * sibling (same effective parent), appending its inlines. Returns `{ doc,
+ * selection }` with the caret at the join point. Container-aware cases return
+ * the SAME doc ref (nothing merged):
+ * - first block in the doc, first child of a container, or the block is itself
+ *   a container → caret stays at offset 0 of `blockId` (the editor decides
+ *   whether to unwrap / exit);
+ * - the preceding sibling is a container → the block is never merged into it;
+ *   the caret moves to the end of the container's last text descendant (a
+ *   toggle summary counts; an all-void / empty callout leaves the caret put).
  */
 export function mergeBlockBackward(
   doc: RichDoc,
   blockId: string,
 ): { doc: RichDoc; selection: Range } {
   const idx = findBlockIndex(doc, blockId);
-  if (idx <= 0) return { doc, selection: collapsed({ blockId, offset: 0 }) };
-  const prev = doc.blocks[idx - 1];
+  const stay = { doc, selection: collapsed({ blockId, offset: 0 }) };
+  if (idx <= 0) return stay;
   const cur = doc.blocks[idx];
+  const { parent } = resolveTree(doc.blocks);
+  if (isContainer(cur) || doc.blocks[idx - 1].id === parent[idx]) return stay;
+  if (parent[idx - 1] !== parent[idx] || isContainer(doc.blocks[idx - 1])) {
+    // idx-1 is inside (or is) the preceding sibling container.
+    let i = idx - 1;
+    for (; i > 0 && parent[i] !== parent[idx]; i -= 1) {
+      const b = doc.blocks[i];
+      if (!isVoidBlock(b) && b.type !== 'callout') return textEnd(doc, b);
+    }
+    // `i` is the sibling container itself; a toggle's summary is its last resort.
+    return doc.blocks[i].type === 'toggle' ? textEnd(doc, doc.blocks[i]) : stay;
+  }
+  const prev = doc.blocks[idx - 1];
   if (isVoidBlock(prev)) {
     const blocks = doc.blocks.slice();
     blocks.splice(idx - 1, 1); // drop the preceding void; `cur` shifts up
@@ -199,6 +254,10 @@ export function mergeBlockBackward(
   const blocks = doc.blocks.slice();
   blocks.splice(idx - 1, 2, { ...prev, inlines });
   return { doc: { blocks }, selection: collapsed({ blockId: prev.id, offset: joinOffset }) };
+}
+
+function textEnd(doc: RichDoc, block: Block): { doc: RichDoc; selection: Range } {
+  return { doc, selection: collapsed({ blockId: block.id, offset: blockLength(block) }) };
 }
 
 function transformMarksOverRange(
@@ -311,7 +370,8 @@ export function setColorMark(
  * Pure/immutable. Patch the `type`, `level`, `depth`, `checked` and/or `language`
  * of the block identified by `blockId`. Cleans up fields the resulting type
  * doesn't use: `level` unless a heading, `depth` unless a list item, `checked`
- * unless a `checklist_item`, `language` unless a `code_block`. Returns `{ doc, selection }` with the caret at
+ * unless a `checklist_item`, `language` unless a `code_block`, `tone`/`icon`
+ * unless a `callout`, `defaultOpen` unless a `toggle`. Returns `{ doc, selection }` with the caret at
  * offset 0 of the block. No-op (returns input) when `blockId` is not found, or
  * when the target is a void block (an attachment can't become a heading/list —
  * converting it would strip the figure rendering and silently lose the file).
@@ -329,6 +389,11 @@ export function setBlockType(
   if (!isListItem(next)) delete next.depth;
   if (next.type !== 'checklist_item') delete next.checked;
   if (next.type !== 'code_block') delete next.language;
+  if (next.type !== 'callout') {
+    delete next.tone;
+    delete next.icon;
+  }
+  if (next.type !== 'toggle') delete next.defaultOpen;
   return { doc: replaceBlock(doc, idx, next), selection: collapsed({ blockId, offset: 0 }) };
 }
 
@@ -338,6 +403,11 @@ export function setBlockType(
  * continues the current line and its last block rejoins the trailing text.
  * Returns `{ doc, selection }` with the caret at the join. An empty fragment is
  * a no-op (returns the input doc + a collapsed caret).
+ *
+ * Containers: inserted blocks get fresh ids, and fragment-internal `parent`
+ * refs are remapped to them; the fragment's top-level blocks take the caret
+ * block's `parent` (inside a toggle summary: the toggle's body). A container is
+ * never merged with the caret block's text — like a void, it splits at the caret.
  */
 export function insertFragment(
   doc: RichDoc,
@@ -355,11 +425,20 @@ export function insertFragment(
   const idx = findBlockIndex(base.doc, caret.blockId);
   if (idx === -1) return { doc: base.doc, selection: collapsed(caret) };
   const B = base.doc.blocks[idx];
+  // Fresh ids for every fragment block, with `parent` remapped: internal refs →
+  // the new ids, top-level blocks → the target's parent.
+  const target = B.type === 'toggle' ? B.id : B.parent;
+  const fragParent = resolveTree(frag).parent;
+  const newIds = new Map(frag.map((b) => [b.id, nextId()]));
+  const adopt = (b: Block, i: number): Block => {
+    const p = fragParent[i];
+    return withParent({ ...b, id: newIds.get(b.id)! }, p === undefined ? target : newIds.get(p));
+  };
   // Caret resting on a void block (e.g. paste while the caret sits on an
   // attachment): never merge the fragment's text INTO the void — splice the
   // fragment's blocks (fresh ids) immediately after it, caret at the last block.
   if (isVoidBlock(B)) {
-    const inserted = frag.map((b) => ({ ...b, id: nextId() }));
+    const inserted = frag.map(adopt);
     const blocks = base.doc.blocks.slice();
     blocks.splice(idx + 1, 0, ...inserted);
     const lastInserted = inserted[inserted.length - 1];
@@ -373,10 +452,10 @@ export function insertFragment(
 
   const first = frag[0];
   const last = frag[frag.length - 1];
-  // Text is never merged into a void: a leading void splits at the caret, a
+  // Text is never merged into a void or a container: a leading one splits at the caret, a
   // trailing void leaves the text after the caret as its own block after it.
-  const firstVoid = isVoidBlock(first);
-  const lastVoid = isVoidBlock(last);
+  const firstVoid = isVoidBlock(first) || isContainer(first);
+  const lastVoid = isVoidBlock(last) || isContainer(last);
   if (frag.length === 1 && !firstVoid) {
     const merged = normalizeInlines([...left, ...first.inlines, ...right]);
     const offset = caret.offset + runsLength(first.inlines);
@@ -386,16 +465,15 @@ export function insertFragment(
     };
   }
 
-  const middle = frag
-    .slice(firstVoid ? 0 : 1, lastVoid ? frag.length : -1)
-    .map((b) => ({ ...b, id: nextId() }));
+  const from = firstVoid ? 0 : 1;
+  const middle = frag.slice(from, lastVoid ? frag.length : -1).map((b, k) => adopt(b, from + k));
   const bleft: Block = {
     ...B,
     inlines: normalizeInlines(firstVoid ? left : [...left, ...first.inlines]),
   };
   const bright: Block = lastVoid
     ? rightHalf(B, normalizeInlines(right))
-    : { ...last, id: nextId(), inlines: normalizeInlines([...last.inlines, ...right]) };
+    : { ...adopt(last, frag.length - 1), inlines: normalizeInlines([...last.inlines, ...right]) };
   const blocks = base.doc.blocks.slice();
   blocks.splice(idx, 1, bleft, ...middle, bright);
   return {
