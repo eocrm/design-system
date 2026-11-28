@@ -468,3 +468,18 @@
 
   background: var(--color-accent);
 }
+
+// Table cell rectangle (editor state, DS-97): its cells carry `aria-selected`
+// and the tint. Meanwhile the parked caret and the browser's own drag selection
+// across the cells are hidden — the rectangle is the selection.
+.root [data-cell][aria-selected='true'] {
+  background: var(--rich-text-table-cell-selected-bg);
+}
+
+.root[data-cell-selection] {
+  caret-color: transparent;
+}
+
+.root[data-cell-selection] ::selection {
+  background: transparent;
+}

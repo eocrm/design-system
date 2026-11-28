@@ -144,6 +144,38 @@ describe('table commands', () => {
   });
 });
 
+describe('whole-table copy/cut with over-cap (overflow) blocks', () => {
+  // 129 columns: c128 is past MAX_TABLE_COLS, so 'over' renders after the table.
+  const cols = Array.from({ length: 129 }, (_, i) => `c${i}`);
+  const big = () =>
+    doc(
+      table('B', ['r'], cols),
+      b('paragraph', 'first', 'B', 'r:c0'),
+      b('paragraph', 'over', 'B', 'r:c128'),
+      b('paragraph', 'last', 'B', 'r:c127'),
+      b('paragraph', 'after'),
+    );
+  it('covers exactly the visible table: overflow not copied, kept by cut', () => {
+    const range = span('first', 0, 'last', 4);
+    const s = selectionSlice(big(), range, never);
+    expect(s.whole).toEqual(['B']);
+    expect(ids(s.doc)).not.toContain('over');
+    expect(s.text).not.toContain('over');
+    const cut = cutSlice(big(), range, s.whole);
+    expect(ids(cut.doc)).toEqual(['over', 'after']);
+    expect(at(cut.doc, 'over').parent).toBeUndefined();
+    expect(at(cut.doc, 'over').cell).toBeUndefined();
+  });
+  it('a selection visibly over the overflow block takes it too', () => {
+    const range = span('first', 0, 'over', 2);
+    const s = selectionSlice(big(), range, never);
+    expect(ids(s.doc)).toContain('over');
+    const cut = cutSlice(big(), range, s.whole);
+    expect(at(cut.doc, 'over').inlines[0].text).toBe('er');
+    expect(at(cut.doc, 'over').parent).toBeUndefined();
+  });
+});
+
 describe('table — forward Delete', () => {
   it('at the end of a block before a table: caret to the visually first cell, no edit', () => {
     const d = doc(

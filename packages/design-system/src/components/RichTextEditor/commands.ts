@@ -42,6 +42,7 @@ import {
   childRange,
   firstInBody,
   isContainer,
+  overflowUnits,
   isTextless,
   parentIndexes,
   resolveTree,
@@ -797,11 +798,15 @@ export function selectionSlice(
       const w = findBlockIndex(doc, id);
       return [w, subtreeEnd(doc, w)] as const;
     });
+    // A whole table is what shows as the table: its over-cap content (shown after
+    // it) only when the range itself runs over it.
+    const over = overflowSet(doc.blocks, tree);
     picked = doc.blocks
       .map((_, k) => k)
       .filter(
         (k) =>
-          (rank[k] >= rank[s0] && rank[k] <= rank[ei]) || inWhole.some(([w, e]) => k >= w && k < e),
+          (rank[k] >= rank[s0] && rank[k] <= rank[ei]) ||
+          (!over.has(k) && inWhole.some(([w, e]) => k >= w && k < e)),
       )
       .sort((x, y) => rank[x] - rank[y] || x - y);
   }
@@ -825,6 +830,17 @@ export function selectionSlice(
   return { doc: { blocks }, text, whole };
 }
 
+/** Indexes of every table's over-cap children and their subtrees (see `overflowUnits`). */
+function overflowSet(blocks: Block[], tree: ReturnType<typeof resolveTree>): Set<number> {
+  const out = new Set<number>();
+  blocks.forEach((b, t) => {
+    if (b.type === 'table')
+      for (const [s, e] of overflowUnits(blocks, tree, t))
+        for (let k = s; k < e; k += 1) out.add(k);
+  });
+  return out;
+}
+
 /**
  * Cut: delete `range` plus every container `selectionSlice` took whole (with its
  * subtree), so the doc loses exactly what was copied. One edit.
@@ -834,7 +850,16 @@ export function cutSlice(doc: RichDoc, range: Range, whole: string[]): CommandRe
   for (const id of whole) {
     const i = findBlockIndex(d, id);
     if (i === -1) continue;
-    const blocks = [...d.blocks.slice(0, i), ...d.blocks.slice(subtreeEnd(d, i))];
+    // A table's over-cap content (shown after it, what the range left of it)
+    // stays, lifted into the table's own body in its visual order.
+    const kept: Block[] = [];
+    if (d.blocks[i].type === 'table') {
+      const tree = resolveTree(d.blocks);
+      for (const [s, e] of overflowUnits(d.blocks, tree, i))
+        for (let k = s; k < e; k += 1)
+          kept.push(tree.overflow[k] ? withBody(d.blocks[k], bodyOf(tree, i)) : d.blocks[k]);
+    }
+    const blocks = [...d.blocks.slice(0, i), ...kept, ...d.blocks.slice(subtreeEnd(d, i))];
     d = blocks.length ? { blocks } : { blocks: [createBlock('paragraph')] };
     if (!d.blocks.some((b) => b.id === selection.anchor.blockId)) {
       const at = d.blocks[Math.min(i, d.blocks.length - 1)];

@@ -263,10 +263,12 @@ describe('arrows at cell edges', () => {
     expect(docs).toHaveLength(0);
     expect(caretOf(editor)).toEqual({ blockId: 'y', offset: 0 });
   });
+  // Shift+Arrow at a cell edge selects cells (RichTextEditor.tableSelection.test.tsx).
   it('modified arrows are left to the browser', () => {
     const { editor } = setup(grid());
     select(editor, 'a', 2);
-    expect(key(editor, 'ArrowDown', { shiftKey: true })).toBe(false);
+    expect(key(editor, 'ArrowDown', { altKey: true })).toBe(false);
+    expect(key(editor, 'ArrowDown', { ctrlKey: true })).toBe(false);
   });
 });
 
