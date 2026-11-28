@@ -221,6 +221,13 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     startX: number;
     /** Right-to-left editor: inline start is the right edge. */
     rtl: boolean;
+    /**
+     * The shell's viewport box at drag start. dnd-kit's `delta` already adds
+     * any scroll since then (auto-scroll), so the pointer's shell-relative
+     * position is `activator + delta - start box`; the LIVE box would count
+     * the scroll twice.
+     */
+    shell: { top: number; left: number };
   } | null>(null);
   // Block id captured at drag start — reorder by this, not the live activeBlockId.
   const draggedIdRef = useRef<string | null>(null);
@@ -409,6 +416,7 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
       boxes,
       startX,
       rtl,
+      shell: { top: shell.top, left: shell.left },
     };
     root.classList.add(styles.reflowing);
     els[unit.u0].classList.add(styles.blockLifted);
@@ -421,11 +429,10 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     if (!snap || !root) return null;
     const activator = event.activatorEvent as PointerEvent;
     if (typeof activator?.clientY !== 'number') return null;
-    const shell = root.getBoundingClientRect();
-    const pointerY = activator.clientY + event.delta.y - shell.top;
+    const pointerY = activator.clientY + event.delta.y - snap.shell.top;
     // Over a table cell, the cell under the pointer is the target.
     if (typeof activator.clientX === 'number') {
-      const pointerX = activator.clientX + event.delta.x - shell.left;
+      const pointerX = activator.clientX + event.delta.x - snap.shell.left;
       const inCell = cellTarget(snap.doc.blocks, snap.cells, snap.span, pointerX, pointerY);
       if (inCell) return inCell;
     }
@@ -450,7 +457,7 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     const activator = event.activatorEvent as PointerEvent;
     const initialY = typeof activator?.clientY === 'number' ? activator.clientY : null;
     if (initialY == null) return;
-    const pointerY = initialY + event.delta.y - root.getBoundingClientRect().top;
+    const pointerY = initialY + event.delta.y - snap.shell.top;
     const reflow = computeReflow(snap.rows, snap.unit, event.delta.y, pointerY);
     const target = targetAt(event);
     // A drop into a cell opens no slot in the flow: only the unit lifts.

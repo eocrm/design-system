@@ -64,6 +64,11 @@
   }
 }
 
+// In a table cell, a content-sized summary track (see _prose.scss: tables).
+.root [data-cell-body] div[data-container-id]:not([data-table]) {
+  grid-template-columns: auto 1fr;
+}
+
 // Target ≥ 24×24 (WCAG 2.5.8) around the 16px icon; 44px on touch.
 .root [data-toggle-control] > button {
   @include touch-hit-area;
