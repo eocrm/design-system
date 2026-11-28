@@ -67,11 +67,17 @@ export interface RenderDocOptions {
    */
   toggleOpen?: (blockId: string) => boolean;
   /**
-   * Editable only: renders each toggle's chevron button (not a Tab stop, `aria-expanded`,
+   * Editable only: renders each toggle's chevron button (`aria-expanded`,
    * `aria-controls` → the body) and is called with the requested open state.
    * Unset: no chevron.
    */
   onToggleOpen?: (blockId: string, open: boolean) => void;
+  /**
+   * Editable only: the surface has a caret, so ⌘/Ctrl+Enter in a summary is the
+   * keyboard route and chevrons leave the Tab order (`aria-keyshortcuts` says so).
+   * Unset (e.g. a read-only editor): chevrons stay Tab stops.
+   */
+  caretToggles?: boolean;
 }
 
 // Resolved options threaded through the render call chain (never module state).
@@ -85,6 +91,7 @@ interface ResolvedOptions {
   onCodeHighlight?: (blockId: string) => void;
   toggleOpen?: (blockId: string) => boolean;
   onToggleOpen?: (blockId: string, open: boolean) => void;
+  caretToggles?: boolean;
   // Read-only toggle summary: links render as styled text, not `<a>` (a
   // `<summary>` must hold no interactive content).
   plainLinks?: boolean;
@@ -565,6 +572,7 @@ function renderContainer(block: Block, body: ReactNode[], opts: ResolvedOptions)
             summaryId={labelId(block, opts)}
             open={open}
             onToggle={opts.onToggleOpen}
+            caretRoute={opts.caretToggles === true}
           />
         )}
         <p data-block-id={block.id} id={labelId(block, opts)}>
@@ -594,21 +602,25 @@ function ToggleChevron({
   summaryId,
   open,
   onToggle,
+  caretRoute,
 }: {
   id: string;
   bodyId: string;
   summaryId: string;
   open: boolean;
   onToggle: (blockId: string, open: boolean) => void;
+  caretRoute: boolean;
 }) {
   const t = useTranslation();
   return (
     <span contentEditable={false} data-toggle-control="">
       <button
         type="button"
-        // Not a Tab stop (Tab out of the editor must not walk every chevron):
-        // ⌘/Ctrl+Enter in the summary is the keyboard route; still clickable.
-        tabIndex={-1}
+        // With a caret, not a Tab stop (Tab out of the editor must not walk every
+        // chevron): ⌘/Ctrl+Enter in the summary is the keyboard route. Without one
+        // (read-only), the chevron is the only keyboard route, so it stays tabbable.
+        tabIndex={caretRoute ? -1 : undefined}
+        aria-keyshortcuts={caretRoute ? 'Control+Enter Meta+Enter' : undefined}
         aria-expanded={open}
         aria-controls={bodyId}
         aria-describedby={summaryId}
@@ -675,6 +687,7 @@ export function renderDoc(doc: RichDoc, options: RenderDocOptions = {}): ReactNo
     onCodeHighlight: options.onCodeHighlight,
     toggleOpen: options.toggleOpen,
     onToggleOpen: options.onToggleOpen,
+    caretToggles: options.caretToggles,
   };
   const { depth } = resolveTree(doc.blocks);
   return renderRange(

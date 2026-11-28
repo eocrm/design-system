@@ -818,10 +818,10 @@ describe('pre-push r1: partial callout copy / cut, container-safe divider', () =
       ['paragraph', 'o', 'c2'],
       ['paragraph', 'z', 'c2'],
     ]);
-    // …and the reverse: partial first callout, covered second callout's end
+    // …and the reverse: partial first callout, then all of the second
     const range2 = span(at('a', 1), at('z', 1));
     const s2 = selectionSlice(d, range2, never);
-    expect(s2.whole).toEqual([]);
+    expect(s2.whole).toEqual(['c2']); // c1 partial; c2 covered from before it
   });
 
   it('a range ending on a callout block copies what cut deletes (the callout’s text, snapped like deleteRange)', () => {
@@ -830,11 +830,24 @@ describe('pre-push r1: partial callout copy / cut, container-safe divider', () =
     const range = span(at('x', 0), at('c', 0));
     const s = selectionSlice(d, range, never);
     expect(s.text).toBe('a\nabc');
-    expect(s.whole).toEqual([]);
+    expect(s.whole).toEqual(['c']);
+    expect(text(cutSlice(d, range, s.whole).doc)).toEqual([['paragraph', '', undefined]]);
+  });
+
+  it('cutting from before a callout through the end of its last line removes the callout shell too', () => {
+    const d = calloutDoc();
+    const range = span(at('x', 1), at('b', 4));
+    const s = selectionSlice(d, range, never);
+    expect(s.whole).toEqual(['c']);
+    expect(s.doc.blocks.map((b) => b.type)).toEqual([
+      'paragraph',
+      'callout',
+      'paragraph',
+      'paragraph',
+    ]);
     expect(text(cutSlice(d, range, s.whole).doc)).toEqual([
-      ['paragraph', '', undefined],
-      ['callout', '', undefined],
-      ['paragraph', '', 'c'],
+      ['paragraph', 'x', undefined],
+      ['paragraph', 'y', undefined],
     ]);
   });
 

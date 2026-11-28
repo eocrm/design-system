@@ -738,14 +738,13 @@ export function selectionSlice(
     si -= 1;
     whole.push(doc.blocks[si].id);
   }
-  // To a covered callout's last child's end: the callout heads the slice.
+  // To a covered callout's last child's end: the callout is taken whole (cut
+  // removes its shell too); one opening before the slice heads it.
   const heads: Block[] = [];
   for (let c = parent[ei] === undefined ? -1 : findBlockIndex(doc, parent[ei]!); ; ) {
     if (c === -1 || doc.blocks[c].type !== 'callout' || !covers(c)) break;
-    if (c < si) {
-      heads.unshift(doc.blocks[c]);
-      whole.push(doc.blocks[c].id);
-    }
+    if (c < si) heads.unshift(doc.blocks[c]);
+    if (!whole.includes(doc.blocks[c].id)) whole.push(doc.blocks[c].id);
     c = parent[c] === undefined ? -1 : findBlockIndex(doc, parent[c]!);
   }
   // A callout taken whole brings its trailing text-less blocks (cut removes them too).

@@ -473,10 +473,10 @@ export interface RichTextEditorProps extends Omit<
    * Which container block types the user can CREATE (toolbar, block menu, slash
    * menu, input rules; pasted content of a disabled type degrades to its text).
    * `callout`: a toned note box holding blocks. `toggle`: a collapsible block —
-   * an editable summary line and a body of blocks. `table`: reserved for the
-   * upcoming table block — it currently has no effect. Callouts and toggles already in `value` always render and stay
-   * editable whatever the flags. Turn a type on only once everything that stores
-   * or syncs the doc handles it (`parent` links, the new block types).
+   * an editable summary line and a body of blocks. `table`: reserved; currently
+   * has no effect. Callouts and toggles already in `value` always render and
+   * stay editable whatever the flags. Turn a type on only once everything that
+   * stores or syncs the doc handles it (`parent` links, the new block types).
    * @default {} (all off)
    */
   blocks?: { callout?: boolean; toggle?: boolean; table?: boolean };
@@ -2694,6 +2694,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         // Open/close is view state, so it works in readOnly too.
         toggleOpen: isToggleOpen,
         onToggleOpen,
+        // readOnly has no caret (no Mod+Enter): chevrons must stay Tab stops.
+        caretToggles: !readOnly,
       });
     }, [
       value,

@@ -490,9 +490,10 @@ function collectBlocks(
  * inline-CSS subset (font-weight/style/text-decoration) recovers Word/Docs
  * formatting; `<aside>` (ours, generic → info) and GitHub alert markup become
  * callouts, `<details>` (and the editor's own toggle markup) becomes a toggle
- * (children get `parent`; nesting past `MAX_CONTAINER_DEPTH` is flattened, text kept); `aria-hidden` and rendered chrome (a callout's tone
- * label) are skipped; unknown
- * containers unwrap (text kept); script/style/table/etc. are dropped. Hrefs are sanitized via `safeHref`. Requires a DOM environment.
+ * (children get `parent`; nesting past `MAX_CONTAINER_DEPTH` is flattened, text
+ * kept); `aria-hidden` and rendered chrome (a callout's tone label) are skipped;
+ * unknown containers unwrap (text kept); script/style/table/etc. are dropped.
+ * Hrefs are sanitized via `safeHref`. Requires a DOM environment.
  *
  * @example
  * const doc = fromHtml('<h1>Title</h1><p>Hello <strong>world</strong></p>');

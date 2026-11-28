@@ -110,4 +110,14 @@ describe('pre-push r1: raw <summary> passthrough', () => {
       mdToHtml('<details>\n<summary>a <b>b</b> <a href="/x">c</a><!-- d</summary>\n</details>'),
     ).toContain('<summary>a <b>b</b> <a href="/x">c</a>&lt;!-- d</summary>');
   });
+  it('closes inline tags still open at the summary end', () => {
+    const html = mdToHtml(
+      '<details>\n<summary>s <a href="https://e.x"><b>open</summary>\n\nbody\n\n</details>\n\nafter',
+    );
+    expect(html).toContain('<summary>s <a href="https://e.x"><b>open</b></a></summary>');
+    // A stray close tag with nothing open is dropped, not emitted.
+    expect(mdToHtml('<details>\n<summary>a</b> c</summary>\n</details>')).toContain(
+      '<summary>a c</summary>',
+    );
+  });
 });

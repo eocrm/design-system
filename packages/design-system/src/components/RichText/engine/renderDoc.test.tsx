@@ -5,6 +5,7 @@ import { I18nProvider } from '../../../i18n';
 import { renderDoc } from './renderDoc';
 import type { RenderDocOptions } from './renderDoc';
 import { createBlock } from './model';
+import { MAX_CONTAINER_DEPTH } from './containers';
 import type { Block, RichDoc } from './model';
 
 function html(doc: RichDoc): string {
@@ -1043,14 +1044,27 @@ describe('renderDoc — callout and toggle (DS-100/102)', () => {
     expect(e.querySelector('[data-block-id="t"] a')).toHaveAttribute('href', 'https://e.x');
   });
 
-  it('a 10,000-deep container chain renders in both modes without overflowing', () => {
+  // 200 deep proves the cap (render never nests past it); the engine's 10,000-deep
+  // hostile chains are covered cheaply in containers / containersSerialize tests.
+  it('a 200-deep container chain renders in both modes nested no deeper than the cap', () => {
+    const N = 200;
     const blocks: Block[] = [];
-    for (let k = 0; k < 10_000; k += 1)
-      blocks.push(callout(`c${k}`, k ? { parent: `c${k - 1}` } : {}));
-    blocks.push(createBlock('paragraph', 'leaf', { id: 'leaf', parent: 'c9999' }));
+    for (let k = 0; k < N; k += 1) blocks.push(callout(`c${k}`, k ? { parent: `c${k - 1}` } : {}));
+    blocks.push(createBlock('paragraph', 'leaf', { id: 'leaf', parent: `c${N - 1}` }));
     const doc: RichDoc = { blocks };
-    expect(ro(doc)).toHaveTextContent('leaf');
-    expect(ed(doc).querySelector('[data-block-id="leaf"]')).not.toBeNull();
+    const notes = (leaf: Element | null) => {
+      let n = 0;
+      for (let el = leaf?.parentElement; el; el = el.parentElement)
+        if (el.tagName === 'ASIDE') n += 1;
+      return n;
+    };
+    const r = ro(doc);
+    const roLeaf = [...r.querySelectorAll('p')].find((p) => p.textContent === 'leaf') ?? null;
+    expect(roLeaf).not.toBeNull();
+    expect(notes(roLeaf)).toBeLessThanOrEqual(MAX_CONTAINER_DEPTH);
+    const edLeaf = ed(doc).querySelector('[data-block-id="leaf"]');
+    expect(edLeaf).not.toBeNull();
+    expect(notes(edLeaf)).toBeLessThanOrEqual(MAX_CONTAINER_DEPTH);
   });
 
   // Review Focus 5: literal innerHTML captured at 6e1e8aad (before wave-3 rendering).

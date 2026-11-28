@@ -165,16 +165,24 @@ function randomOp(r: Rand, doc: RichDoc, hidden: Set<string>): Step | null {
     case 5:
       return step(`insertText ${JSON.stringify(p)}`, insertText(doc, p, 'xy'), 'xy');
     case 6: {
+      // Half the time over a selection: deleteRange first, then calloutCaret.
+      const over = r() < 0.5;
       const frag = randomDoc(r);
       const t = frag.blocks.map((b) => runsText(b.inlines ?? [])).join('');
       return step(
-        `insertFragment ${JSON.stringify(p)} ${JSON.stringify(frag)}`,
-        insertFragment(doc, caretAt(p), frag),
-        t,
+        `insertFragment ${JSON.stringify(over ? range : p)} ${JSON.stringify(frag)}`,
+        insertFragment(doc, over ? range : caretAt(p), frag),
+        over ? 'any' : t,
       );
     }
-    case 7:
-      return step(`divider ${JSON.stringify(p)}`, runInsertDivider(doc, caretAt(p)), 'keep');
+    case 7: {
+      const over = r() < 0.5;
+      return step(
+        `divider ${JSON.stringify(over ? range : p)}`,
+        runInsertDivider(doc, over ? range : caretAt(p)),
+        over ? 'any' : 'keep',
+      );
+    }
     case 8: {
       const res = insertAttachmentBlock(doc, p, { name: 'f' });
       return step(`attachment ${JSON.stringify(p)}`, res, 'keep');

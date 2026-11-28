@@ -22,16 +22,41 @@ const SUMMARY_STRIP_RE = /<\/?(?:details|summary|aside)\b[^>]*>?/gi;
 const SUMMARY_INLINE_RE =
   /<\/?(?:strong|b|em|i|u|s|del|strike|code|a|span|br)(?:\s+[\w-]+(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'<>=`]+))?)*\s*\/?>/gi;
 
-/** Raw summary HTML minus container tags, with every non-inline `<` escaped. */
+/**
+ * Raw summary HTML minus container tags, with every non-inline `<` escaped and
+ * the kept tags balanced: a close with nothing open is dropped, and anything
+ * still open at the end is closed, so no mark leaks into the body.
+ */
 function summaryHtml(raw: string): string {
   const src = raw.replace(SUMMARY_STRIP_RE, '');
+  const open: string[] = [];
   let out = '';
   let last = 0;
   for (const m of src.matchAll(SUMMARY_INLINE_RE)) {
-    out += src.slice(last, m.index).replace(/</g, '&lt;') + m[0];
+    out += src.slice(last, m.index).replace(/</g, '&lt;');
     last = m.index + m[0].length;
+    const name = /^<\/?([a-z]+)/i.exec(m[0])![1].toLowerCase();
+    if (m[0][1] === '/') {
+      const at = open.lastIndexOf(name);
+      if (at === -1) continue;
+      out += open
+        .splice(at)
+        .reverse()
+        .map((t) => `</${t}>`)
+        .join('');
+    } else {
+      out += m[0];
+      if (name !== 'br' && !m[0].endsWith('/>')) open.push(name);
+    }
   }
-  return out + src.slice(last).replace(/</g, '&lt;');
+  out += src.slice(last).replace(/</g, '&lt;');
+  return (
+    out +
+    open
+      .reverse()
+      .map((t) => `</${t}>`)
+      .join('')
+  );
 }
 const ALERT_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i;
 // GitHub alert type → our callout tone.

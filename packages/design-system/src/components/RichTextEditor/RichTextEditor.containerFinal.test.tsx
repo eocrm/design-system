@@ -3,6 +3,7 @@
 // toggle keyboard + naming, toggle start state. Engine rules live in the engine tests
 // (transforms / commands / fromHtml); these prove the editor wiring.
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { RichTextEditor } from './RichTextEditor';
 import { I18nProvider } from '../../i18n';
@@ -382,6 +383,7 @@ describe('toggle chevron naming and Mod+Enter', () => {
     setup({ blocks: [toggle('t', 'Sum'), p('k', 'a', 't')] });
     const chevron = screen.getByRole('button', { name: 'Expand' });
     expect(chevron).toHaveAttribute('tabindex', '-1');
+    expect(chevron).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
     act(() => {
       fireEvent.click(chevron);
     });
@@ -389,6 +391,29 @@ describe('toggle chevron naming and Mod+Enter', () => {
       'aria-expanded',
       'true',
     );
+  });
+
+  it('readOnly: no caret, so each chevron is a Tab stop that toggles with Enter / Space', async () => {
+    const user = userEvent.setup();
+    render(
+      <I18nProvider locale="en">
+        <RichTextEditor
+          value={{ blocks: [toggle('t', 'Sum'), p('k', 'kid', 't')] }}
+          onChange={() => {}}
+          readOnly
+          blocks={{ callout: true, toggle: true }}
+        />
+      </I18nProvider>,
+    );
+    const chevron = screen.getByRole('button', { name: 'Expand' });
+    expect(chevron).not.toHaveAttribute('tabindex');
+    expect(chevron).not.toHaveAttribute('aria-keyshortcuts');
+    await user.tab();
+    expect(chevron).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(chevron).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard(' ');
+    expect(chevron).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('Mod+Enter in a summary toggles open / closed and stops there; elsewhere it passes through', () => {

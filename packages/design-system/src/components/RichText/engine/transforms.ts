@@ -434,8 +434,8 @@ export function setColorMark(
  * of the block identified by `blockId`. Cleans up fields the resulting type
  * doesn't use: `level` unless a heading, `depth` unless a list item, `checked`
  * unless a `checklist_item`, `language` unless a `code_block`, `tone`/`icon`
- * unless a `callout`, `defaultOpen` unless a `toggle`. Returns `{ doc, selection }` with the caret at
- * offset 0 of the block. No-op (returns input) when `blockId` is not found, or
+ * unless a `callout`, `defaultOpen` unless a `toggle`. Returns `{ doc, selection }`
+ * with the caret at offset 0 of the block. No-op (returns input) when `blockId` is not found, or
  * when the target is a void block (an attachment can't become a heading/list —
  * converting it would strip the figure rendering and silently lose the file),
  * and when the type would change to or from a container (`callout` / `toggle`):
