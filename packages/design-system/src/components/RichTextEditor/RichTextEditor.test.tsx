@@ -3820,6 +3820,109 @@ describe('RichTextEditor containers — rendering, selection, toggle state (DS-1
     expect(readSelection(editor)).toEqual(caret('new-1', 1));
   });
 
+  it("typing in an empty toggle body creates the toggle's first child", () => {
+    const { editor, docs } = setup({ blocks: [toggle('t', 'S', true), p('x', 'after')] });
+    editor.focus();
+    caretAt(editor.querySelector('[data-container-id="t"] > div > p:not([data-block-id])')!, 0);
+    beforeInput(editor, 'insertText', 'Z');
+    expect(docs).toHaveLength(1);
+    const child = docs[0].blocks[1];
+    expect(child).toMatchObject({ type: 'paragraph', parent: 't', inlines: [{ text: 'Z' }] });
+    expect(readSelection(editor)).toEqual(caret(child.id, 1));
+  });
+
+  it('typing into a stale empty container (gone from the model) edits nothing', () => {
+    const { editor, docs } = setup({ blocks: [callout('c'), p('x', 'after')] });
+    // A stale DOM: the callout id no longer names a block in the model.
+    editor.querySelector('aside')!.setAttribute('data-container-id', 'gone');
+    editor.focus();
+    caretAt(editor.querySelector('aside > p')!, 0);
+    expect(beforeInput(editor, 'insertText', 'Z').defaultPrevented).toBe(true);
+    expect(docs).toHaveLength(0);
+  });
+
+  it('an IME composition in an empty container commits the composed text as its first child', () => {
+    const { editor, docs } = setup({ blocks: [callout('c'), p('x', 'after')] });
+    const virtual = editor.querySelector<HTMLElement>('aside > p:not([data-block-id])')!;
+    editor.focus();
+    caretAt(virtual, 0);
+    fireEvent.compositionStart(editor);
+    virtual.textContent = 'に'; // the browser composes into the DOM ahead of the model
+    fireEvent.compositionEnd(editor, { data: 'に' });
+    expect(docs).toHaveLength(1);
+    expect(docs[0].blocks[1]).toMatchObject({
+      type: 'paragraph',
+      parent: 'c',
+      inlines: [{ text: 'に' }],
+    });
+    // The DOM is the model again: one real child, no stray virtual paragraph.
+    expect(editor.querySelector('aside > p:not([data-block-id])')).toBeNull();
+    expect(editor.querySelector('aside')!.textContent).toBe('に');
+  });
+
+  describe('paste into an empty container', () => {
+    function paste(editor: HTMLElement, data: Record<string, string>) {
+      const evt: Event & { clipboardData?: unknown } = new Event('paste', {
+        bubbles: true,
+        cancelable: true,
+      });
+      (evt as { clipboardData: unknown }).clipboardData = {
+        getData: (t: string) => data[t] ?? '',
+        files: [],
+      };
+      act(() => {
+        editor.dispatchEvent(evt);
+      });
+      return evt;
+    }
+    const cases = [
+      ['callout', () => ({ blocks: [callout('c'), p('x', 'after')] }), 'aside > p'],
+      [
+        'toggle body',
+        () => ({ blocks: [toggle('c', 'S', true), p('x', 'after')] }),
+        '[data-container-id="c"] > div > p',
+      ],
+    ] as const;
+    for (const [name, doc, sel] of cases) {
+      it(`HTML paste into an empty ${name} lands inside it as one edit`, () => {
+        const { editor, docs } = setup(doc());
+        editor.focus();
+        caretAt(editor.querySelector(sel)!, 0);
+        expect(
+          paste(editor, { 'text/html': '<p>one <strong>two</strong></p>' }).defaultPrevented,
+        ).toBe(true);
+        expect(docs).toHaveLength(1);
+        const inside = docs[0].blocks.filter((b) => b.parent === 'c');
+        expect(inside.map((b) => b.inlines.map((r) => r.text).join(''))).toEqual(['one two']);
+      });
+      it(`plain-text paste into an empty ${name} lands inside it as one edit`, () => {
+        const { editor, docs } = setup(doc());
+        editor.focus();
+        caretAt(editor.querySelector(sel)!, 0);
+        expect(paste(editor, { 'text/plain': 'hello' }).defaultPrevented).toBe(true);
+        expect(docs).toHaveLength(1);
+        const inside = docs[0].blocks.filter((b) => b.parent === 'c');
+        expect(inside.map((b) => b.inlines[0].text)).toEqual(['hello']);
+      });
+    }
+    it('a native insertFromDrop into an empty callout lands inside it', () => {
+      const { editor, docs } = setup({ blocks: [callout('c')] });
+      editor.focus();
+      caretAt(editor.querySelector('aside > p')!, 0);
+      const evt = new Event('beforeinput', { bubbles: true, cancelable: true });
+      Object.defineProperty(evt, 'inputType', { value: 'insertFromDrop' });
+      Object.defineProperty(evt, 'data', { value: null });
+      Object.defineProperty(evt, 'dataTransfer', {
+        value: { getData: (t: string) => (t === 'text/plain' ? 'dropped' : '') },
+      });
+      act(() => {
+        editor.dispatchEvent(evt);
+      });
+      expect(evt.defaultPrevented).toBe(true);
+      expect(docs.at(-1)!.blocks[1]).toMatchObject({ parent: 'c', inlines: [{ text: 'dropped' }] });
+    });
+  });
+
   it('other input in an empty container is swallowed, never handed to the browser', () => {
     const { editor, docs } = setup({ blocks: [callout('c')] });
     editor.focus();

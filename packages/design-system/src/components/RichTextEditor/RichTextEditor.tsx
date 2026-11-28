@@ -64,6 +64,7 @@ import {
   voidCaretSide,
   blockOwnText,
   emptyContainerAt,
+  virtualParagraphOf,
 } from './selection';
 import { applyInput, voidDelete } from './input';
 import { matchBlockRule, applyBlockRule } from './inputRules';
@@ -469,20 +470,38 @@ function toggleInList(marks: Mark[], mark: Mark): Mark[] {
 }
 
 /**
- * Typing in an empty container's virtual paragraph (see `emptyContainerAt`): the
- * container's first child paragraph is created and `text` inserted into it — one
- * edit, so the child becomes real only through the user's own keystroke.
+ * An empty container's virtual paragraph made real (see `emptyContainerAt`): `doc`
+ * with the container's first child paragraph inserted, and a caret in it. Callers
+ * fold their input into the same edit, so the child becomes real only through the
+ * user's own keystroke / paste — one commit, one undo step. Null when the
+ * container is no longer in the model (a stale DOM): nothing to attach a child to.
  */
+function withEmptyChild(
+  doc: RichDoc,
+  containerId: string,
+): { doc: RichDoc; range: RichRange } | null {
+  const at = doc.blocks.findIndex((b) => b.id === containerId);
+  if (at < 0) return null;
+  const child = createBlock('paragraph', '', { parent: containerId });
+  const blocks = doc.blocks.slice();
+  blocks.splice(at + 1, 0, child);
+  return { doc: { blocks }, range: collapsedRange(child.id) };
+}
+
+/** Typing `text` in an empty container's virtual paragraph (see `withEmptyChild`). */
 function typeIntoEmptyContainer(
   doc: RichDoc,
   containerId: string,
   text: string,
-): { doc: RichDoc; selection: RichRange } {
-  const at = doc.blocks.findIndex((b) => b.id === containerId);
-  const child = createBlock('paragraph', '', { parent: containerId });
-  const blocks = doc.blocks.slice();
-  blocks.splice(at + 1, 0, child);
-  return insertText({ blocks }, { blockId: child.id, offset: 0 }, text);
+): { doc: RichDoc; selection: RichRange } | null {
+  const m = withEmptyChild(doc, containerId);
+  return m && insertText(m.doc, m.range.anchor, text);
+}
+
+/** The empty container whose virtual paragraph holds the DOM selection, or null. */
+function emptyContainerAtSelection(root: HTMLElement): string | null {
+  const node = root.ownerDocument.getSelection()?.anchorNode;
+  return node ? emptyContainerAt(root, node) : null;
 }
 
 /**
@@ -1383,16 +1402,18 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         }
         const range = readSelection(root);
         if (!range) {
-          // An empty container's virtual paragraph: typing creates its first child.
-          const anchorNode = root.ownerDocument.getSelection()?.anchorNode;
-          const box = anchorNode ? emptyContainerAt(root, anchorNode) : null;
+          // An empty container's virtual paragraph: typing (or a native
+          // paste / drop of text) creates its first child.
+          const box = emptyContainerAtSelection(root);
+          const text = e.data ?? e.dataTransfer?.getData('text/plain') ?? null;
           if (
             box &&
-            (e.inputType === 'insertText' || e.inputType === 'insertReplacementText') &&
-            e.data
+            text &&
+            /^insert(Text|ReplacementText|FromPaste|FromDrop)$/.test(e.inputType)
           ) {
             e.preventDefault();
-            commit(typeIntoEmptyContainer(doc, box, e.data), 'type');
+            const typed = typeIntoEmptyContainer(doc, box, text);
+            if (typed) commit(typed, e.inputType.startsWith('insertFrom') ? 'other' : 'type');
             return;
           }
           // Unmappable selection: never cede an editing input to the browser —
@@ -1548,15 +1569,35 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             return;
           }
         }
+        // Where the paste lands: the selection, or — in an empty container's
+        // virtual paragraph — its first child, created in the same edit.
+        const target = (): { doc: RichDoc; range: RichRange } | null => {
+          const range = readSelection(root);
+          if (range) return { doc: latest.current.value, range };
+          const box = emptyContainerAtSelection(root);
+          return box ? withEmptyChild(latest.current.value, box) : null;
+        };
         const html = e.clipboardData?.getData('text/html');
         if (html && html.trim()) {
-          const range = readSelection(root);
-          if (!range) return;
+          const at = target();
+          if (!at) return;
           const fragment = fromHtml(html);
           if (isEmptyDoc(fragment)) return;
           e.preventDefault();
-          commit(insertFragment(latest.current.value, range, fragment));
+          commit(insertFragment(at.doc, at.range, fragment));
           return;
+        }
+        const plainText = e.clipboardData?.getData('text/plain');
+        // Plain text into an empty container: the native path has no model point
+        // there, so insert it here.
+        if (plainText && !readSelection(root)) {
+          const at = target();
+          const typed = at && applyInput(at.doc, at.range, 'insertFromPaste', plainText);
+          if (typed) {
+            e.preventDefault();
+            commit(typed);
+            return;
+          }
         }
         // No usable HTML — autolink plain-text URLs.
         if (latest.current.autolink === false) return;
@@ -2059,13 +2100,18 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
 
     // Snapshot at compositionstart — the last moment the DOM and the model agree:
     // the selection, and the anchor block's own DOM text (in model offsets).
-    const compositionRef = useRef<{ range: RichRange; before: string } | null>(null);
+    // In an empty container's virtual paragraph there is no model point: `box`
+    // names the container instead, and the composed text becomes its first child.
+    const compositionRef = useRef<
+      { range: RichRange; before: string; box?: undefined } | { box: string } | null
+    >(null);
     const onCompositionStart = useCallback(() => {
       isComposingRef.current = true;
       const root = rootRef.current;
       const range = root ? readSelection(root) : null;
       const before = range && root ? blockOwnText(root, range.anchor.blockId) : null;
-      compositionRef.current = range && before != null ? { range, before } : null;
+      const box = !range && root ? emptyContainerAtSelection(root) : null;
+      compositionRef.current = range && before != null ? { range, before } : box ? { box } : null;
     }, []);
 
     const onCompositionEnd = useCallback(
@@ -2077,6 +2123,16 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         compositionRef.current = null;
         const root = rootRef.current;
         if (readOnly || !root || !snap) return;
+        if (snap.box !== undefined) {
+          // The browser composed into the virtual paragraph. Commit its text; the
+          // re-render replaces the virtual paragraph (stray text and all) with the
+          // real child.
+          const el = root.querySelector(`[data-container-id="${CSS.escape(snap.box)}"]`);
+          const text = (el && virtualParagraphOf(el)?.textContent) || '';
+          const typed = text ? typeIntoEmptyContainer(value, snap.box, text) : null;
+          if (typed) commit(typed, 'type');
+          return;
+        }
         const { range, before } = snap;
         // A selection across blocks: the browser merged them in the DOM, so a text
         // diff of one block can't see it — replace the captured range instead.

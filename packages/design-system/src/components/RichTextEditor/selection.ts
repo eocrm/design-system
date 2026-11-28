@@ -67,6 +67,14 @@ const isNestedBlock = (blockEl: HTMLElement, el: HTMLElement) =>
 /** The innermost block element containing `el` (itself included), or null. */
 const ownerBlock = (el: Element) => el.closest('[data-block-id]');
 
+/** An empty container element's virtual paragraph (a callout's own `<p>`, or one
+ *  in a toggle's body) — a `<p>` with no `data-block-id` — or null. */
+export function virtualParagraphOf(box: Element): Element | null {
+  return box.querySelector(
+    ':scope > p:not([data-block-id]), :scope > div > p:not([data-block-id])',
+  );
+}
+
 /**
  * The id of the empty container whose virtual paragraph (`<p>` with no
  * `data-block-id`, rendered only in the editor) holds the DOM point `node`, or
@@ -77,9 +85,7 @@ export function emptyContainerAt(root: HTMLElement, node: Node): string | null {
   const el = node instanceof Element ? node : node.parentElement;
   const box = el?.closest<HTMLElement>('[data-container-id]');
   if (!box || !root.contains(box) || blockElementFor(root, node)) return null;
-  const virtual = box.querySelector(
-    ':scope > p:not([data-block-id]), :scope > div > p:not([data-block-id])',
-  );
+  const virtual = virtualParagraphOf(box);
   return virtual && virtual.parentNode!.contains(node)
     ? box.getAttribute('data-container-id')
     : null;

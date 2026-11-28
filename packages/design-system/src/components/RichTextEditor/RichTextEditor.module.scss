@@ -63,10 +63,15 @@
   }
 }
 
+// Target ≥ 24×24 (WCAG 2.5.8) around the 16px icon; 44px on touch.
 .root [data-toggle-control] > button {
+  @include touch-hit-area;
+
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  inline-size: var(--size-sm);
+  block-size: var(--size-sm);
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
