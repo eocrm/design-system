@@ -295,7 +295,13 @@ function emitListItem(
       out.push({ id: nextId(), type: 'checklist_item', depth, checked, inlines });
     } else out.push({ id: nextId(), type: itemType, depth, inlines });
   }
-  for (const sub of nested) emitBlock(sub, out, depth + 1, d + 1);
+  for (const sub of nested) {
+    if (d + 1 >= MAX_HTML_DEPTH) {
+      // Too deep to keep nesting: the sublist's text joins the current item's level.
+      const t = flatText(sub).trim();
+      if (t) out.push({ id: nextId(), type: itemType, depth, inlines: [{ text: t, marks: [] }] });
+    } else emitBlock(sub, out, depth + 1, d + 1);
+  }
 }
 
 function emitBlock(el: HTMLElement, out: Block[], listDepth: number, d: number): void {

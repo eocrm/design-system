@@ -107,8 +107,13 @@ function inline(src: string): string {
   return out;
 }
 
+// Recursion cap over block nesting (quotes, lists, <details>). Past it the
+// remaining content is emitted as escaped plain text, so hostile input can't
+// overflow the stack.
+const MAX_MD_DEPTH = 64;
+
 /** Parse one list starting at `lines[start]` whose marker indent is `indent`. */
-function parseList(lines: string[], start: number, indent: number): [string, number] {
+function parseList(lines: string[], start: number, indent: number, d = 0): [string, number] {
   const ordered = /\d/.test(LIST_RE.exec(lines[start])![2]);
   const tag = ordered ? 'ol' : 'ul';
   let i = start;
@@ -129,8 +134,11 @@ function parseList(lines: string[], start: number, indent: number): [string, num
     i += 1;
     while (i < lines.length) {
       const deeper = LIST_RE.exec(lines[i]);
-      if (deeper && deeper[1].length > indent) {
-        const [nested, consumed] = parseList(lines, i, deeper[1].length);
+      if (deeper && deeper[1].length > indent && d >= MAX_MD_DEPTH) {
+        item += ' ' + escapeHtml(lines[i].trim()); // too deep: keep the text, drop the nesting
+        i += 1;
+      } else if (deeper && deeper[1].length > indent) {
+        const [nested, consumed] = parseList(lines, i, deeper[1].length, d + 1);
         item += nested;
         i = consumed;
       } else break;
@@ -143,6 +151,11 @@ function parseList(lines: string[], start: number, indent: number): [string, num
 
 /** Convert a Markdown string to the HTML subset fromHtml understands. */
 export function mdToHtml(md: string): string {
+  return convert(md, 0);
+}
+
+function convert(md: string, d: number): string {
+  if (d >= MAX_MD_DEPTH) return md.trim() ? '<p>' + escapeHtml(md.trim()) + '</p>' : '';
   const lines = md.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
   let i = 0;
@@ -187,9 +200,9 @@ export function mdToHtml(md: string): string {
       out.push(
         alert
           ? `<aside data-callout data-tone="${ALERT_TONE[alert[1].toUpperCase()]}">` +
-              mdToHtml(quote.slice(1).join('\n')) +
+              convert(quote.slice(1).join('\n'), d + 1) +
               '</aside>'
-          : '<blockquote>' + mdToHtml(quote.join('\n')) + '</blockquote>',
+          : '<blockquote>' + convert(quote.join('\n'), d + 1) + '</blockquote>',
       );
       continue;
     }
@@ -223,11 +236,11 @@ export function mdToHtml(md: string): string {
         body = body.slice(sm[0].length);
       }
       const open = /\bopen\b/i.test(details[1]) ? ' open' : '';
-      out.push(`<details${open}><summary>${summary}</summary>${mdToHtml(body)}</details>`);
+      out.push(`<details${open}><summary>${summary}</summary>${convert(body, d + 1)}</details>`);
       continue;
     }
     if (LIST_RE.test(line)) {
-      const [html, consumed] = parseList(lines, i, LIST_RE.exec(line)![1].length);
+      const [html, consumed] = parseList(lines, i, LIST_RE.exec(line)![1].length, d);
       out.push(html);
       i = consumed;
       continue;

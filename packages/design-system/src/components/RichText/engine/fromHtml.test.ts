@@ -359,4 +359,22 @@ describe('fromHtml — hostile nesting depth', () => {
     },
     60_000,
   ); // jsdom's own parse is super-linear at this depth (seconds)
+
+  it.each(['ul', 'ol'])(
+    '%s>li x4000: no throw, text preserved',
+    (tag) => {
+      const html = `<${tag}><li>`.repeat(4000) + 'deep text' + `</li></${tag}>`.repeat(4000);
+      let d!: RichDoc;
+      expect(() => {
+        d = fromHtml(html);
+      }).not.toThrow();
+      expect(allText(d)).toContain('deep text');
+    },
+    60_000,
+  );
+
+  it('keeps list nesting below the cap (60 nested lists)', () => {
+    const d = fromHtml('<ul><li>x'.repeat(60) + '</li></ul>'.repeat(60));
+    expect(Math.max(...d.blocks.map((b) => b.depth ?? 0))).toBe(59);
+  });
 });
