@@ -45,7 +45,8 @@ export interface DropCell {
 /**
  * The drop target in the table cell under the pointer (`x`, `y`), or null when
  * the pointer is in no cell. Within the cell, `y` picks the gap between its
- * blocks. A unit holding a table is refused (no table in a cell): its own slot.
+ * blocks. A unit holding a table is refused (no table in a cell), and a block
+ * dropped back beside itself in its own cell stays put: both return its own slot.
  */
 export function cellTarget(
   blocks: Block[],
@@ -61,6 +62,15 @@ export function cellTarget(
     return { index: unit.start, parentId: tree.parent[unit.start], cell: tree.cell[unit.start] };
   }
   const k = gapIndexFromY(c.rows, y);
+  // Back beside itself in its own cell: its own slot (a no-op), not a reorder
+  // of the flat list that changes nothing visible.
+  const tree = resolveTree(blocks);
+  if (
+    tree.parent[unit.start] === c.tableId &&
+    tree.cell[unit.start] === c.cell &&
+    k === c.rows.filter((r) => r.index < unit.start).length
+  )
+    return { index: unit.start, parentId: c.tableId, cell: c.cell };
   return { index: k < c.rows.length ? c.rows[k].index : c.end, parentId: c.tableId, cell: c.cell };
 }
 

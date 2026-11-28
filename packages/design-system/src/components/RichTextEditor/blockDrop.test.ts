@@ -179,6 +179,27 @@ describe('cellTarget', () => {
       cell: 'r1:c2',
     });
   });
+  it('a block dropped back next to itself in its own cell is its own slot (no-op)', () => {
+    // b1 dragged within B2: below b2 / past the end, and back before b2 (its own place).
+    const own = [cell('r2:c2', 100, 50, [{ index: 4, top: 75, height: 20 }])];
+    expect(cellTarget(blocks, own, unitOf(3), 150, 60)).toEqual({
+      index: 3,
+      parentId: 't',
+      cell: 'r2:c2',
+    });
+    expect(cellTarget(blocks, own, unitOf(3), 150, 99)).toEqual({
+      index: 5,
+      parentId: 't',
+      cell: 'r2:c2',
+    });
+    // b2 past B2's end: already last there, so its own slot rather than the table end.
+    const own2 = [cell('r2:c2', 100, 50, [{ index: 3, top: 55, height: 20 }])];
+    expect(cellTarget(blocks, own2, unitOf(4), 150, 99)).toEqual({
+      index: 4,
+      parentId: 't',
+      cell: 'r2:c2',
+    });
+  });
   it('a table dragged over a cell is refused: its own slot, no cell', () => {
     expect(cellTarget(blocks, cells, unitOf(1, 5), 150, 60)).toEqual({
       index: 1,

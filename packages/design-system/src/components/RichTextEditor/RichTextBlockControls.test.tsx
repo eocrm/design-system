@@ -317,6 +317,22 @@ describe('containers', () => {
     expect(container.querySelector('aside')!.className).not.toContain('dropTarget');
   });
 
+  it('measures the pointer against the shell box from drag start (dnd-kit deltas include scroll)', () => {
+    const onReorder = vi.fn();
+    const { container } = render(<ContainerHarness onReorder={onReorder} />);
+    layout(container);
+    const root = container.firstElementChild as HTMLElement;
+    place(root, 0, 200);
+    const gutter = container.querySelector('[contenteditable="false"]') as HTMLElement;
+    fireEvent.pointerDown(gutter, { clientX: 0, clientY: 86, button: 0, isPrimary: true });
+    fireEvent.pointerMove(document, { clientX: 0, clientY: 76 });
+    // The page auto-scrolls: the shell moves up, the scroll already in the delta.
+    place(root, -100, 200);
+    fireEvent.pointerMove(document, { clientX: 0, clientY: 45 });
+    fireEvent.pointerUp(document, { clientX: 0, clientY: 45 });
+    expect(onReorder).toHaveBeenCalledWith('x', 3, 'c', undefined);
+  });
+
   it('drags a child out of the callout to top level', () => {
     const onReorder = vi.fn();
     const { container } = render(<ContainerHarness activeBlockId="a" onReorder={onReorder} />);
@@ -458,6 +474,7 @@ describe('tables', () => {
     const q = (s: string) => container.querySelector(s)!;
     place(q('[data-block-id="y"]'), 0, 20);
     place(q('[data-container-id="t"]'), 20, 100);
+    place(q('[data-table-scroll]'), 20, 100);
     place(q('[data-cell="r1:c1"]'), 20, 50, 0, 100);
     place(q('[data-cell="r1:c2"]'), 20, 50, 100, 100);
     place(q('[data-cell="r2:c1"]'), 70, 50, 0, 100);
@@ -517,6 +534,21 @@ describe('tables', () => {
     drag(container, 85, 5, -150); // above the table: before y
     fireEvent.pointerUp(document, { clientX: -150, clientY: 5 });
     expect(onReorder).toHaveBeenLastCalledWith('b1', 0, undefined, undefined);
+  });
+
+  it('cells scrolled out of the table region are no drop target', () => {
+    const onReorder = vi.fn();
+    const { container } = render(<TableHarness onReorder={onReorder} />);
+    layout(container);
+    // Scrolled sideways: the region shows x 100..200 only; column 1 sits out of view.
+    place(container.querySelector('[data-table-scroll]')!, 20, 100, 100, 100);
+    place(cellEl(container, 'r1:c1'), 20, 50, -100, 100);
+    place(cellEl(container, 'r2:c1'), 70, 50, -100, 100);
+    drag(container, 130, 40, -50); // over the hidden A1, left of the region
+    for (const td of container.querySelectorAll('[data-cell]'))
+      expect(td.className).not.toContain('dropTarget');
+    fireEvent.pointerUp(document, { clientX: -50, clientY: 40 });
+    expect(onReorder).toHaveBeenCalledWith('x', 1, undefined, undefined);
   });
 
   it('a table dragged over a cell is refused (own slot, no cell outline)', () => {

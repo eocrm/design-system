@@ -243,6 +243,7 @@ describe('drag into and out of table cells', () => {
   // 100..200); a in A1 5..25; b in B2 55..75; x 100..120.
   const boxes: Record<string, [top: number, height: number, left: number, width: number]> = {
     'container:t': [0, 100, 0, 200],
+    scroll: [0, 100, 0, 200],
     'cell:r1:c1': [0, 50, 0, 100],
     'cell:r1:c2': [0, 50, 100, 100],
     'cell:r2:c1': [50, 50, 0, 100],
@@ -258,7 +259,15 @@ describe('drag into and out of table cells', () => {
       const id = this.getAttribute('data-block-id');
       const box = this.getAttribute('data-container-id');
       const cell = this.getAttribute('data-cell');
-      const key = id ?? (box ? `container:${box}` : cell ? `cell:${cell}` : '');
+      const key =
+        id ??
+        (box
+          ? `container:${box}`
+          : cell
+            ? `cell:${cell}`
+            : this.hasAttribute('data-table-scroll')
+              ? 'scroll'
+              : '');
       const [top, height, left, width] = boxes[key] ?? [0, 0, 0, 0];
       return {
         top,

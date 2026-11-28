@@ -355,18 +355,26 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
       const box = b.type === 'table' ? boxes.get(b.id) : undefined;
       if (!box || box.closest('[hidden]')) return;
       const end = blockUnitRange(doc.blocks, i).end;
+      // A wide table scrolls sideways in its region: only the visible part of a
+      // cell is a target (a scrolled-out cell may sit over the gutter).
+      const view = (box.querySelector('[data-table-scroll]') ?? box).getBoundingClientRect();
       box.querySelectorAll<HTMLElement>('[data-cell]').forEach((td) => {
         if (td.closest('[data-table]') !== box) return;
         const key = td.getAttribute('data-cell')!;
         const r = td.getBoundingClientRect();
+        const left = Math.max(r.left, view.left);
+        const right = Math.min(r.right, view.right);
+        const top = Math.max(r.top, view.top);
+        const bottom = Math.min(r.bottom, view.bottom);
+        if (left >= right || top >= bottom) return;
         cellEls.set(`${b.id}|${key}`, td);
         cells.push({
           tableId: b.id,
           cell: key,
-          left: r.left - shell.left,
-          right: r.right - shell.left,
-          top: r.top - shell.top,
-          bottom: r.bottom - shell.top,
+          left: left - shell.left,
+          right: right - shell.left,
+          top: top - shell.top,
+          bottom: bottom - shell.top,
           rows: cellRows.get(`${b.id}|${key}`) ?? [],
           end,
         });
