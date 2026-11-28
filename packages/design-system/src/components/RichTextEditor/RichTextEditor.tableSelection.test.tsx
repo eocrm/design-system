@@ -65,7 +65,7 @@ function setup(
     </I18nProvider>,
   );
   const editor = view.container.querySelector<HTMLElement>('[role="textbox"]')!;
-  return { editor, docs, edits, sels, controller, last: () => docs.at(-1)! };
+  return { editor, docs, edits, sels, controller, last: () => docs.at(-1)!, unmount: view.unmount };
 }
 const textNode = (editor: HTMLElement, id: string): Node => {
   const el = editor.querySelector(`[data-block-id="${id}"]`)!;
@@ -144,9 +144,16 @@ describe('making a cell rectangle', () => {
     await waitFor(() => expect(screen.getByRole('status')).toBeEmptyDOMElement());
     expect(docs).toHaveLength(0);
   });
-  it('the cell-count region is always mounted, even without a table', () => {
-    setup({ blocks: [p('x', 'plain')] });
+  it('the cell-count region is mounted (empty) with tables on or a table in the doc, else absent', () => {
+    const on = setup({ blocks: [p('x', 'plain')] });
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    on.unmount();
+    const inDoc = setup(grid(), { tables: false });
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    inDoc.unmount();
+    setup({ blocks: [p('x', 'plain')] }, { tables: false });
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(document.querySelector('[data-table-selection-status]')).toBeNull();
   });
   it('shrinking back to one cell restores the caret where it was', () => {
     const { editor } = setup(grid());

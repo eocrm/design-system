@@ -3454,6 +3454,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       () => (cellSel ? rectCells(value, cellSel) : []),
       [cellSel, value],
     );
+    const hasTable = useMemo(() => value.blocks.some((b) => b.type === 'table'), [value.blocks]);
     useLayoutEffect(() => {
       const root = rootRef.current;
       if (!root) return;
@@ -3844,14 +3845,17 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       </LiveRegion>
     ) : null;
 
-    // Always mounted, so only its text changes: the selected-cell count and corners
-    // (Hard rule 10; `data-selected` is not ARIA, this is what assistive tech gets).
+    // Mounted whenever a cell selection is possible (tables on, or a table in the
+    // doc) — before any can exist — so only its text changes: the selected-cell
+    // count and corners (Hard rule 10; `data-selected` is not ARIA, this is what
+    // assistive tech gets). Table-free editors get no extra status region.
     const corners = cellSel && selectedCells.length ? rectCorners(value, cellSel) : null;
-    const cellStatus = (
-      <LiveRegion data-table-selection-status="">
-        {corners ? t('richTextEditor.tableCellsSelected', corners) : ''}
-      </LiveRegion>
-    );
+    const cellStatus =
+      enabled.table || hasTable ? (
+        <LiveRegion data-table-selection-status="">
+          {corners ? t('richTextEditor.tableCellsSelected', corners) : ''}
+        </LiveRegion>
+      ) : null;
 
     if (!usesShell) {
       return withUploadOwner(
