@@ -7,6 +7,7 @@
 // one mapping. CommonMark + GFM strikethrough subset. Never throws.
 
 import { escapeHtml, escapeAttr } from './escape';
+import { MAX_TABLE_CELLS, MAX_TABLE_COLS, MAX_TABLE_ROWS } from './containers';
 
 const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const HR_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
@@ -61,7 +62,9 @@ function summaryHtml(raw: string): string {
   );
 }
 // Raw `<table>` HTML block opener (0–3 spaces of indent, as for <details>).
-const TABLE_OPEN_RE = /^ {0,3}<table\b/i;
+const TABLE_OPEN_RE = /^ {0,3}<table(?=[\s/>]|$)/i;
+// A matched RAW_TABLE_TAG_RE tag that opens / closes a table (not `<table-of-contents>`).
+const TABLE_TAG_RE = /^<\/?table(?=[\s/>])/i;
 // Tags a raw table block passes through to fromHtml (which maps / sanitizes them).
 // Any other `<` is escaped, so a raw-text or comment tag (`<plaintext>`,
 // `<script>`, `<!--`…) can't swallow or restructure what follows the table.
@@ -259,6 +262,7 @@ function convert(md: string, d: number): string {
   if (d >= MAX_MD_DEPTH) return md.trim() ? '<p>' + escapeHtml(md.trim()) + '</p>' : '';
   const lines = md.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
+  let noTableClose = false;
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
@@ -341,32 +345,50 @@ function convert(md: string, d: number): string {
       continue;
     }
     if (TABLE_OPEN_RE.test(line)) {
-      // Raw <table> block: passed through (see RAW_TABLE_TAG_RE) up to its
-      // matching </table>, blank lines included (an HTML block's content is not
-      // Markdown, so fences inside it aren't parsed either). Text after the close
-      // on that line goes back to the loop; unterminated → runs to the end.
-      const chunk: string[] = [];
+      // Raw <table> block: passed through (see RAW_TABLE_TAG_RE; a tag split
+      // over lines is escaped to text) up to its matching </table>, blank lines
+      // included (an HTML block's content is not Markdown, so fences inside it
+      // aren't parsed either). Text after the close on that line goes back to
+      // the loop. Unterminated → it ends at the first blank line (CommonMark
+      // type 6).
+      let end = -1;
+      let cut = 0;
       let nest = 0;
-      while (i < lines.length) {
-        let cut = -1;
-        for (const m of lines[i].matchAll(RAW_TABLE_TAG_RE)) {
-          if (!/^<\/?table\b/i.test(m[0])) continue;
+      for (let j = i; j < lines.length && end === -1 && !noTableClose; j += 1) {
+        for (const m of lines[j].matchAll(RAW_TABLE_TAG_RE)) {
+          if (!TABLE_TAG_RE.test(m[0])) continue;
           nest += m[0][1] === '/' ? -1 : 1;
           if (nest <= 0) {
+            end = j;
             cut = m.index + m[0].length;
             break;
           }
         }
-        if (cut === -1) {
-          chunk.push(rawTableLine(lines[i]));
-          i += 1;
-          continue;
-        }
-        chunk.push(rawTableLine(lines[i].slice(0, cut)));
-        lines[i] = lines[i].slice(cut);
-        break;
       }
-      out.push(chunk.join('\n'));
+      if (end === -1) {
+        // ponytail: once a scan finds no close, later openers in this body skip
+        // the scan (keeps hostile input linear); a later table with blank lines
+        // inside then ends early at its first blank line.
+        noTableClose = true;
+        end = i;
+        while (end + 1 < lines.length && lines[end + 1].trim() !== '') end += 1;
+        cut = lines[end].length;
+      }
+      const unterminated = cut === lines[end].length && nest > 0;
+      const chunk = lines.slice(i, end).map(rawTableLine);
+      chunk.push(rawTableLine(lines[end].slice(0, cut)));
+      lines[end] = lines[end].slice(cut);
+      i = end;
+      let html = chunk.join('\n');
+      if (unterminated || noTableClose) {
+        // Close what the chunk opened, so the HTML parser doesn't keep the
+        // table open over the blocks that follow.
+        let open = 0;
+        for (const m of html.matchAll(RAW_TABLE_TAG_RE))
+          if (TABLE_TAG_RE.test(m[0])) open = Math.max(0, open + (m[0][1] === '/' ? -1 : 1));
+        html += '</table>'.repeat(open);
+      }
+      out.push(html);
       continue;
     }
     if (LIST_RE.test(line)) {
@@ -377,7 +399,9 @@ function convert(md: string, d: number): string {
     }
     // GFM table: a header row and a delimiter row with the same cell count, both
     // with a `|`; body rows run to a blank line or another block, each padded /
-    // truncated to the header's width.
+    // truncated to the header's width. Bounded like fromHtml's import: cells
+    // past MAX_TABLE_COLS join the row's last cell, rows past the row / cell
+    // caps become paragraphs after the table.
     const header = line.includes('|') ? rowCells(line) : [];
     const next = lines[i + 1] ?? '';
     if (
@@ -386,17 +410,33 @@ function convert(md: string, d: number): string {
       DELIM_RE.test(next) &&
       rowCells(next).length === header.length
     ) {
-      const row = (cells: string[], tag: string) =>
-        '<tr>' +
-        header.map((_, k) => `<${tag}>${inline(cells[k] ?? '')}</${tag}>`).join('') +
-        '</tr>';
+      const width = Math.min(header.length, MAX_TABLE_COLS);
+      const maxRows = Math.min(MAX_TABLE_ROWS, Math.floor(MAX_TABLE_CELLS / width));
+      // Cells' inline HTML, space-joined (each parsed on its own, so a marker
+      // never pairs across cells).
+      const joined = (cells: string[]) => cells.filter(Boolean).map(inline).join(' ');
+      const row = (all: string[], tag: string) => {
+        // Cells past the header are dropped (GFM); past the column cap, joined
+        // into the last cell.
+        let html = '<tr>';
+        for (let k = 0; k < width; k += 1) {
+          const cell = k === width - 1 ? joined(all.slice(k, header.length)) : inline(all[k] ?? '');
+          html += `<${tag}>${cell}</${tag}>`;
+        }
+        return html + '</tr>';
+      };
       let html = `<table><thead>${row(header, 'th')}</thead><tbody>`;
+      const after: string[] = [];
+      let rows = 1;
       i += 2;
       while (i < lines.length && lines[i].trim() !== '' && !startsBlock(lines[i])) {
-        html += row(rowCells(lines[i]), 'td');
+        const cells = rowCells(lines[i]);
+        if (rows < maxRows) html += row(cells, 'td');
+        else if (cells.some(Boolean)) after.push(`<p>${joined(cells.slice(0, header.length))}</p>`);
+        rows += 1;
         i += 1;
       }
-      out.push(html + '</tbody></table>');
+      out.push(html + '</tbody></table>', ...after);
       continue;
     }
     const buf: string[] = [];

@@ -5,6 +5,7 @@ import { fromHtml } from './fromHtml';
 import { fromMarkdown } from './fromMarkdown';
 import { mdToHtml } from './mdToHtml';
 import { createBlock } from './model';
+import { MAX_TABLE_CELLS, MAX_TABLE_COLS, MAX_TABLE_ROWS, gridIds } from './containers';
 import type { Block, BlockType, RichDoc } from './model';
 
 const b = (type: BlockType, id: string, parent?: string, cell?: string, text = id): Block =>
@@ -75,7 +76,8 @@ describe('toHtml — tables', () => {
       }),
     );
     expect(toHtml(d)).toBe(
-      '<table data-table><colgroup><col style="width:25%"><col><col></colgroup>' +
+      // Missing / invalid widths share the remainder equally.
+      '<table data-table><colgroup><col style="width:25%"><col style="width:37.5%"><col style="width:37.5%"></colgroup>' +
         '<tbody><tr><td></td><td></td><td></td></tr></tbody></table>',
     );
     const none = doc(table('t', ['r'], ['c'], { colWidths: { c: -1 } }));
@@ -360,8 +362,9 @@ describe('mdToHtml — tables', () => {
     ).toBe(
       '<table><tr><td><table><tr><td>i</td></tr></table></td></tr></table><p>tail</p><p><em>x</em></p>',
     );
+    // Unterminated: ends at the first blank line (CommonMark type 6), closed for the parser.
     expect(mdToHtml('<table>\n<tr><td>a</td></tr>\n\n<tr><td>b</td></tr>')).toBe(
-      '<table>\n<tr><td>a</td></tr>\n\n<tr><td>b</td></tr>',
+      '<table>\n<tr><td>a</td></tr></table><p>&lt;tr&gt;&lt;td&gt;b&lt;/td&gt;&lt;/tr&gt;</p>',
     );
   });
   it('escapes tags a raw table could use to swallow what follows', () => {
@@ -379,5 +382,148 @@ describe('mdToHtml — tables', () => {
     expect(mdToHtml('para\n<table><tr><td>a</td></tr></table>')).toBe(
       '<p>para</p><table><tr><td>a</td></tr></table>',
     );
+  });
+});
+
+const timed = <T>(f: () => T): T => {
+  const t0 = performance.now();
+  const r = f();
+  expect(performance.now() - t0).toBeLessThan(500);
+  return r;
+};
+const cellCount = (d: RichDoc) =>
+  d.blocks
+    .filter((x) => x.type === 'table')
+    .reduce((n, t) => n + t.rowIds!.length * t.colIds!.length, 0);
+const allText = (d: RichDoc) => d.blocks.map(text).join(' ');
+
+describe('table size caps', () => {
+  it('gridIds enumerates at most the caps', () => {
+    const ids = (n: number, p: string) => Array.from({ length: n }, (_, k) => `${p}${k}`);
+    const g = gridIds(table('t', ids(10000, 'r'), ids(10000, 'c')));
+    expect(g.cols.length).toBe(MAX_TABLE_COLS);
+    expect(g.rows.length * g.cols.length).toBeLessThanOrEqual(MAX_TABLE_CELLS);
+    expect(gridIds(table('t', ids(5000, 'r'), ['c'])).rows.length).toBe(MAX_TABLE_ROWS);
+  });
+  it('a hostile stored grid serializes a bounded number of cells, fast', () => {
+    const ids = (n: number, p: string) => Array.from({ length: n }, (_, k) => `${p}${k}`);
+    const d = doc(table('t', ids(10000, 'r'), ids(10000, 'c')));
+    const html = timed(() => toHtml(d));
+    expect(html.split('<td>').length - 1).toBeLessThanOrEqual(MAX_TABLE_CELLS);
+    const md = timed(() => toMarkdown({ blocks: [{ ...d.blocks[0], headerRow: true }] }));
+    expect(md.split('\n').length).toBeLessThanOrEqual(MAX_TABLE_ROWS + 1);
+  });
+  it('rowspan staircase stays bounded and keeps every cell text', () => {
+    const html =
+      '<table>' +
+      Array.from({ length: 150 }, (_, k) => `<tr><td rowspan=999>w${k}</td></tr>`).join('') +
+      '</table>';
+    const d = timed(() => fromHtml(html));
+    expect(cellCount(d)).toBeLessThanOrEqual(MAX_TABLE_CELLS);
+    expect(d.blocks[0].colIds!.length).toBeLessThanOrEqual(MAX_TABLE_COLS);
+    for (let k = 0; k < 150; k += 1) expect(allText(d)).toMatch(new RegExp(`\\bw${k}\\b`));
+  });
+  it('a wide colspan row over many empty rows stays bounded', () => {
+    const html =
+      '<table><tr>' +
+      '<td colspan=64>x</td>'.repeat(20) +
+      '</tr>' +
+      '<tr></tr>'.repeat(200) +
+      '</table>';
+    const d = timed(() => fromHtml(html));
+    expect(cellCount(d)).toBeLessThanOrEqual(MAX_TABLE_CELLS);
+    expect(d.blocks.length).toBeLessThan(MAX_TABLE_CELLS + 50);
+    expect(allText(d).match(/x/g)).toHaveLength(20); // overflow cells appended, not lost
+  });
+  it('overflow columns append to the last kept cell; overflow rows become paragraphs after the table', () => {
+    const wide =
+      '<table><tr>' +
+      Array.from({ length: 130 }, (_, k) => `<td>c${k}</td>`).join('') +
+      '</tr></table>';
+    const d = fromHtml(wide);
+    expect(d.blocks[0].colIds).toHaveLength(MAX_TABLE_COLS);
+    expect(grid(d)[0][MAX_TABLE_COLS - 1]).toBe('c127 c128 c129');
+    const tall =
+      '<table>' +
+      Array.from({ length: MAX_TABLE_ROWS + 3 }, (_, k) => `<tr><td>r${k}</td></tr>`).join('') +
+      '</table><p>end</p>';
+    const t = timed(() => fromHtml(tall));
+    expect(t.blocks[0].rowIds).toHaveLength(MAX_TABLE_ROWS);
+    expect(t.blocks.slice(-4).map(text)).toEqual([
+      `r${MAX_TABLE_ROWS}`,
+      `r${MAX_TABLE_ROWS + 1}`,
+      `r${MAX_TABLE_ROWS + 2}`,
+      'end',
+    ]);
+    expect(t.blocks.slice(-4).every((x) => x.parent === undefined)).toBe(true);
+  });
+  it('a 300 × 300 GFM table stays bounded, text kept', () => {
+    const row = (r: number) =>
+      '|' + Array.from({ length: 300 }, (_, c) => ` ${r}_${c} `).join('|') + '|';
+    const md = [
+      row(0),
+      '|' + ' --- |'.repeat(300),
+      ...Array.from({ length: 299 }, (_, r) => row(r + 1)),
+    ].join('\n');
+    const html = timed(() => mdToHtml(md));
+    expect(html.split('<td>').length - 1 + html.split('<th>').length - 1).toBeLessThanOrEqual(
+      MAX_TABLE_CELLS,
+    );
+    // ~720 KB of real text: jsdom's own parse is linear in it, so not timed here.
+    const d = fromMarkdown(md);
+    expect(cellCount(d)).toBeLessThanOrEqual(MAX_TABLE_CELLS);
+    const all = allText(d);
+    for (const probe of ['0_0', '0_299', '150_150', '299_299']) expect(all).toContain(probe);
+  });
+});
+
+it('a tiny GFM table with a 300-cell header and short rows does not pad to 90,000 cells', () => {
+  const md = ['|' + ' a |'.repeat(300), '|' + '-|'.repeat(300), ...Array(299).fill('x')].join('\n');
+  expect(md.length).toBeLessThan(3000);
+  const d = timed(() => fromMarkdown(md));
+  expect(cellCount(d)).toBeLessThanOrEqual(MAX_TABLE_CELLS);
+  expect(d.blocks.length).toBeLessThan(MAX_TABLE_CELLS + 300);
+});
+
+describe('fix round 1 — raw tables, widths, inline flattening', () => {
+  it('<table-of-contents> is not a raw table opener', () => {
+    const d = fromMarkdown('<table-of-contents>\n\n# Title\n\npara');
+    expect(d.blocks.map((x) => [x.type, text(x)])).toContainEqual(['heading', 'Title']);
+    expect(d.blocks.map(text)).toContain('para');
+  });
+  it('an unterminated raw table ends at the first blank line', () => {
+    const d = fromMarkdown('<table><tr><td>a\n\n# Title\n\npara');
+    expect(d.blocks.map((x) => [x.type, text(x)])).toContainEqual(['heading', 'Title']);
+    expect(d.blocks.map(text)).toContain('para');
+    expect(grid(d)).toEqual([['a']]);
+  });
+  it('imported widths are rounded to 4 decimals: a fixed point after one save', () => {
+    for (const ws of [
+      [1 / 3, 2 / 3],
+      [1 / 7, 1 / 7, 5 / 7],
+    ]) {
+      const cols = ws.map((_, k) => `c${k}`);
+      const d = doc(
+        table('t', ['r'], cols, { colWidths: Object.fromEntries(cols.map((c, k) => [c, ws[k]])) }),
+      );
+      const once = fromHtml(toHtml(d));
+      const twice = fromHtml(toHtml(once));
+      expect(Object.values(twice.blocks[0].colWidths!)).toEqual(
+        Object.values(once.blocks[0].colWidths!),
+      );
+      for (const v of Object.values(once.blocks[0].colWidths!))
+        expect(v).toBe(Math.round(v * 1e4) / 1e4);
+    }
+  });
+  it('partial colWidths keep their widths through HTML', () => {
+    const d = doc(table('t', ['r'], ['a', 'b'], { colWidths: { a: 0.5 } }));
+    expect(toHtml(d)).toContain('<col style="width:50%"><col style="width:50%">');
+    expect(Object.values(fromHtml(toHtml(d)).blocks[0].colWidths!)).toEqual([0.5, 0.5]);
+  });
+  it('a table in an inline context flattens with separators between cells and rows', () => {
+    const d = fromHtml(
+      '<ul><li>item<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>tail</li></ul>',
+    );
+    expect(d.blocks.map(text)).toEqual(['item', 'a b', 'c', 'tail']);
   });
 });

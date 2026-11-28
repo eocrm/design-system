@@ -190,10 +190,25 @@ function cellHtml(
   return runs.map(([s, e]) => seqHtml(blocks, s, e, eff, tree)).join('');
 }
 
-/** A stored column width (a fraction of the table) as a CSS percentage, or '' when invalid. */
-function colWidth(widths: unknown, col: string): string {
+/** A stored column width (a fraction of the table), or undefined when invalid. */
+function colWidth(widths: unknown, col: string): number | undefined {
   const v = widths && typeof widths === 'object' ? (widths as Record<string, unknown>)[col] : 0;
-  return typeof v === 'number' && v > 0 && v <= 1 ? `${+(v * 100).toFixed(2)}%` : '';
+  return typeof v === 'number' && v > 0 && v <= 1 ? v : undefined;
+}
+
+/**
+ * Each column's width as a CSS percentage, or [] when none is valid. A missing /
+ * invalid one gets an equal share of what the valid ones leave (or their
+ * average when they leave nothing), so import keeps every column's width.
+ */
+function colPercents(widths: unknown, cols: string[]): string[] {
+  const ws = cols.map((c) => colWidth(widths, c));
+  const known = ws.filter((w): w is number => w !== undefined);
+  if (known.length === 0) return [];
+  const sum = known.reduce((t, w) => t + w, 0);
+  const missing = cols.length - known.length;
+  const share = sum < 1 ? (1 - sum) / missing : sum / known.length;
+  return ws.map((w) => `${+((w ?? share) * 100).toFixed(2)}%`);
 }
 
 /**
@@ -213,9 +228,9 @@ function tableHtml(blocks: Block[], index: number, eff: number[], tree: Tree): s
         return th ? `<th scope="col">${inner}</th>` : `<td>${inner}</td>`;
       })
       .join('')}</tr>`;
-  const widths = cols.map((c) => colWidth(t.colWidths, c));
-  const colgroup = widths.some(Boolean)
-    ? `<colgroup>${widths.map((w) => (w ? `<col style="width:${w}">` : '<col>')).join('')}</colgroup>`
+  const widths = colPercents(t.colWidths, cols);
+  const colgroup = widths.length
+    ? `<colgroup>${widths.map((w) => `<col style="width:${w}">`).join('')}</colgroup>`
     : '';
   const head = t.headerRow === true ? `<thead>${row(rows[0], true)}</thead>` : '';
   const body = rows.slice(head ? 1 : 0);

@@ -46,16 +46,30 @@ export function firstCell(table: Block): string | undefined {
 
 /** INTERNAL. Whether `cell` names an existing row × column of `table` (ids may contain ':'). */
 export function isCellOf(table: Block, cell: string): boolean {
-  const rows = idList(table.rowIds);
-  const cols = idList(table.colIds);
+  const { rows, cols } = gridIds(table); // a cell past the caps reads as missing (hidden)
   for (let k = cell.indexOf(':'); k !== -1; k = cell.indexOf(':', k + 1))
     if (rows.includes(cell.slice(0, k)) && cols.includes(cell.slice(k + 1))) return true;
   return false;
 }
 
-/** INTERNAL. A table's row and column ids, read tolerantly (see `idList`), duplicates once. */
+/** Most columns a table is read / imported with; later columns are not enumerated. */
+export const MAX_TABLE_COLS = 128;
+/** Most rows a table is read / imported with; later rows are not enumerated. */
+export const MAX_TABLE_ROWS = 2000;
+/** Most cells (rows × columns) a table is read / imported with: rows past it are not enumerated. */
+export const MAX_TABLE_CELLS = 10000;
+
+/**
+ * INTERNAL. A table's row and column ids, read tolerantly (see `idList`),
+ * duplicates once, capped at `MAX_TABLE_COLS` columns and then at
+ * `MAX_TABLE_ROWS` / `MAX_TABLE_CELLS` rows, so a hostile stored grid can't make
+ * a renderer or serializer enumerate millions of cells. Every reader of the
+ * grid (render, serialize, cell lookup) goes through this.
+ */
 export function gridIds(table: Block): { rows: string[]; cols: string[] } {
-  return { rows: [...new Set(idList(table.rowIds))], cols: [...new Set(idList(table.colIds))] };
+  const cols = [...new Set(idList(table.colIds))].slice(0, MAX_TABLE_COLS);
+  const maxRows = Math.min(MAX_TABLE_ROWS, Math.floor(MAX_TABLE_CELLS / Math.max(1, cols.length)));
+  return { rows: [...new Set(idList(table.rowIds))].slice(0, maxRows), cols };
 }
 
 /** INTERNAL. Every cell key of `table`, row-major, duplicate row / column ids read once. */

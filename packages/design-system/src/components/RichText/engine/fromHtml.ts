@@ -10,7 +10,16 @@ import { safeHref } from './safeHref';
 import { withMark } from './marks';
 import { normalizeCodeLanguage } from './codeLanguage';
 import { textColorKeyFrom, bgColorKeyFrom } from './colorMarks';
-import { calloutIcon, capContainerDepth, calloutTone, isContainer, withParent } from './containers';
+import {
+  MAX_TABLE_CELLS,
+  MAX_TABLE_COLS,
+  MAX_TABLE_ROWS,
+  calloutIcon,
+  capContainerDepth,
+  calloutTone,
+  isContainer,
+  withParent,
+} from './containers';
 
 // GitHub's rendered alert markup (`.markdown-alert-<kind>`) → callout tone.
 const GITHUB_ALERT: Record<string, CalloutTone> = {
@@ -198,6 +207,17 @@ function walkInline(node: Node, marks: Mark[], segments: Inline[][], d = 0): voi
   if (!isElement(node)) return;
   if (DROP_TAGS.has(node.tagName) || isChrome(node)) return;
   if (node.tagName === 'BR') {
+    segments.push([]);
+    return;
+  }
+  if (node.tagName === 'TABLE') {
+    // A table in inline content (a list item, a summary): one line per row,
+    // its cells' text space-joined (as a table nested in a cell).
+    for (const tr of tableRows(node)) {
+      segments.push([]);
+      const t = rowText(tr);
+      if (t) segments[segments.length - 1].push({ text: t, marks });
+    }
     segments.push([]);
     return;
   }
@@ -409,6 +429,15 @@ function tableRows(table: Element): Element[] {
   return [...rows(['THEAD']), ...rows(['TBODY', 'TR']), ...rows(['TFOOT'])];
 }
 
+const cellsOf = (tr: Element): Element[] => childrenTagged(tr, ['TD', 'TH']);
+
+/** A row's cells' plain text, space-joined (a flattened row). */
+const rowText = (tr: Element): string =>
+  cellsOf(tr)
+    .map((c) => flatText(c).trim())
+    .filter(Boolean)
+    .join(' ');
+
 /** A width (`style` first, then the `width` attribute) as px, or a percentage; undefined when invalid. */
 function widthOf(el: Element): { v: number; pct: boolean } | undefined {
   const raw = (el as HTMLElement).style?.width || el.getAttribute('width') || '';
@@ -442,7 +471,10 @@ function tableWidths(
   if (!known.every((w) => w && w.pct === known[0]!.pct)) return undefined;
   const sum = known.reduce((t, w) => t + w!.v, 0);
   if (!Number.isFinite(sum) || sum <= 0) return undefined;
-  return Object.fromEntries(colIds.map((id, c) => [id, known[c]!.v / sum]));
+  // 4 decimals: toHtml writes 2-decimal percentages, so a saved import reads back identically.
+  return Object.fromEntries(
+    colIds.map((id, c) => [id, Math.round((known[c]!.v / sum) * 1e4) / 1e4]),
+  );
 }
 
 /**
@@ -452,37 +484,49 @@ function tableWidths(
  * becomes paragraphs before the table; a table with no rows / cells, nothing.
  * A table inside a cell (anywhere below a `<td>`/`<th>`) is flattened into
  * that cell: one paragraph per row, its cells' text joined by a space.
+ * Bounded by `MAX_TABLE_COLS` / `MAX_TABLE_ROWS` / `MAX_TABLE_CELLS` without
+ * losing text: cells past the column cap append (space-separated) to their
+ * row's last kept cell, rows past the caps become paragraphs after the table.
  */
 function emitTable(el: HTMLElement, out: Block[], d: number): void {
-  const trs = tableRows(el);
-  const cellsOf = (tr: Element) => childrenTagged(tr, ['TD', 'TH']);
+  const all = tableRows(el);
+  const para = (t: string) => blockFrom('paragraph', [{ text: t, marks: [] }]);
   if (el.parentElement?.closest('td, th')) {
-    for (const tr of trs) {
-      const t = cellsOf(tr)
-        .map((c) => flatText(c).trim())
-        .filter(Boolean)
-        .join(' ');
-      if (t) out.push(blockFrom('paragraph', [{ text: t, marks: [] }]));
+    for (const tr of all) {
+      const t = rowText(tr);
+      if (t) out.push(para(t));
     }
     return;
   }
   for (const cap of childrenTagged(el, ['CAPTION'])) collectBlocks(cap, out, 0, undefined, d + 1);
-  // Grid slots: the cell element at its top-left slot, null where a span covers.
+  // Grid slots (at most MAX_TABLE_ROWS × MAX_TABLE_COLS): the cell element at
+  // its top-left slot, null where a span covers. A span stops at the caps and at
+  // an occupied slot, so each slot is written once. Cells starting past the
+  // column cap are kept per row as overflow.
+  const trs = all.slice(0, MAX_TABLE_ROWS);
   const grid: (Element | null)[][] = trs.map(() => []);
+  const overflow: Element[][] = trs.map(() => []);
   trs.forEach((tr, r) => {
     let c = 0;
     for (const td of cellsOf(tr)) {
-      while (grid[r][c] !== undefined) c += 1;
-      const cs = span(td, 'colspan', MAX_COLSPAN);
+      while (c < MAX_TABLE_COLS && grid[r][c] !== undefined) c += 1;
+      if (c >= MAX_TABLE_COLS) {
+        overflow[r].push(td);
+        continue;
+      }
+      const cs = Math.min(span(td, 'colspan', MAX_COLSPAN), MAX_TABLE_COLS - c);
       const rs = span(td, 'rowspan', trs.length - r);
-      for (let y = 0; y < rs; y += 1)
-        for (let x = 0; x < cs; x += 1) grid[r + y][c + x] = x === 0 && y === 0 ? td : null;
+      for (let x = 0; x < cs; x += 1)
+        for (let y = 0; y < rs && grid[r + y][c + x] === undefined; y += 1)
+          grid[r + y][c + x] = x === 0 && y === 0 ? td : null;
       c += cs;
     }
   });
   const ncols = grid.reduce((m, row) => Math.max(m, row.length), 0);
   if (ncols === 0) return;
-  const rowIds = trs.map(() => nextId());
+  // Rows past the cell cap (and past MAX_TABLE_ROWS) become paragraphs after the table.
+  const kept = Math.min(trs.length, Math.floor(MAX_TABLE_CELLS / ncols));
+  const rowIds = trs.slice(0, kept).map(() => nextId());
   const colIds = Array.from({ length: ncols }, () => nextId());
   const first = cellsOf(trs[0]);
   const table: Block = { ...blockFrom('table', []), rowIds, colIds };
@@ -494,7 +538,16 @@ function emitTable(el: HTMLElement, out: Block[], d: number): void {
   const widths = tableWidths(el, grid, colIds);
   if (widths) table.colWidths = widths;
   out.push(table);
-  grid.forEach((row, r) => {
+  for (let r = 0; r < kept; r += 1) {
+    const row = grid[r];
+    // Overflow text joins the row's last real cell (space-separated).
+    const extra = overflow[r]
+      .map((td) => flatText(td).trim())
+      .filter(Boolean)
+      .join(' ');
+    let lastCell = ncols - 1;
+    while (lastCell > 0 && !row[lastCell]) lastCell -= 1;
+    if (!row[lastCell]) lastCell = ncols - 1;
     for (let c = 0; c < ncols; c += 1) {
       const cell = `${rowIds[r]}:${colIds[c]}`;
       const inner: Block[] = [];
@@ -502,11 +555,24 @@ function emitTable(el: HTMLElement, out: Block[], d: number): void {
       // Sheets formats the cell itself (`<td style="font-weight:bold">`): its CSS
       // marks apply to the cell's loose inline content.
       if (td) collectBlocks(td, inner, 0, undefined, d + 1, applyCssMarks(td as HTMLElement, []));
+      if (c === lastCell && extra) {
+        const last = inner[inner.length - 1];
+        if (last?.type === 'paragraph' && last.parent === undefined)
+          inner[inner.length - 1] = {
+            ...last,
+            inlines: normalizeInlines([...last.inlines, { text: ` ${extra}`, marks: [] }]),
+          };
+        else inner.push(para(extra));
+      }
       if (inner.length === 0) inner.push(blockFrom('paragraph', []));
       for (const b of inner)
         out.push(b.parent === undefined ? { ...b, parent: table.id, cell } : b);
     }
-  });
+  }
+  for (const tr of all.slice(kept)) {
+    const t = rowText(tr);
+    if (t) out.push(para(t));
+  }
 }
 
 /**
@@ -618,7 +684,9 @@ function collectBlocks(
  * kept); any `<table>` (ours, Sheets / Docs / Word / web) becomes a table: cells
  * row-major with `parent` + `cell`, `<thead>` / an all-`<th>` first row →
  * `headerRow`, `<colgroup>` / cell widths → `colWidths`, spans expanded into
- * empty cells, a table nested in a cell flattened to paragraphs; `aria-hidden`
+ * empty cells, a table nested in a cell flattened to paragraphs, size bounded
+ * by `MAX_TABLE_COLS` / `MAX_TABLE_ROWS` / `MAX_TABLE_CELLS` (overflow text kept
+ * in the last cell of its row or as paragraphs after the table); `aria-hidden`
  * and rendered chrome (a callout's tone label) are skipped; unknown containers
  * unwrap (text kept); script/style/etc. are dropped.
  * Hrefs are sanitized via `safeHref`. Requires a DOM environment.
