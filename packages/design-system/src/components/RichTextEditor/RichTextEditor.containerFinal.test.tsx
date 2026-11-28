@@ -184,6 +184,61 @@ describe('copy / cut serialize the model slice', () => {
     expect(docs.at(-1)).toEqual(doc());
   });
 
+  it('copying a word from a toggle summary pastes plain text inline', () => {
+    const { editor } = setup(doc());
+    select(editor, 't', 1, 't', 3);
+    const data: Record<string, string> = {};
+    clip(editor, 'copy', data);
+    const other = setup({ blocks: [p('e', 'ab')] });
+    select(other.editor, 'e', 1);
+    clip(other.editor, 'paste', data);
+    expect(shape(other.docs.at(-1)!)).toEqual([['paragraph', 'aumb', undefined]]);
+  });
+
+  it("selecting a callout's whole content copies the callout (tone, icon, children)", () => {
+    const { editor } = setup({
+      blocks: [
+        p('x', 'x'),
+        callout('c', { tone: 'danger', icon: '🔥' }),
+        p('a', 'one', 'c'),
+        p('b', 'two', 'c'),
+        p('y', 'y'),
+      ],
+    });
+    select(editor, 'a', 0, 'b', 3);
+    const data: Record<string, string> = {};
+    clip(editor, 'copy', data);
+    const other = setup({ blocks: [p('e', '')] });
+    select(other.editor, 'e', 0);
+    clip(other.editor, 'paste', data);
+    const pasted = other.docs.at(-1)!;
+    expect(shape(pasted)).toEqual([
+      ['paragraph', '', undefined],
+      ['callout', '', undefined],
+      ['paragraph', 'one', 1],
+      ['paragraph', 'two', 1],
+    ]);
+    expect(pasted.blocks[1]).toMatchObject({ tone: 'danger', icon: '🔥' });
+  });
+
+  it('cutting through a collapsed toggle removes what was copied; paste restores it exactly', () => {
+    const { editor, docs, edits } = setup(doc());
+    select(editor, 'x', 2, 't', 3);
+    const data: Record<string, string> = {};
+    clip(editor, 'cut', data);
+    expect(edits).toEqual(['delete']);
+    expect(shape(docs.at(-1)!)).toEqual([
+      ['paragraph', 'be', undefined],
+      ['paragraph', 'after', undefined],
+    ]);
+    select(editor, 'x', 2);
+    clip(editor, 'paste', data);
+    expect(shape(docs.at(-1)!)).toEqual(shape(doc()));
+    undo(editor);
+    undo(editor);
+    expect(docs.at(-1)).toEqual(doc());
+  });
+
   it("the editable markup itself (a browser's native copy) imports back as the same containers", () => {
     const { editor } = setup(doc());
     expect(shape(fromHtml(editor.innerHTML))).toEqual([

@@ -336,7 +336,8 @@ export function applySlashItem(
         selection: at(last.id, blockLength(last)),
       };
       // The next call goes after this one's last top-level block (and its subtree).
-      after = [...fresh].reverse().find((b) => b.parent === level)!.id;
+      // (A template whose `parent` refs leave nothing top-level: its last block.)
+      after = ([...fresh].reverse().find((b) => b.parent === level) ?? last).id;
     },
     openUpload(kind) {
       upload = kind;

@@ -105,6 +105,7 @@ import {
   runSetCalloutIcon,
   runContainerBackspace,
   selectionSlice,
+  cutSlice,
   CODE_EXCLUDED_MARKS,
   applyExactMarks,
 } from './commands';
@@ -1730,7 +1731,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         e.preventDefault();
         e.clipboardData.setData('text/html', toHtml(slice.doc));
         e.clipboardData.setData('text/plain', slice.text);
-        if (e.type === 'cut' && !latest.current.readOnly) commit(deleteRange(doc, range), 'delete');
+        if (e.type === 'cut' && !latest.current.readOnly)
+          commit(cutSlice(doc, range, slice.whole), 'delete');
       };
       root.addEventListener('copy', onCopy);
       root.addEventListener('cut', onCopy);

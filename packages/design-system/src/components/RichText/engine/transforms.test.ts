@@ -664,13 +664,12 @@ describe('container-aware transforms', () => {
       'paragraph',
       'callout',
       'paragraph',
-      'paragraph',
     ]);
     const fc = r.doc.blocks[4];
     expect(r.doc.blocks[5].parent).toBe(fc.id);
-    // The (empty) rest of the line stays its own block after the container, like after a void.
-    expect(texts(r.doc).slice(3)).toEqual(['x', '', 'f2', '']);
-    expect(r.doc.blocks[6].parent).toBeUndefined();
+    // No rest of the line: no empty block after the container; the caret ends the paste.
+    expect(texts(r.doc).slice(3)).toEqual(['x', '', 'f2']);
+    expect(r.selection).toEqual(collapsedAt(r.doc.blocks[5].id, 2));
   });
   it('insertFragment ending inside a container keeps the rest of the line at the caret level', () => {
     const d: RichDoc = { blocks: [blk('paragraph', 'x', undefined, 'abcdef')] };

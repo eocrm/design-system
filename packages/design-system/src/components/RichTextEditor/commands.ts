@@ -678,30 +678,88 @@ export function runContainerBackspace(doc: RichDoc, range: Range): CommandResult
  * The selected part of `doc` as its own doc (the clipboard payload): the blocks
  * from the start block to the end block, ends trimmed to the selection. A
  * container keeps its structure when its own block is inside the range; a block
- * whose container is not reads as top level. A selection ending at the end of a
- * summary of a toggle `hidden` reports closed also takes its (unseen) body.
- * `text` is the plain-text form: one line per text block.
+ * whose container is not reads as top level. A callout holds no text, so a range
+ * that covers the start of its first child (offset 0) or the end of its last child
+ * takes the callout too; a selection ending at the end of a summary of a toggle
+ * `hidden` reports closed also takes its (unseen) body when the whole summary is
+ * selected. A toggle summary copied
+ * without any of its body is just text (a paragraph). `text` is the plain-text
+ * form: one line per text block. `whole` lists the containers taken whole that
+ * the range itself does not delete (see `cutSlice`).
  */
 export function selectionSlice(
   doc: RichDoc,
   range: Range,
   hidden: (toggleId: string) => boolean,
-): { doc: RichDoc; text: string } {
+): { doc: RichDoc; text: string; whole: string[] } {
   const { start, end } = orderedRange(doc, range);
-  const si = findBlockIndex(doc, start.blockId);
+  let si = findBlockIndex(doc, start.blockId);
   const ei = findBlockIndex(doc, end.blockId);
-  if (si === -1 || ei === -1) return { doc: { blocks: [] }, text: '' };
+  if (si === -1 || ei === -1) return { doc: { blocks: [] }, text: '', whole: [] };
+  const { parent } = resolveTree(doc.blocks);
+  const whole: string[] = [];
   const last = doc.blocks[ei];
-  const whole = last.type === 'toggle' && end.offset === blockLength(last) && hidden(last.id);
-  const blocks = doc.blocks.slice(si, whole ? subtreeEnd(doc, ei) : ei + 1).map((b, k) => {
+  const atEnd = end.offset === blockLength(last);
+  // Only a whole summary counts: part of one is just its text.
+  const takeBody =
+    last.type === 'toggle' && atEnd && hidden(last.id) && (si < ei || start.offset === 0);
+  const stop = takeBody ? subtreeEnd(doc, ei) : ei + 1;
+  if (stop > ei + 1) whole.push(last.id);
+  // From a callout's first child's start: the callout (and any callout it opens) too.
+  while (
+    start.offset === 0 &&
+    si > 0 &&
+    parent[si] === doc.blocks[si - 1].id &&
+    doc.blocks[si - 1].type === 'callout'
+  ) {
+    si -= 1;
+    whole.push(doc.blocks[si].id);
+  }
+  // To a callout's last child's end: the callout heads the slice.
+  const heads: Block[] = [];
+  for (let c = parent[ei] === undefined ? -1 : findBlockIndex(doc, parent[ei]!); ; ) {
+    if (c === -1 || !atEnd || doc.blocks[c].type !== 'callout' || subtreeEnd(doc, c) !== stop)
+      break;
+    if (c < si) {
+      heads.unshift(doc.blocks[c]);
+      whole.push(doc.blocks[c].id);
+    }
+    c = parent[c] === undefined ? -1 : findBlockIndex(doc, parent[c]!);
+  }
+  const sliced = doc.blocks.slice(si, stop).map((b, k) => {
     if (isVoidBlock(b) || b.type === 'callout') return b;
     const from = k === 0 ? start.offset : 0;
     const to = si + k === ei ? end.offset : blockLength(b);
     return { ...b, inlines: normalizeInlines(sliceInlines(b.inlines, from, to)) };
   });
+  const first = sliced[0];
+  if (first?.type === 'toggle' && !sliced.some((b) => b.parent === first.id)) {
+    const { defaultOpen: _open, ...rest } = first;
+    sliced[0] = { ...rest, type: 'paragraph' };
+  }
+  const blocks = [...heads, ...sliced];
   const text = blocks
     .filter((b) => !isVoidBlock(b) && b.type !== 'callout')
     .map((b) => runsText(b.inlines))
     .join('\n');
-  return { doc: { blocks }, text };
+  return { doc: { blocks }, text, whole };
+}
+
+/**
+ * Cut: delete `range` plus every container `selectionSlice` took whole (with its
+ * subtree), so the doc loses exactly what was copied. One edit.
+ */
+export function cutSlice(doc: RichDoc, range: Range, whole: string[]): CommandResult {
+  let { doc: d, selection } = deleteRange(doc, range);
+  for (const id of whole) {
+    const i = findBlockIndex(d, id);
+    if (i === -1) continue;
+    const blocks = [...d.blocks.slice(0, i), ...d.blocks.slice(subtreeEnd(d, i))];
+    d = blocks.length ? { blocks } : { blocks: [createBlock('paragraph')] };
+    if (!d.blocks.some((b) => b.id === selection.anchor.blockId)) {
+      const at = d.blocks[Math.min(i, d.blocks.length - 1)];
+      selection = collapsedRange(at.id, 0);
+    }
+  }
+  return { doc: d, selection };
 }

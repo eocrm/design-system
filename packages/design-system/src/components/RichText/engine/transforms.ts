@@ -529,6 +529,20 @@ export function insertFragment(
     ...B,
     inlines: normalizeInlines(firstVoid ? left : [...left, ...first.inlines]),
   };
+  // A text block ending inside a fragment container, with no rest of the line:
+  // no empty block after it — the caret ends the pasted text.
+  if (
+    lastVoid &&
+    runsLength(right) === 0 &&
+    !isVoidBlock(last) &&
+    !isContainer(last) &&
+    middle.length > 0
+  ) {
+    const blocks = base.doc.blocks.slice();
+    blocks.splice(idx, 1, bleft, ...middle);
+    const end = middle[middle.length - 1];
+    return { doc: { blocks }, selection: collapsed({ blockId: end.id, offset: blockLength(end) }) };
+  }
   const bright: Block = lastVoid
     ? rightHalf(B, normalizeInlines(right))
     : { ...adopt(last, frag.length - 1), inlines: normalizeInlines([...last.inlines, ...right]) };

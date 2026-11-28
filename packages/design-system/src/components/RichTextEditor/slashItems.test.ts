@@ -315,3 +315,21 @@ describe('applySlashItem insertBlocks containers', () => {
     ]);
   });
 });
+
+it('insertBlocks with a cyclic template (no block left top-level) does not throw', () => {
+  const doc: RichDoc = { blocks: [createBlock('paragraph', '/t', { id: 'k' })] };
+  const tpl: SlashItem = {
+    id: 'tpl',
+    group: 'advanced',
+    label: 'T',
+    run: (api) => {
+      api.insertBlocks([
+        createBlock('paragraph', 'p', { id: 'pp', parent: 'qq' }),
+        createBlock('paragraph', 'q', { id: 'qq', parent: 'pp' }),
+      ]);
+      api.insertBlocks([createBlock('paragraph', 'next', { id: 'nn' })]);
+    },
+  };
+  const { result } = applySlashItem(doc, { blockId: 'k', from: 0, to: 2 }, tpl);
+  expect(result.doc.blocks.map((b) => b.inlines[0].text)).toEqual(['p', 'q', 'next']);
+});
