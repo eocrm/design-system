@@ -237,3 +237,118 @@ describe('gutter on containers and drag', () => {
     expect(docs.at(-1)).toEqual(initial());
   });
 });
+
+describe('drag into and out of table cells', () => {
+  // jsdom has no layout. table t 0..100 (rows 0..50 / 50..100, columns 0..100 /
+  // 100..200); a in A1 5..25; b in B2 55..75; x 100..120.
+  const boxes: Record<string, [top: number, height: number, left: number, width: number]> = {
+    'container:t': [0, 100, 0, 200],
+    'cell:r1:c1': [0, 50, 0, 100],
+    'cell:r1:c2': [0, 50, 100, 100],
+    'cell:r2:c1': [50, 50, 0, 100],
+    'cell:r2:c2': [50, 50, 100, 100],
+    a: [5, 20, 4, 92],
+    b: [55, 20, 104, 92],
+    x: [100, 20, 0, 200],
+  };
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const id = this.getAttribute('data-block-id');
+      const box = this.getAttribute('data-container-id');
+      const cell = this.getAttribute('data-cell');
+      const key = id ?? (box ? `container:${box}` : cell ? `cell:${cell}` : '');
+      const [top, height, left, width] = boxes[key] ?? [0, 0, 0, 0];
+      return {
+        top,
+        height,
+        left,
+        width,
+        bottom: top + height,
+        right: left + width,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      } as DOMRect;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+  const initial = (): RichDoc => ({
+    blocks: [
+      {
+        id: 't',
+        type: 'table',
+        inlines: [{ text: '', marks: [] }],
+        rowIds: ['r1', 'r2'],
+        colIds: ['c1', 'c2'],
+      },
+      { ...p('a', 'one', 't'), cell: 'r1:c1' },
+      { ...p('b', 'two', 't'), cell: 'r2:c2' },
+      p('x', 'three'),
+    ],
+  });
+  const cells = (d: RichDoc) => d.blocks.map((b) => [b.id, b.parent, b.cell]);
+  function setupTable() {
+    const docs: RichDoc[] = [];
+    const edits: string[] = [];
+    function Harness() {
+      const [doc, setDoc] = useState<RichDoc>(initial());
+      return (
+        <RichTextEditor
+          value={doc}
+          onChange={(d) => {
+            docs.push(d);
+            setDoc(d);
+          }}
+          onEdit={(e: { kind: string }) => edits.push(e.kind)}
+          blockControls
+          blocks={{ table: true }}
+        />
+      );
+    }
+    render(
+      <I18nProvider locale="en">
+        <Harness />
+      </I18nProvider>,
+    );
+    return { editor: screen.getByRole('textbox'), docs, edits };
+  }
+  const gutter = () =>
+    screen
+      .getByRole('button', { name: 'Insert block below' })
+      .closest('[contenteditable="false"]') as HTMLElement;
+  function dragTo(fromY: number, toX: number, toY: number) {
+    fireEvent.pointerDown(gutter(), { clientX: 0, clientY: fromY, button: 0, isPrimary: true });
+    fireEvent.pointerMove(document, { clientX: 0, clientY: fromY + 10 });
+    fireEvent.pointerMove(document, { clientX: toX, clientY: toY });
+    fireEvent.pointerUp(document, { clientX: toX, clientY: toY });
+  }
+
+  it('drags a paragraph into cell B2 (one commit); undo restores', () => {
+    const { editor, docs, edits } = setupTable();
+    fireEvent.mouseOver(editor.querySelector('[data-block-id="x"]')!);
+    dragTo(110, 150, 90);
+    expect(cells(docs.at(-1)!)).toEqual([
+      ['t', undefined, undefined],
+      ['a', 't', 'r1:c1'],
+      ['b', 't', 'r2:c2'],
+      ['x', 't', 'r2:c2'],
+    ]);
+    expect(edits).toEqual(['other']);
+    undo(editor);
+    expect(docs.at(-1)).toEqual(initial());
+  });
+
+  it('drags a block out of a cell to top level, dropping its cell', () => {
+    const { editor, docs } = setupTable();
+    fireEvent.mouseOver(editor.querySelector('[data-block-id="b"]')!);
+    dragTo(65, -100, 130);
+    expect(cells(docs.at(-1)!)).toEqual([
+      ['t', undefined, undefined],
+      ['a', 't', 'r1:c1'],
+      ['x', undefined, undefined],
+      ['b', undefined, undefined],
+    ]);
+  });
+});

@@ -3246,8 +3246,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       };
     }, [containerFlags, menuBoxId, menuBoxType, menuTone, onBlockUnwrap, onCalloutTone]);
     const onBlockReorder = useCallback(
-      (id: string, targetIndex: number, parentId: string | undefined) =>
-        commit(moveBlockUnitToIndex(latest.current.value, id, targetIndex, parentId), 'other'),
+      (id: string, targetIndex: number, parentId: string | undefined, cell: string | undefined) =>
+        commit(
+          moveBlockUnitToIndex(latest.current.value, id, targetIndex, parentId, cell),
+          'other',
+        ),
       [commit],
     );
     const getDoc = useCallback(() => latest.current.value, []);

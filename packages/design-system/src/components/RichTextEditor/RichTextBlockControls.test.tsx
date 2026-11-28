@@ -313,7 +313,7 @@ describe('containers', () => {
     drag(container, 86, 45);
     expect(container.querySelector('aside')!.className).toContain('dropTarget');
     fireEvent.pointerUp(document, { clientX: 0, clientY: 45 });
-    expect(onReorder).toHaveBeenCalledWith('x', 3, 'c');
+    expect(onReorder).toHaveBeenCalledWith('x', 3, 'c', undefined);
     expect(container.querySelector('aside')!.className).not.toContain('dropTarget');
   });
 
@@ -323,7 +323,7 @@ describe('containers', () => {
     layout(container);
     drag(container, 38, 200);
     fireEvent.pointerUp(document, { clientX: 0, clientY: 200 });
-    expect(onReorder).toHaveBeenCalledWith('a', 5, undefined);
+    expect(onReorder).toHaveBeenCalledWith('a', 5, undefined, undefined);
   });
 
   it('at the callout end, the horizontal travel picks inside vs outside', () => {
@@ -332,10 +332,10 @@ describe('containers', () => {
     layout(container);
     drag(container, 10, 70); // no horizontal travel: stays at the block's own (top) level
     fireEvent.pointerUp(document, { clientX: 0, clientY: 70 });
-    expect(onReorder).toHaveBeenLastCalledWith('y', 4, undefined);
+    expect(onReorder).toHaveBeenLastCalledWith('y', 4, undefined, undefined);
     drag(container, 10, 70, 20); // moved right past the callout's body edge
     fireEvent.pointerUp(document, { clientX: 20, clientY: 70 });
-    expect(onReorder).toHaveBeenLastCalledWith('y', 4, 'c');
+    expect(onReorder).toHaveBeenLastCalledWith('y', 4, 'c', undefined);
   });
 
   it('in RTL the nesting gesture mirrors: travel toward the inline end (left) goes inside', () => {
@@ -344,10 +344,10 @@ describe('containers', () => {
     layout(container, -16); // children's right edge sits 16px in from the callout's
     drag(container, 10, 70);
     fireEvent.pointerUp(document, { clientX: 0, clientY: 70 });
-    expect(onReorder).toHaveBeenLastCalledWith('y', 4, undefined);
+    expect(onReorder).toHaveBeenLastCalledWith('y', 4, undefined, undefined);
     drag(container, 10, 70, -20);
     fireEvent.pointerUp(document, { clientX: -20, clientY: 70 });
-    expect(onReorder).toHaveBeenLastCalledWith('y', 4, 'c');
+    expect(onReorder).toHaveBeenLastCalledWith('y', 4, 'c', undefined);
   });
 
   it('drags a callout as one unit (its children travel with it)', () => {
@@ -363,6 +363,180 @@ describe('containers', () => {
       '',
     );
     fireEvent.pointerUp(document, { clientX: 0, clientY: 200 });
-    expect(onReorder).toHaveBeenCalledWith('c', 5, undefined);
+    expect(onReorder).toHaveBeenCalledWith('c', 5, undefined, undefined);
+  });
+});
+
+describe('tables', () => {
+  const table = {
+    ...createBlock('table', '', { id: 't' }),
+    rowIds: ['r1', 'r2'],
+    colIds: ['c1', 'c2'],
+  };
+  const tableDoc: RichDoc = {
+    blocks: [
+      createBlock('paragraph', 'y', { id: 'y' }),
+      table,
+      createBlock('paragraph', 'a', { id: 'a', parent: 't', cell: 'r1:c1' }),
+      createBlock('paragraph', 'b1', { id: 'b1', parent: 't', cell: 'r2:c2' }),
+      createBlock('paragraph', 'b2', { id: 'b2', parent: 't', cell: 'r2:c2' }),
+      createBlock('paragraph', 'x', { id: 'x' }),
+    ],
+  };
+  function place(el: Element, top: number, height: number, left = 0, width = 200) {
+    (el as HTMLElement).getBoundingClientRect = () =>
+      ({
+        top,
+        height,
+        left,
+        width,
+        bottom: top + height,
+        right: left + width,
+        x: left,
+        y: top,
+      }) as DOMRect;
+  }
+  function TableHarness(props: Partial<React.ComponentProps<typeof RichTextBlockControls>>) {
+    const rootRef = useRef<HTMLDivElement>(null);
+    return (
+      <I18nProvider locale="en">
+        <div ref={rootRef}>
+          <p data-block-id="y">y</p>
+          <div data-container-id="t" data-table="">
+            <div data-table-scroll="">
+              <table>
+                <tbody>
+                  <tr>
+                    <td data-cell="r1:c1">
+                      <div data-cell-body="">
+                        <p data-block-id="a">a</p>
+                      </div>
+                    </td>
+                    <td data-cell="r1:c2">
+                      <div data-cell-body="">
+                        <p />
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td data-cell="r2:c1">
+                      <div data-cell-body="">
+                        <p />
+                      </div>
+                    </td>
+                    <td data-cell="r2:c2">
+                      <div data-cell-body="">
+                        <p data-block-id="b1">b1</p>
+                        <p data-block-id="b2">b2</p>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <p data-block-id="x">x</p>
+          <RichTextBlockControls
+            rootRef={rootRef}
+            getDoc={() => tableDoc}
+            activeBlockId="x"
+            menuOpen={false}
+            onMenuOpenChange={() => {}}
+            onInsertBelow={() => {}}
+            onAction={() => {}}
+            onTurnInto={() => {}}
+            onInsertDivider={() => {}}
+            onReorder={() => {}}
+            {...props}
+          />
+        </div>
+      </I18nProvider>
+    );
+  }
+  // y 0..20; table 20..120 (rows 20..70 / 70..120, columns 0..100 / 100..200); x 120..140.
+  function layout(container: HTMLElement) {
+    const q = (s: string) => container.querySelector(s)!;
+    place(q('[data-block-id="y"]'), 0, 20);
+    place(q('[data-container-id="t"]'), 20, 100);
+    place(q('[data-cell="r1:c1"]'), 20, 50, 0, 100);
+    place(q('[data-cell="r1:c2"]'), 20, 50, 100, 100);
+    place(q('[data-cell="r2:c1"]'), 70, 50, 0, 100);
+    place(q('[data-cell="r2:c2"]'), 70, 50, 100, 100);
+    place(q('[data-block-id="a"]'), 25, 20, 4, 92);
+    place(q('[data-block-id="b1"]'), 75, 20, 104, 92);
+    place(q('[data-block-id="b2"]'), 95, 20, 104, 92);
+    place(q('[data-block-id="x"]'), 120, 20);
+  }
+  const cellEl = (container: HTMLElement, key: string) =>
+    container.querySelector(`[data-cell="${key}"]`)!;
+  function drag(container: HTMLElement, fromY: number, toY: number, toX = 0) {
+    const gutter = container.querySelector('[contenteditable="false"]') as HTMLElement;
+    fireEvent.pointerDown(gutter, { clientX: 0, clientY: fromY, button: 0, isPrimary: true });
+    fireEvent.pointerMove(document, { clientX: 0, clientY: fromY + 10 });
+    fireEvent.pointerMove(document, { clientX: toX, clientY: toY });
+  }
+
+  it('drops a paragraph into cell B2 (before its first block), outlining the cell', () => {
+    const onReorder = vi.fn();
+    const { container } = render(<TableHarness onReorder={onReorder} />);
+    layout(container);
+    drag(container, 130, 78, 150);
+    expect(cellEl(container, 'r2:c2').className).toContain('dropTarget');
+    expect(container.querySelector('[data-table]')!.className).not.toContain('dropTarget');
+    fireEvent.pointerUp(document, { clientX: 150, clientY: 78 });
+    expect(onReorder).toHaveBeenCalledWith('x', 3, 't', 'r2:c2');
+    expect(cellEl(container, 'r2:c2').className).not.toContain('dropTarget');
+  });
+
+  it('drops between two blocks inside a cell', () => {
+    const onReorder = vi.fn();
+    const { container } = render(<TableHarness onReorder={onReorder} />);
+    layout(container);
+    drag(container, 130, 100, 150);
+    fireEvent.pointerUp(document, { clientX: 150, clientY: 100 });
+    expect(onReorder).toHaveBeenCalledWith('x', 4, 't', 'r2:c2');
+  });
+
+  it('drops into an empty cell (at the table end, in that cell)', () => {
+    const onReorder = vi.fn();
+    const { container } = render(<TableHarness activeBlockId="y" onReorder={onReorder} />);
+    layout(container);
+    drag(container, 10, 40, 150);
+    fireEvent.pointerUp(document, { clientX: 150, clientY: 40 });
+    expect(onReorder).toHaveBeenCalledWith('y', 5, 't', 'r1:c2');
+  });
+
+  it('drags a block out of a cell to top level, the table being one row', () => {
+    const onReorder = vi.fn();
+    const { container } = render(<TableHarness activeBlockId="b1" onReorder={onReorder} />);
+    layout(container);
+    // Pointer travels down the gutter (left of the cells), past the table.
+    drag(container, 85, 135, -150);
+    fireEvent.pointerUp(document, { clientX: -150, clientY: 135 });
+    expect(onReorder).toHaveBeenCalledWith('b1', 6, undefined, undefined);
+    drag(container, 85, 5, -150); // above the table: before y
+    fireEvent.pointerUp(document, { clientX: -150, clientY: 5 });
+    expect(onReorder).toHaveBeenLastCalledWith('b1', 0, undefined, undefined);
+  });
+
+  it('a table dragged over a cell is refused (own slot, no cell outline)', () => {
+    const onReorder = vi.fn();
+    const { container } = render(<TableHarness activeBlockId="t" onReorder={onReorder} />);
+    layout(container);
+    drag(container, 30, 100, 150);
+    for (const td of container.querySelectorAll('[data-cell]'))
+      expect(td.className).not.toContain('dropTarget');
+    fireEvent.pointerUp(document, { clientX: 150, clientY: 100 });
+    expect(onReorder).toHaveBeenCalledWith('t', 1, undefined, undefined);
+  });
+
+  it('drags a whole table below the next block as one unit', () => {
+    const onReorder = vi.fn();
+    const { container } = render(<TableHarness activeBlockId="t" onReorder={onReorder} />);
+    layout(container);
+    drag(container, 30, 200);
+    expect(container.querySelector('[data-table]')!.className).toContain('blockLifted');
+    fireEvent.pointerUp(document, { clientX: 0, clientY: 200 });
+    expect(onReorder).toHaveBeenCalledWith('t', 6, undefined, undefined);
   });
 });
