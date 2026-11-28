@@ -5,9 +5,10 @@
  * types (`bullet_item`, `ordered_item`, `checklist_item`) accept a `depth` for
  * nesting, and `checklist_item` also carries `checked`. `code_block` may carry a
  * `language`. `attachment` and `divider` are void blocks (no editable text).
- * `callout` and `toggle` are containers: their body is the blocks that follow
- * them with `parent` set to their id (a `toggle` also holds its summary line in
- * `inlines`; a `callout` holds no text itself).
+ * `callout`, `toggle` and `table` are containers: their body is the blocks that
+ * follow them with `parent` set to their id (a `toggle` also holds its summary
+ * line in `inlines`; a `callout` and a `table` hold no text themselves). A
+ * table's children are grouped into cells by `cell`.
  */
 export type BlockType =
   | 'paragraph'
@@ -20,7 +21,8 @@ export type BlockType =
   | 'divider'
   | 'checklist_item'
   | 'callout'
-  | 'toggle';
+  | 'toggle'
+  | 'table';
 
 /**
  * Colour tone of a `callout` block (Alert's tone colours; `neutral` = a muted
@@ -81,6 +83,20 @@ export interface Block {
    * see `containers.ts`), never repaired in place.
    */
   parent?: string;
+  /**
+   * Table cell `'<rowId>:<colId>'`, only on a direct child of a `table`. Absent
+   * there = the first cell; a cell naming a missing row/column is not rendered
+   * (tolerant view, never repaired in place).
+   */
+  cell?: string;
+  /** Row ids in display order, only for `type: 'table'`. */
+  rowIds?: string[];
+  /** Column ids in display order, only for `type: 'table'`. */
+  colIds?: string[];
+  /** Whether the first row is a header row, only for `type: 'table'`. */
+  headerRow?: boolean;
+  /** Column widths as fractions keyed by column id, only for `type: 'table'`. Absent = auto. */
+  colWidths?: Record<string, number>;
   /** Callout tone, only for `type: 'callout'`. Absent = `'info'`. */
   tone?: CalloutTone;
   /** Callout icon (an emoji), only for `type: 'callout'`. */
@@ -171,13 +187,15 @@ export interface CreateBlockAttrs {
   language?: string;
   /** Containing container's id (see `Block.parent`). */
   parent?: string;
+  /** Table cell key (see `Block.cell`). */
+  cell?: string;
   /** Pin the id (tests / deterministic construction). */
   id?: string;
 }
 
 /** Build a block. Empty `text` → a single empty run. */
 export function createBlock(type: BlockType, text = '', attrs: CreateBlockAttrs = {}): Block {
-  const { level, depth, marks = [], id, checked, language, parent } = attrs;
+  const { level, depth, marks = [], id, checked, language, parent, cell } = attrs;
   const inlines: Inline[] = text === '' ? [{ text: '', marks: [] }] : [{ text, marks }];
   const block: Block = { id: id ?? nextId(), type, inlines };
   if (level !== undefined) block.level = level;
@@ -185,12 +203,13 @@ export function createBlock(type: BlockType, text = '', attrs: CreateBlockAttrs 
   if (checked !== undefined) block.checked = checked;
   if (language !== undefined) block.language = language;
   if (parent !== undefined) block.parent = parent;
+  if (cell !== undefined) block.cell = cell;
   return block;
 }
 
 /**
  * INTERNAL. The right half of a split `block`: same type and attrs (level, depth,
- * language, parent), a fresh id, unchecked; holds `inlines`. A split `toggle`
+ * language, parent, cell), a fresh id, unchecked; holds `inlines`. A split `toggle`
  * summary instead yields a paragraph that is the toggle's first child — the
  * caller places it directly after the toggle, i.e. at the start of its body.
  */
@@ -204,6 +223,7 @@ export function rightHalf(block: Block, inlines: Inline[]): Block {
       depth: block.depth,
       language: block.language,
       parent: block.parent,
+      cell: block.cell,
       ...(block.type === 'checklist_item' ? { checked: false } : {}),
     }),
     inlines,

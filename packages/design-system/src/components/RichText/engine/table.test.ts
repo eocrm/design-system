@@ -1,0 +1,449 @@
+import { createBlock } from './model';
+import type { Block, BlockType, RichDoc } from './model';
+import {
+  bodyKey,
+  cellBlocks,
+  calloutCaret,
+  degradeContainers,
+  firstInBody,
+  isContainer,
+  lastInBody,
+  resolveTree,
+  unwrapContainer,
+} from './containers';
+import {
+  deleteRange,
+  insertFragment,
+  insertText,
+  mergeBlockBackward,
+  splitBlock,
+} from './transforms';
+import { insertAttachmentBlock } from './attachment';
+import {
+  duplicateBlockUnit,
+  insertEmptyBlockBelow,
+  moveBlockUnit,
+  moveBlockUnitToIndex,
+} from './blockUnit';
+import {
+  addColumn,
+  addRow,
+  createTable,
+  deleteColumn,
+  deleteRow,
+  deleteTable,
+  setColumnWidths,
+  toggleHeaderRow,
+} from './table';
+
+const b = (type: BlockType, id: string, parent?: string, cell?: string, text = id): Block =>
+  createBlock(type, type === 'callout' || type === 'table' ? '' : text, { id, parent, cell });
+const table = (id: string, rows: string[], cols: string[], parent?: string): Block => ({
+  ...b('table', id, parent),
+  rowIds: rows,
+  colIds: cols,
+});
+const doc = (...blocks: Block[]): RichDoc => ({ blocks });
+const ids = (d: RichDoc) => d.blocks.map((x) => x.id);
+const at = (d: RichDoc, id: string) => d.blocks.find((x) => x.id === id)!;
+const caret = (blockId: string, offset = 0) => ({
+  anchor: { blockId, offset },
+  focus: { blockId, offset },
+});
+
+/** 2×2 table T (rows r1 r2, cols c1 c2) with one paragraph per cell, then `x` at top level. */
+const grid = () =>
+  doc(
+    table('T', ['r1', 'r2'], ['c1', 'c2']),
+    b('paragraph', 'a', 'T', 'r1:c1'),
+    b('paragraph', 'b', 'T', 'r1:c2'),
+    b('paragraph', 'c', 'T', 'r2:c1'),
+    b('paragraph', 'd', 'T', 'r2:c2'),
+    b('paragraph', 'x'),
+  );
+
+describe('table model — tolerant tree', () => {
+  it('table is a container; children read their cell; body keys split per cell', () => {
+    const d = grid();
+    expect(isContainer(d.blocks[0])).toBe(true);
+    const tree = resolveTree(d.blocks);
+    expect(tree.cell).toEqual([undefined, 'r1:c1', 'r1:c2', 'r2:c1', 'r2:c2', undefined]);
+    expect(tree.hidden.every((h) => !h)).toBe(true);
+    expect(new Set([1, 2, 3, 4].map((i) => bodyKey(d, i))).size).toBe(4);
+    expect(bodyKey(d, 5)).toBe(bodyKey(d, 0));
+  });
+  it('a child with no cell reads as in the first cell', () => {
+    const d = doc(table('T', ['r1'], ['c1', 'c2']), b('paragraph', 'n', 'T'));
+    expect(resolveTree(d.blocks).cell[1]).toBe('r1:c1');
+  });
+  it('a cell naming a missing row/column is hidden, with everything inside it', () => {
+    const d = doc(
+      table('T', ['r1'], ['c1']),
+      b('paragraph', 'a', 'T', 'r1:c1'),
+      b('callout', 'k', 'T', 'gone:c1'),
+      b('paragraph', 'in', 'k'),
+      b('paragraph', 'z', 'T', 'r1:gone'),
+    );
+    const tree = resolveTree(d.blocks);
+    expect(tree.hidden).toEqual([false, false, true, true, true]);
+    expect(tree.cell[2]).toBeUndefined();
+    expect(bodyKey(d, 2)).not.toBe(bodyKey(d, 1));
+    expect(bodyKey(d, 4)).not.toBe(bodyKey(d, 2));
+  });
+  it('malformed grids (empty lists, duplicate ids, junk) never throw', () => {
+    const bad = [
+      table('T', [], []),
+      table('T', ['r', 'r'], ['c', 'c']),
+      { ...b('table', 'T'), rowIds: 'x' as unknown as string[] },
+    ];
+    for (const t of bad) {
+      const d = doc(t, b('paragraph', 'a', 'T', 'r:c'), b('paragraph', 'n', 'T'));
+      expect(() => resolveTree(d.blocks)).not.toThrow();
+      expect(() => degradeContainers(d, {})).not.toThrow();
+      expect(() => calloutCaret(d, { blockId: 'T', offset: 0 })).not.toThrow();
+    }
+    expect(resolveTree([bad[1], b('paragraph', 'a', 'T', 'r:c')]).cell[1]).toBe('r:c');
+    expect(resolveTree([bad[0], b('paragraph', 'n', 'T')]).hidden[1]).toBe(true);
+  });
+  it('ids containing ":" still resolve', () => {
+    const d = doc(table('T', ['a:b'], ['c']), b('paragraph', 'p', 'T', 'a:b:c'));
+    expect(resolveTree(d.blocks).cell[1]).toBe('a:b:c');
+  });
+  it('cellBlocks / firstInBody / lastInBody work per cell, even interleaved', () => {
+    const d = doc(
+      table('T', ['r1'], ['c1', 'c2']),
+      b('paragraph', 'a1', 'T', 'r1:c1'),
+      b('paragraph', 'b1', 'T', 'r1:c2'),
+      b('paragraph', 'a2', 'T', 'r1:c1'),
+    );
+    expect(cellBlocks(d, 0, 'r1:c1')).toEqual([1, 3]);
+    expect(firstInBody(d, 2)).toBe(true);
+    expect(lastInBody(d, 2)).toBe(true);
+    expect(firstInBody(d, 3)).toBe(false);
+    expect(lastInBody(d, 1)).toBe(false);
+  });
+});
+
+describe('table model — edits stay in their cell', () => {
+  it('splitBlock carries the cell to the right half', () => {
+    const r = splitBlock(grid(), { blockId: 'b', offset: 0 });
+    expect(r.doc.blocks[3]).toMatchObject({ parent: 'T', cell: 'r1:c2' });
+    expect(resolveTree(r.doc.blocks).cell[3]).toBe('r1:c2');
+  });
+  it('Enter / typing beside a void in a cell opens a paragraph in that cell', () => {
+    const d = doc(table('T', ['r'], ['c']), b('divider', 'v', 'T', 'r:c'));
+    expect(splitBlock(d, { blockId: 'v', offset: 0 }).doc.blocks[2]).toMatchObject({
+      parent: 'T',
+      cell: 'r:c',
+    });
+    expect(insertText(d, { blockId: 'v', offset: 0 }, 'q').doc.blocks[2]).toMatchObject({
+      parent: 'T',
+      cell: 'r:c',
+    });
+  });
+  it('an attachment inserted in a cell lands in that cell, the right half too', () => {
+    const r = insertAttachmentBlock(grid(), { blockId: 'b', offset: 1 }, { name: 'f' });
+    const i = r.doc.blocks.findIndex((x) => x.id === r.attachmentId);
+    expect(r.doc.blocks[i]).toMatchObject({ parent: 'T', cell: 'r1:c2' });
+    expect(r.doc.blocks[i + 1]).toMatchObject({ parent: 'T', cell: 'r1:c2' });
+  });
+  it('Backspace at the start of a cell never merges into the previous cell', () => {
+    const d = grid();
+    expect(mergeBlockBackward(d, 'b').doc).toBe(d);
+    expect(mergeBlockBackward(d, 'a').doc).toBe(d);
+  });
+  it('merge joins the previous block of the SAME cell across interleaved cells', () => {
+    const d = doc(
+      table('T', ['r1'], ['c1', 'c2']),
+      b('paragraph', 'a1', 'T', 'r1:c1'),
+      b('paragraph', 'b1', 'T', 'r1:c2'),
+      b('paragraph', 'a2', 'T', 'r1:c1'),
+    );
+    const r = mergeBlockBackward(d, 'a2');
+    expect(ids(r.doc)).toEqual(['T', 'a1', 'b1']);
+    expect(at(r.doc, 'a1').inlines[0].text).toBe('a1a2');
+    expect(r.selection.anchor).toEqual({ blockId: 'a1', offset: 2 });
+  });
+  it('deleteRange across cells trims the ends, never merges them', () => {
+    const r = deleteRange(grid(), {
+      anchor: { blockId: 'a', offset: 0 },
+      focus: { blockId: 'b', offset: 0 },
+    });
+    expect(at(r.doc, 'a').inlines[0].text).toBe('');
+    expect(at(r.doc, 'b').inlines[0].text).toBe('b');
+    expect(at(r.doc, 'b').cell).toBe('r1:c2');
+  });
+  it('paste into a cell: top-level fragment blocks take the caret cell', () => {
+    const frag = doc(b('paragraph', 'f1'), b('callout', 'k'), b('paragraph', 'f2', 'k'));
+    const r = insertFragment(grid(), caret('b', 1), frag);
+    const tree = resolveTree(r.doc.blocks);
+    const k = r.doc.blocks.findIndex((x) => x.type === 'callout');
+    expect(r.doc.blocks[k]).toMatchObject({ parent: 'T', cell: 'r1:c2' });
+    expect(r.doc.blocks[k + 1].cell).toBeUndefined();
+    r.doc.blocks.forEach((x, i) => {
+      if (x.parent === 'T') expect(tree.cell[i]).toBe(x.cell);
+    });
+  });
+  it('paste of a table keeps its own cells; into a cell no table lands in the cell', () => {
+    const frag = doc(
+      table('F', ['fr'], ['fc']),
+      b('paragraph', 'p', 'F', 'fr:fc'),
+      b('paragraph', 'q'),
+    );
+    const top = insertFragment(doc(b('paragraph', 'x')), caret('x', 1), frag);
+    const ft = top.doc.blocks.find((x) => x.type === 'table')!;
+    expect(top.doc.blocks.find((x) => x.parent === ft.id)!.cell).toBe('fr:fc');
+    const inCell = insertFragment(grid(), caret('b', 1), frag);
+    expect(inCell.doc.blocks.filter((x) => x.type === 'table').map((x) => x.id)).toEqual(['T']);
+    expect(inCell.doc.blocks.map((x) => x.inlines[0]?.text).join()).toContain('p');
+  });
+  it('a caret on a table snaps into the first cell', () => {
+    const d = grid();
+    expect(calloutCaret(d, { blockId: 'T', offset: 0 }).point).toEqual({ blockId: 'a', offset: 0 });
+    const empty = doc(table('T', ['r'], ['c']));
+    const r = calloutCaret(empty, { blockId: 'T', offset: 0 });
+    expect(r.doc.blocks[1]).toMatchObject({ parent: 'T', cell: 'r:c' });
+    expect(insertText(empty, { blockId: 'T', offset: 0 }, 'q').doc.blocks[1].inlines[0].text).toBe(
+      'q',
+    );
+  });
+  it('insertEmptyBlockBelow stays in the cell', () => {
+    const r = insertEmptyBlockBelow(grid(), 'b');
+    expect(r.doc.blocks[3]).toMatchObject({ parent: 'T', cell: 'r1:c2' });
+  });
+});
+
+describe('table model — moves', () => {
+  it('moveBlockUnitToIndex into a cell needs an existing cell', () => {
+    const d = grid();
+    const r = moveBlockUnitToIndex(d, 'x', 1, 'T', 'r2:c2');
+    expect(r.doc.blocks[1]).toMatchObject({ id: 'x', parent: 'T', cell: 'r2:c2' });
+    expect(moveBlockUnitToIndex(d, 'x', 1, 'T').doc).toBe(d);
+    expect(moveBlockUnitToIndex(d, 'x', 1, 'T', 'r9:c1').doc).toBe(d);
+  });
+  it('moving a block out of a table drops its cell', () => {
+    const r = moveBlockUnitToIndex(grid(), 'a', 6);
+    expect(at(r.doc, 'a').parent).toBeUndefined();
+    expect(at(r.doc, 'a').cell).toBeUndefined();
+  });
+  it('a table never lands in a table cell, nor in a callout inside one', () => {
+    const d = doc(
+      ...grid().blocks,
+      b('callout', 'k', 'T', 'r1:c1'),
+      table('U', ['r'], ['c']),
+      b('paragraph', 'u', 'U', 'r:c'),
+    );
+    // Re-anchor `k` inside T: put it right after `a`.
+    const blocks = d.blocks.slice();
+    const [k] = blocks.splice(6, 1);
+    blocks.splice(2, 0, k);
+    const dd = { blocks };
+    expect(moveBlockUnitToIndex(dd, 'U', 1, 'T', 'r1:c1').doc).toBe(dd);
+    expect(moveBlockUnitToIndex(dd, 'U', 3, 'k').doc).toBe(dd);
+  });
+  it('move up/down swaps inside a cell and never leaves the cell', () => {
+    const d = doc(
+      table('T', ['r1'], ['c1', 'c2']),
+      b('paragraph', 'a1', 'T', 'r1:c1'),
+      b('paragraph', 'b1', 'T', 'r1:c2'),
+      b('paragraph', 'a2', 'T', 'r1:c1'),
+    );
+    const up = moveBlockUnit(d, 'a2', -1);
+    expect(up.doc.blocks.filter((x) => x.cell === 'r1:c1').map((x) => x.id)).toEqual(['a2', 'a1']);
+    const down = moveBlockUnit(d, 'a1', 1);
+    expect(down.doc.blocks.filter((x) => x.cell === 'r1:c1').map((x) => x.id)).toEqual([
+      'a2',
+      'a1',
+    ]);
+    expect(moveBlockUnit(d, 'a1', -1).doc).toBe(d);
+    expect(moveBlockUnit(d, 'b1', -1).doc).toBe(d);
+    expect(moveBlockUnit(d, 'b1', 1).doc).toBe(d);
+  });
+  it('a block next to a table swaps past it instead of entering a cell', () => {
+    const d = doc(b('paragraph', 'p'), ...grid().blocks);
+    const r = moveBlockUnit(d, 'p', 1);
+    expect(at(r.doc, 'p').parent).toBeUndefined();
+    expect(ids(r.doc).indexOf('p')).toBe(5);
+  });
+  it('duplicating a table clones its cells', () => {
+    const r = duplicateBlockUnit(grid(), 'T');
+    const clone = r.doc.blocks[5];
+    expect(clone.type).toBe('table');
+    const kids = r.doc.blocks.filter((x) => x.parent === clone.id);
+    expect(kids.map((x) => x.cell)).toEqual(['r1:c1', 'r1:c2', 'r2:c1', 'r2:c2']);
+  });
+});
+
+describe('table model — degrade / unwrap', () => {
+  it('degrade: cell content row-major, empty cell → empty paragraph, no cell left', () => {
+    const d = doc(
+      table('T', ['r1', 'r2'], ['c1', 'c2']),
+      b('paragraph', 'd', 'T', 'r2:c2'),
+      b('callout', 'k', 'T', 'r1:c1'),
+      b('paragraph', 'kk', 'k'),
+      b('paragraph', 'b', 'T', 'r1:c2'),
+      b('paragraph', 'h', 'T', 'gone:c1'),
+      b('paragraph', 'x'),
+    );
+    const r = degradeContainers(d, { callout: true });
+    expect(r.blocks.map((x) => x.id).filter((id) => !id.startsWith('rt'))).toEqual([
+      'k',
+      'kk',
+      'b',
+      'd',
+      'x',
+    ]);
+    expect(r.blocks).toHaveLength(6); // + one empty paragraph for r2:c1
+    expect(r.blocks.every((x) => x.cell === undefined)).toBe(true);
+    expect(r.blocks.find((x) => x.id === 'kk')!.parent).toBe('k');
+  });
+  it('a removed callout inside a cell lifts its children into that cell', () => {
+    const d = doc(
+      table('T', ['r'], ['c1', 'c2']),
+      b('callout', 'k', 'T', 'r:c2'),
+      b('paragraph', 'kk', 'k'),
+    );
+    expect(at(degradeContainers(d, { table: true }), 'kk')).toMatchObject({
+      parent: 'T',
+      cell: 'r:c2',
+    });
+    expect(at(unwrapContainer(d, 'k'), 'kk')).toMatchObject({ parent: 'T', cell: 'r:c2' });
+  });
+  it('degrade is same-ref with tables enabled', () => {
+    const d = grid();
+    expect(degradeContainers(d, { table: true })).toBe(d);
+  });
+});
+
+describe('table grid ops', () => {
+  it('createTable on an empty paragraph replaces it: 3×3, header row, caret in the first cell', () => {
+    const r = createTable(doc(b('paragraph', 'e', undefined, undefined, '')), {
+      blockId: 'e',
+      offset: 0,
+    });
+    const t = r.doc.blocks[0];
+    expect(t).toMatchObject({ type: 'table', headerRow: true });
+    expect(t.rowIds).toHaveLength(3);
+    expect(t.colIds).toHaveLength(3);
+    expect(r.doc.blocks).toHaveLength(10);
+    expect(resolveTree(r.doc.blocks).cell[1]).toBe(`${t.rowIds![0]}:${t.colIds![0]}`);
+    expect(r.selection.anchor).toEqual({ blockId: r.doc.blocks[1].id, offset: 0 });
+  });
+  it('createTable after a non-empty block, at its level; inside a cell after the outermost table', () => {
+    const r = createTable(
+      doc(b('paragraph', 'p'), b('paragraph', 'q')),
+      { blockId: 'p', offset: 1 },
+      1,
+      2,
+      false,
+    );
+    expect(r.doc.blocks[1]).toMatchObject({ type: 'table' });
+    expect(r.doc.blocks[1].headerRow).toBeUndefined();
+    expect(ids(r.doc).slice(-1)).toEqual(['q']);
+    const inCell = createTable(grid(), { blockId: 'b', offset: 0 }, 1, 1);
+    const tables = inCell.doc.blocks.filter((x) => x.type === 'table');
+    expect(tables).toHaveLength(2);
+    expect(inCell.doc.blocks.findIndex((x) => x === tables[1])).toBe(5);
+    expect(tables[1].parent).toBeUndefined();
+  });
+  it('addRow / addColumn add one empty paragraph per new cell', () => {
+    const below = addRow(grid(), 'T', 'r1', 'below');
+    const t = below.doc.blocks[0];
+    expect(t.rowIds).toHaveLength(3);
+    expect(t.rowIds![0]).toBe('r1');
+    expect(t.rowIds![2]).toBe('r2');
+    const nr = t.rowIds![1];
+    expect(below.doc.blocks.filter((x) => x.cell?.startsWith(`${nr}:`))).toHaveLength(2);
+    expect(at(below.doc, below.selection.anchor.blockId).cell).toBe(`${nr}:c1`);
+    expect(addRow(grid(), 'T', 'r1', 'above').doc.blocks[0].rowIds![1]).toBe('r1');
+    const left = addColumn(grid(), 'T', 'c1', 'left');
+    const nc = left.doc.blocks[0].colIds![0];
+    expect(left.doc.blocks[0].colIds!.slice(1)).toEqual(['c1', 'c2']);
+    expect(left.doc.blocks.filter((x) => x.cell?.endsWith(`:${nc}`))).toHaveLength(2);
+    expect(addColumn(grid(), 'T', 'c2', 'right').doc.blocks[0].colIds![2]).not.toBe('c2');
+    expect(addRow(grid(), 'T', 'nope', 'below').doc.blocks[0].rowIds).toEqual(['r1', 'r2']);
+  });
+  it('addColumn rescales stored widths', () => {
+    const d = grid();
+    d.blocks[0] = { ...d.blocks[0], colWidths: { c1: 0.25, c2: 0.75 } };
+    const w = addColumn(d, 'T', 'c2', 'right').doc.blocks[0].colWidths!;
+    expect(Object.values(w).reduce((s, v) => s + v, 0)).toBeCloseTo(1);
+    expect(w.c1).toBeCloseTo(0.25 * (2 / 3));
+  });
+  it('deleteRow / deleteColumn remove that row/column and its cell content (nested too)', () => {
+    const d = doc(
+      ...grid().blocks.slice(0, 5),
+      b('callout', 'k', 'T', 'r2:c1'),
+      b('paragraph', 'kk', 'k'),
+      b('paragraph', 'x'),
+    );
+    const r = deleteRow(d, 'T', 'r2');
+    expect(r.doc.blocks[0].rowIds).toEqual(['r1']);
+    expect(ids(r.doc)).toEqual(['T', 'a', 'b', 'x']);
+    expect(['a', 'b']).toContain(r.selection.anchor.blockId);
+    const withW = {
+      blocks: d.blocks.map((x, i) => (i ? x : { ...x, colWidths: { c1: 0.5, c2: 0.5 } })),
+    };
+    const c = deleteColumn(withW, 'T', 'c1');
+    expect(c.doc.blocks[0].colIds).toEqual(['c2']);
+    expect(c.doc.blocks[0].colWidths).toEqual({ c2: 1 });
+    expect(ids(c.doc)).toEqual(['T', 'b', 'd', 'x']);
+  });
+  it('deleting the last row or column deletes the table', () => {
+    const one = doc(
+      table('T', ['r'], ['c1', 'c2']),
+      b('paragraph', 'a', 'T', 'r:c1'),
+      b('paragraph', 'x'),
+    );
+    expect(ids(deleteRow(one, 'T', 'r').doc)).toEqual(['x']);
+    const col = doc(table('T', ['r1', 'r2'], ['c']), b('paragraph', 'a', 'T', 'r1:c'));
+    const r = deleteColumn(col, 'T', 'c');
+    expect(r.doc.blocks.some((x) => x.type === 'table')).toBe(false);
+    expect(r.doc.blocks.length).toBe(1);
+    expect(r.selection.anchor.blockId).toBe(r.doc.blocks[0].id);
+  });
+  it('toggleHeaderRow / setColumnWidths / deleteTable', () => {
+    const d = grid();
+    const sel = caret('a');
+    const on = toggleHeaderRow(d, 'T', sel);
+    expect(on.doc.blocks[0].headerRow).toBe(true);
+    expect(on.selection).toBe(sel);
+    expect('headerRow' in toggleHeaderRow(on.doc, 'T', sel).doc.blocks[0]).toBe(false);
+    const w = setColumnWidths(
+      d,
+      'T',
+      { c1: 0.3, c2: 0.7, zz: 1, c3: NaN } as Record<string, number>,
+      sel,
+    );
+    expect(w.doc.blocks[0].colWidths).toEqual({ c1: 0.3, c2: 0.7 });
+    expect('colWidths' in setColumnWidths(w.doc, 'T', {}, sel).doc.blocks[0]).toBe(false);
+    const gone = deleteTable(d, 'T');
+    expect(ids(gone.doc)).toEqual(['x']);
+    expect(gone.selection.anchor.blockId).toBe('x');
+  });
+  it('unknown table id is a same-ref no-op', () => {
+    const d = grid();
+    expect(addRow(d, 'nope', 'r1', 'below').doc).toBe(d);
+    expect(deleteRow(d, 'nope', 'r1').doc).toBe(d);
+    expect(deleteColumn(d, 'T', 'nope').doc).toBe(d);
+    expect(deleteTable(d, 'a').doc).toBe(d);
+  });
+});
+
+describe('table model — list units in cells', () => {
+  it('move down swaps a list unit with the next same-cell block past other cells', () => {
+    const d = doc(
+      table('T', ['r'], ['c1', 'c2']),
+      { ...b('bullet_item', 'l', 'T', 'r:c1'), depth: 0 },
+      { ...b('bullet_item', 'l2', 'T', 'r:c1'), depth: 1 },
+      b('paragraph', 'o', 'T', 'r:c2'),
+      b('paragraph', 'n', 'T', 'r:c1'),
+    );
+    const r = moveBlockUnit(d, 'l', 1);
+    expect(r.doc.blocks.filter((x) => x.cell === 'r:c1').map((x) => x.id)).toEqual([
+      'n',
+      'l',
+      'l2',
+    ]);
+  });
+});

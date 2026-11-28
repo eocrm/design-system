@@ -1,8 +1,11 @@
 // containers.fuzz.test.ts — seeded property test over the engine / editor commands
-// on random well-formed docs with nested callouts and toggles. After EVERY op:
-// stored `parent` = `resolveTree`'s effective parent, each container's
-// descendants are contiguous, no callout holds text, the caret points at a real
-// block, and text is only lost by ops that delete (cut loses exactly its copy).
+// on random well-formed docs with nested callouts, toggles and tables. After EVERY
+// op: stored `parent` = `resolveTree`'s effective parent, each container's
+// descendants are contiguous, no callout / table holds text, the caret points at
+// a real block, text is only lost by ops that delete (cut loses exactly its
+// copy), every table child's `cell` names a live cell (and nothing else carries
+// one), no table sits inside a table, and no block gains text from another
+// table cell (each generated cell's text uses its own tag character).
 import type { Block, BlockType, Point, Range, RichDoc } from '../RichText/engine/model';
 import { createBlock } from '../RichText/engine/model';
 import {
@@ -14,7 +17,22 @@ import {
   splitBlock,
 } from '../RichText/engine/transforms';
 import { insertAttachmentBlock } from '../RichText/engine/attachment';
-import { degradeContainers, isContainer, resolveTree } from '../RichText/engine/containers';
+import {
+  degradeContainers,
+  gridCells,
+  isContainer,
+  outermostTable,
+  resolveTree,
+} from '../RichText/engine/containers';
+import {
+  addColumn,
+  addRow,
+  createTable,
+  deleteColumn,
+  deleteRow,
+  deleteTable,
+  toggleHeaderRow,
+} from '../RichText/engine/table';
 import { moveBlockUnit, moveBlockUnitToIndex } from '../RichText/engine/blockUnit';
 import { blockLength } from '../RichText/engine/position';
 import { runsText } from '../RichText/engine/inlines';
@@ -51,24 +69,50 @@ const pick = <T>(r: Rand, xs: readonly T[]): T => xs[int(r, xs.length)];
 let gen = 0;
 const word = (r: Rand) => 'abcdefgh'.slice(0, int(r, 6));
 
-/** A random well-formed run of blocks at `parent`, `depth` containers deep. */
-function randomBlocks(r: Rand, parent: string | undefined, depth: number, n: number): Block[] {
+// Cell tag characters: every generated table cell's text is made of its own tag,
+// so a block gaining another cell's tag means text merged across cells.
+let tags = 0;
+const TAG0 = 0x4e00;
+const isTag = (c: string) => c.charCodeAt(0) >= TAG0;
+
+/**
+ * A random well-formed run of blocks at `parent` (in table cell `cell`),
+ * `depth` containers deep; `tag` (inside a cell) is that cell's text character.
+ */
+function randomBlocks(
+  r: Rand,
+  parent: string | undefined,
+  depth: number,
+  n: number,
+  cell?: string,
+  tag?: string,
+): Block[] {
   const out: Block[] = [];
+  const text = () => (tag ? tag.repeat(1 + int(r, 3)) : word(r));
   for (let i = 0; i < n; i += 1) {
-    const kind = int(r, depth < 4 ? 10 : 7);
+    // Tables only outside any cell (`tag` set = somewhere inside a cell).
+    const kind = int(r, depth >= 4 ? 7 : tag ? 10 : 11);
     const id = `g${(gen += 1)}`;
-    const at = { id, parent };
-    if (kind === 0) out.push(createBlock('heading', word(r), { ...at, level: 2 }));
-    else if (kind === 1) out.push(createBlock('bullet_item', word(r), { ...at, depth: int(r, 2) }));
-    else if (kind === 2) out.push(createBlock('code_block', word(r), at));
+    const at = { id, parent, cell };
+    if (kind === 0) out.push(createBlock('heading', text(), { ...at, level: 2 }));
+    else if (kind === 1) out.push(createBlock('bullet_item', text(), { ...at, depth: int(r, 2) }));
+    else if (kind === 2) out.push(createBlock('code_block', text(), at));
     else if (kind === 3) out.push(createBlock(pick(r, ['divider', 'attachment'] as const), '', at));
     else if (kind === 7 || kind === 8) {
       out.push(createBlock('callout', '', at));
-      out.push(...randomBlocks(r, id, depth + 1, 1 + int(r, 3)));
+      out.push(...randomBlocks(r, id, depth + 1, 1 + int(r, 3), undefined, tag));
     } else if (kind === 9) {
-      out.push(createBlock('toggle', word(r), at));
-      out.push(...randomBlocks(r, id, depth + 1, int(r, 3)));
-    } else out.push(createBlock('paragraph', word(r), at));
+      out.push(createBlock('toggle', text(), at));
+      out.push(...randomBlocks(r, id, depth + 1, int(r, 3), undefined, tag));
+    } else if (kind === 10) {
+      const rowIds = Array.from({ length: 2 + int(r, 2) }, (_, k) => `${id}r${k}`);
+      const colIds = Array.from({ length: 2 + int(r, 2) }, (_, k) => `${id}c${k}`);
+      out.push({ ...createBlock('table', '', at), rowIds, colIds });
+      for (const c of gridCells({ ...createBlock('table'), rowIds, colIds })) {
+        const t = String.fromCharCode(TAG0 + (tags += 1));
+        out.push(...randomBlocks(r, id, depth + 1, 1 + int(r, 2), c, t));
+      }
+    } else out.push(createBlock('paragraph', text(), at));
   }
   return out;
 }
@@ -97,13 +141,20 @@ function violations(doc: RichDoc, selection: Range): string[] {
   const out: string[] = [];
   const { parent } = resolveTree(doc.blocks);
   const ids = new Set<string>();
+  const tree = resolveTree(doc.blocks);
   doc.blocks.forEach((b, i) => {
     if (ids.has(b.id)) out.push(`duplicate id ${b.id}`);
     ids.add(b.id);
     if (b.parent !== parent[i])
       out.push(`#${i} ${b.id} stored parent ${b.parent} ≠ effective ${parent[i]}`);
-    if (b.type === 'callout' && runsText(b.inlines ?? []) !== '')
-      out.push(`callout ${b.id} holds text`);
+    if ((b.type === 'callout' || b.type === 'table') && runsText(b.inlines ?? []) !== '')
+      out.push(`${b.type} ${b.id} holds text`);
+    // Only a table's direct child carries a cell, and it names a live one.
+    if (b.cell !== tree.cell[i])
+      out.push(`#${i} ${b.id} cell ${b.cell} ≠ effective ${tree.cell[i]}`);
+    if (tree.hidden[i]) out.push(`#${i} ${b.id} hidden`);
+    if (b.type === 'table' && outermostTable(doc.blocks, i) !== -1)
+      out.push(`table ${b.id} inside a table`);
   });
   // Contiguity by stored parents alone (independent of resolveTree).
   const parentOf = new Map(doc.blocks.map((b) => [b.id, b.parent]));
@@ -124,7 +175,41 @@ function violations(doc: RichDoc, selection: Range): string[] {
   return out;
 }
 
-type Step = { name: string; doc: RichDoc; selection: Range; text: 'keep' | 'any' | string };
+type Step = {
+  name: string;
+  doc: RichDoc;
+  selection: Range;
+  text: 'keep' | 'any' | string;
+  /** Text the op brings in from outside the doc (a pasted fragment). */
+  pasted?: string;
+};
+
+/**
+ * Blocks that gained a cell tag that was not in their own body before the op
+ * (nor in their children's — a toggle summary absorbs its first body line):
+ * text merged across table cells.
+ */
+function crossCellGains(before: RichDoc, after: RichDoc, pasted = ''): string[] {
+  const tree = resolveTree(before.blocks);
+  const out: string[] = [];
+  const index = new Map(before.blocks.map((b, i) => [b.id, i]));
+  for (const b of after.blocks) {
+    const i = index.get(b.id);
+    if (i === undefined) continue;
+    const had = chars(runsText(before.blocks[i].inlines ?? []));
+    const gained = [...chars(runsText(b.inlines ?? []))].filter(
+      ([c, n]) => isTag(c) && n > (had.get(c) ?? 0),
+    );
+    if (!gained.length) continue;
+    const pool = new Set<string>(pasted);
+    before.blocks.forEach((x, k) => {
+      if (tree.body[k] === tree.body[i] || tree.parent[k] === b.id)
+        for (const c of runsText(x.inlines ?? [])) pool.add(c);
+    });
+    for (const [c] of gained) if (!pool.has(c)) out.push(`${b.id} gained ${c} from another cell`);
+  }
+  return out;
+}
 
 const TYPES: BlockType[] = [
   'paragraph',
@@ -141,9 +226,13 @@ function randomOp(r: Rand, doc: RichDoc, hidden: Set<string>): Step | null {
   const q = randomPoint(r, doc);
   const range: Range = { anchor: p, focus: q };
   const box = doc.blocks.filter(isContainer);
+  const tables = doc.blocks.filter((b) => b.type === 'table');
+  const t = tables.length ? pick(r, tables) : undefined;
+  const row = () => pick(r, [...(t?.rowIds ?? []), 'nope']);
+  const col = () => pick(r, [...(t?.colIds ?? []), 'nope']);
   const step = (name: string, res: { doc: RichDoc; selection: Range } | null, text: Step['text']) =>
     res && { name, doc: res.doc, selection: res.selection, text };
-  switch (int(r, 19)) {
+  switch (int(r, 27)) {
     case 0:
       return step(`split ${JSON.stringify(p)}`, splitBlock(doc, p), 'keep');
     case 1:
@@ -168,12 +257,13 @@ function randomOp(r: Rand, doc: RichDoc, hidden: Set<string>): Step | null {
       // Half the time over a selection: deleteRange first, then calloutCaret.
       const over = r() < 0.5;
       const frag = randomDoc(r);
-      const t = frag.blocks.map((b) => runsText(b.inlines ?? [])).join('');
-      return step(
+      const ft = frag.blocks.map((b) => runsText(b.inlines ?? [])).join('');
+      const res = step(
         `insertFragment ${JSON.stringify(over ? range : p)} ${JSON.stringify(frag)}`,
         insertFragment(doc, over ? range : caretAt(p), frag),
-        over ? 'any' : t,
+        over ? 'any' : ft,
       );
+      return res && { ...res, pasted: ft };
     }
     case 7: {
       const over = r() < 0.5;
@@ -207,10 +297,12 @@ function randomOp(r: Rand, doc: RichDoc, hidden: Set<string>): Step | null {
       );
     case 14: {
       const target = int(r, doc.blocks.length + 1);
-      const into = r() < 0.5 || !box.length ? undefined : pick(r, box).id;
+      const into = r() < 0.5 || !box.length ? undefined : pick(r, box);
+      // Into a table: a random cell of it (sometimes a missing one, which must be refused).
+      const cell = into?.type === 'table' ? pick(r, [...gridCells(into), 'gone:gone']) : undefined;
       return step(
-        `moveTo ${p.blockId} ${target} ${into}`,
-        moveBlockUnitToIndex(doc, p.blockId, target, into),
+        `moveTo ${p.blockId} ${target} ${into?.id} ${cell}`,
+        moveBlockUnitToIndex(doc, p.blockId, target, into?.id, cell),
         'keep',
       );
     }
@@ -231,11 +323,43 @@ function randomOp(r: Rand, doc: RichDoc, hidden: Set<string>): Step | null {
       return step(`cut ${JSON.stringify(range)}`, res, `-${slice.text.replace(/\n/g, '')}`);
     }
     case 17: {
-      const flags = { callout: r() < 0.5, toggle: r() < 0.5 };
+      const flags = { callout: r() < 0.5, toggle: r() < 0.5, table: r() < 0.5 };
       const d = degradeContainers(doc, flags);
       const selection = caretAt({ blockId: d.blocks[0].id, offset: 0 });
       return { name: `degrade ${JSON.stringify(flags)}`, doc: d, selection, text: 'keep' };
     }
+    case 19:
+      return step(
+        `createTable ${JSON.stringify(p)}`,
+        createTable(doc, p, 1 + int(r, 3), 1 + int(r, 3)),
+        'keep',
+      );
+    case 20:
+      return t
+        ? step(
+            `addRow ${t.id}`,
+            addRow(doc, t.id, row(), pick(r, ['above', 'below'] as const)),
+            'keep',
+          )
+        : null;
+    case 21:
+      return t
+        ? step(
+            `addColumn ${t.id}`,
+            addColumn(doc, t.id, col(), pick(r, ['left', 'right'] as const)),
+            'keep',
+          )
+        : null;
+    case 22:
+      return t ? step(`deleteRow ${t.id}`, deleteRow(doc, t.id, row()), 'any') : null;
+    case 23:
+      return t ? step(`deleteColumn ${t.id}`, deleteColumn(doc, t.id, col()), 'any') : null;
+    case 24:
+      return t
+        ? step(`toggleHeaderRow ${t.id}`, toggleHeaderRow(doc, t.id, caretAt(p)), 'keep')
+        : null;
+    case 25:
+      return t && r() < 0.3 ? step(`deleteTable ${t.id}`, deleteTable(doc, t.id), 'any') : null;
     default: {
       const res = applyInput(doc, range, 'insertText', 'z');
       return step(`type over ${JSON.stringify(range)}`, res, 'any');
@@ -257,7 +381,7 @@ describe('container engine — seeded property test', () => {
         const s = randomOp(r, doc, hidden);
         if (!s) continue;
         log.push(s.name);
-        const bad = violations(s.doc, s.selection);
+        const bad = [...violations(s.doc, s.selection), ...crossCellGains(doc, s.doc, s.pasted)];
         const before = chars(doc);
         if (s.text === 'keep' && !sameChars(before, chars(s.doc))) bad.push('text changed');
         if (s.text !== 'keep' && s.text !== 'any') {
