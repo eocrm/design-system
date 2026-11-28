@@ -8,7 +8,7 @@ eocrm wiki (EO-260). Builds on wave 2 (0.9.3).
 Wiki pages need highlighted notes, collapsible sections and tables whose cells
 hold real content — images, links, lists, checklists, code, not just text
 (dpws, 2026-11-28: "we need to be able to put images in cells, links, etc...
-anything"). All three are *containers*: blocks that hold other blocks.
+anything"). All three are _containers_: blocks that hold other blocks.
 
 ## Decisions taken with dpws
 
@@ -38,7 +38,7 @@ anything"). All three are *containers*: blocks that hold other blocks.
   `subtreeEnd(doc, index)`, `isInside(doc, id, containerId)`.
 - **Tolerant view, no silent repair writes** (my call — a shared doc must not
   get competing automatic repairs from several clients): renderers and the
-  editor *interpret* violations without writing them back — a block whose
+  editor _interpret_ violations without writing them back — a block whose
   `parent` doesn't exist renders at top level; a cell whose row/column no
   longer exists is not rendered; an empty container or cell renders one
   virtual empty paragraph that becomes real only when the user types in it
@@ -59,7 +59,7 @@ anything"). All three are *containers*: blocks that hold other blocks.
   cells (not requested — later if needed).
 - **Cell order in the flat list is not enforced** (my call): cell content
   blocks stay contiguous inside the table's subtree, but renderers and
-  serializers group them by `cell` key; order *within* a cell is document
+  serializers group them by `cell` key; order _within_ a cell is document
   order. So adding/removing/reordering rows or columns only edits
   `rowIds`/`colIds` (plus deleting the removed cells' blocks), never reorders
   other blocks.
@@ -150,6 +150,7 @@ a text caret. A public rectangle type can come later if eocrm needs it.
 ## Delivery (my call)
 
 Two PRs, one release each, same spec:
+
 - **3a** — `parent` model, normaliser, container editing primitives
   (enter/exit/unwrap/drag in and out), callout, toggle, serializers, docs.
 - **3b** — table on top of 3a.

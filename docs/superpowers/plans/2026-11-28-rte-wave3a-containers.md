@@ -36,6 +36,7 @@
 **Files:** Modify `src/components/RichText/engine/model.ts`, `transforms.ts`, `listDepths.ts`, `blockUnit.ts`; Create `src/components/RichText/engine/containers.ts`; Tests `containers.test.ts`, `transforms.test.ts`, `blockUnit.test.ts`.
 
 **Interfaces (produces):**
+
 - `BlockType` += `'callout' | 'toggle'`; `Block.parent?`, `Block.tone?: CalloutTone`, `Block.icon?`, `Block.defaultOpen?`; exported `type CalloutTone = 'info'|'success'|'warning'|'danger'|'neutral'`.
 - `containers.ts`: `isContainer(b): boolean` (callout|toggle); `resolveParents(doc): Map<string, string | undefined>` — effective parent per block id after tolerant interpretation (missing parent → undefined; a child not inside its container's contiguous run → undefined); `subtreeEnd(doc, index): number` (exclusive end of the block's descendants); `childRange(doc, containerIndex): [start, end)`; `parentChain(doc, id): string[]`; `wrapInContainer(doc, startIdx, endIdx, container: Block): RichDoc` (inserts container before `startIdx`, sets each top-of-range block's `parent` to it, keeps inner structure); `unwrapContainer(doc, containerId): RichDoc` (removes the container, lifts its direct children to the container's parent; toggle summary becomes a paragraph in its place).
 - `effectiveDepths` computes list depth runs per sibling group (blocks with the same effective parent), so a list inside a callout starts at depth 0 for that callout.
@@ -57,6 +58,7 @@
 **Files:** `engine/toHtml.ts`, `fromHtml.ts`, `toMarkdown.ts`, `mdToHtml.ts`; tests alongside (Node).
 
 **Interfaces:** consumes Task 1. Output:
+
 - callout → `<aside data-callout data-tone="warning" data-icon="⚠️">…children html…</aside>` (`data-icon` only when set).
 - toggle → `<details data-toggle><summary>…inlines…</summary>…children html…</details>` (`open` attribute when `defaultOpen`).
 - Markdown callout → GitHub alert: `> [!NOTE]` info, `> [!TIP]` success, `> [!IMPORTANT]` neutral, `> [!WARNING]` warning, `> [!CAUTION]` danger, children's Markdown prefixed with `> `; icon not exported. Toggle → raw HTML block `<details>\n<summary>…</summary>\n\n…children markdown…\n\n</details>`.
@@ -72,6 +74,7 @@
 **Files:** `engine/renderDoc.tsx`, `RichText/RichText.tsx`, `_prose.scss` / `RichText.module.scss`, Create `RichText/RichTextCallout.tsx`; tests `renderDoc.test.tsx`, `RichText.test.tsx`.
 
 **Interfaces:** renderDoc top-level loop gets a third branch: a container block renders its wrapper and recursively renders its `childRange` slice (lists grouped per slice with per-container depths). Containers are not cached (output depends on children). Editable mode: callout wrapper `<aside data-container-id={id} data-tone>` (no `data-block-id`, no text), children inside; toggle → `<div data-container-id={id}>` containing the summary element (`data-block-id={id}`, own inlines only) and a body `<div>` holding the children. Read-only: callout `<aside>` with tone icon (lucide `Info`/`CheckCircle2`/`AlertTriangle`/`XCircle`/`Lightbulb` for neutral — reuse Alert's tone tokens via the component token layer) or the emoji, plus `<VisuallyHidden>` tone label (`t('richText.calloutTone.<tone>')` → "Note:", "Tip:", "Important:", "Warning:", "Caution:"); toggle → `<details open={defaultOpen}><summary>…</summary>children</details>` styled with tokens and a chevron.
+
 - Orphans and empty containers per `resolveParents` (Review Focus 2); empty container → virtual empty paragraph in editable mode only.
 
 - [ ] Step 1: capture BASE HTML for the wave-2 pre-existing fixture (Review Focus 5) before editing; failing tests: callout per tone has accessible tone label + icon, emoji replaces icon; toggle details/summary with defaultOpen; nested list depth inside callout; malformed docs; byte-identical fixture.
@@ -83,6 +86,7 @@
 **Files:** `RichTextEditor/RichTextEditor.tsx`, `selection.ts`, `RichTextEditor.module.scss`; tests `selection.test.ts`, `RichTextEditor.test.tsx`.
 
 **Interfaces:**
+
 - `blocks` prop (JSDoc, defaults off) and an internal `enabled` object threaded to later tasks.
 - selection.ts: block lookup and the root-children assumptions (lines ~121-160, `blockWithin`, `figureBlock`, the `node === root` void branch) generalised so blocks may be nested in `[data-container-id]` wrappers and the toggle body; `offsetWithinBlock`/`pointToDom` only count the block's own text (reuse the `blockOwnText` skip of nested `[data-block-id]`); a DOM point on a container wrapper itself (between children) maps to the nearest child edge — never to the container (Review Focus 3).
 - Toggle chevron: a real `<button type="button" aria-expanded aria-controls={bodyId} aria-label={t('richTextEditor.toggleExpand'|'toggleCollapse')}>` inside a `contentEditable={false}` wrapper next to the summary; open state per view in editor state (initialised from `defaultOpen`, new toggles open); collapsing with the caret inside the body moves the caret to the end of the summary; closed body is `hidden`.
@@ -98,6 +102,7 @@
 **Files:** `RichTextEditor.tsx`, `commands.ts`, `inputRules.ts`, `RichTextToolbar.tsx`, `RichTextBlockMenu.tsx`, `slashItems.tsx`, `icons.tsx`; tests alongside.
 
 **Interfaces:** `runWrap(doc, range, type: 'callout'|'toggle'): CommandResult` (wraps the caret's block unit, or every top-level unit the selection touches, in one container; toggle takes the first wrapped block's text as summary when it is a paragraph, else an empty summary), `runUnwrap(doc, containerId)`, `runSetCalloutTone(doc, id, tone)`, `runSetCalloutIcon(doc, id, icon | undefined)`.
+
 - Toolbar block dropdown: "Callout", "Toggle" (when enabled). Block menu: "Turn into ▸ Callout/Toggle", on a container "Unwrap", on a callout "Tone ▸" (5 radio items) and "Icon…" (EmojiPicker popover; "Remove icon"). Slash menu (Advanced): callout, toggle (when enabled).
 - Enter on an empty last child of a callout or toggle body exits: the empty block moves to after the container (same parent as the container). Backspace at the start of the first child of a container whose only child is empty → unwrap. Backspace at the start of an empty toggle summary with an empty body → turns into a paragraph.
 - Input rule `>> ` (paragraph start, space) → toggle with that paragraph's remaining text as summary and one empty child.
