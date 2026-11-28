@@ -291,8 +291,8 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     const bodyStart = new Map<string, number>();
     for (const b of doc.blocks) {
       const box = isContainer(b) ? boxes.get(b.id) : undefined;
-      // A callout wrapper is its body; a toggle's body is its last child.
-      const body = box?.tagName === 'ASIDE' ? box : box?.lastElementChild;
+      // A container's body is its wrapper's last child (after a callout's icon, a toggle's summary).
+      const body = box?.lastElementChild;
       const first = body && !body.closest('[hidden]') ? body.firstElementChild : null;
       if (first) bodyStart.set(b.id, startEdge(first.getBoundingClientRect()));
     }

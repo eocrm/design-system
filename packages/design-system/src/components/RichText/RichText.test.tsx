@@ -7,6 +7,8 @@ import { ru } from '../../i18n/ru';
 import { RichText } from './RichText';
 import { createBlock, docFromText } from './engine/model';
 import type { RichDoc } from './engine/model';
+import { fromHtml } from './engine/fromHtml';
+import { runsText } from './engine/inlines';
 
 describe('RichText', () => {
   it('renders a document', () => {
@@ -318,5 +320,20 @@ describe('RichText — callout and toggle (DS-100/102)', () => {
       </I18nProvider>,
     );
     expect(screen.getByRole('note')).toHaveTextContent(/^Предупреждение:/);
+  });
+
+  it('its rendered HTML (as a browser copies it) imports back without the chrome text', () => {
+    const withIcon: RichDoc = {
+      blocks: [{ ...doc.blocks[0], icon: '🔥' }, ...doc.blocks.slice(1)],
+    };
+    const { container } = render(<RichText value={withIcon} />);
+    const back = fromHtml(container.innerHTML);
+    expect(back.blocks.map((b) => [b.type, runsText(b.inlines)])).toEqual([
+      ['callout', ''],
+      ['paragraph', 'Mind the gap'],
+      ['toggle', 'Details'],
+      ['paragraph', 'More'],
+    ]);
+    expect(back.blocks[0]).toMatchObject({ tone: 'warning', icon: '🔥' });
   });
 });

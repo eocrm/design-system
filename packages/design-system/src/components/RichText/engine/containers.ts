@@ -96,34 +96,6 @@ export function withParent(block: Block, parent: string | undefined): Block {
 }
 
 /**
- * Wrap blocks `[startIdx, endIdx)` in `container`: inserts it before `startIdx`
- * under the start block's effective parent, and re-parents every block of the
- * range whose effective parent lies outside the range (the range's top level)
- * to it. Inner structure is kept. Pass whole units for a meaningful result.
- */
-export function wrapInContainer(
-  doc: RichDoc,
-  startIdx: number,
-  endIdx: number,
-  container: Block,
-): RichDoc {
-  const { parent } = resolveTree(doc.blocks);
-  const inRange = new Set(doc.blocks.slice(startIdx, endIdx).map((b) => b.id));
-  const body = doc.blocks.slice(startIdx, endIdx).map((b, k) => {
-    const p = parent[startIdx + k];
-    return p !== undefined && inRange.has(p) ? b : withParent(b, container.id);
-  });
-  return {
-    blocks: [
-      ...doc.blocks.slice(0, startIdx),
-      withParent(container, parent[startIdx]),
-      ...body,
-      ...doc.blocks.slice(endIdx),
-    ],
-  };
-}
-
-/**
  * Remove container `containerId`, lifting its direct children to its own
  * effective parent. A toggle's summary survives as a paragraph (same id) in its
  * place; a callout disappears. No-op (same ref) for an unknown / non-container id.
@@ -175,20 +147,36 @@ export function degradeContainers(
   doc: RichDoc,
   enabled: { callout?: boolean; toggle?: boolean },
 ): RichDoc {
+  return liftContainers(doc, (b) => !enabled[b.type as 'callout' | 'toggle']);
+}
+
+/**
+ * INTERNAL. Flatten (as `degradeContainers` does) every container of a fragment
+ * that is about to land at nesting depth `baseDepth` whose children would sit
+ * past `MAX_CONTAINER_DEPTH`. Its content is kept, lifted into the deepest
+ * container that still fits. Same ref when everything fits.
+ */
+export function capContainerDepth(doc: RichDoc, baseDepth: number): RichDoc {
+  const { depth } = resolveTree(doc.blocks);
+  return liftContainers(doc, (_, i) => baseDepth + depth[i] >= MAX_CONTAINER_DEPTH);
+}
+
+/** Remove the containers `drop` picks, lifting their bodies (see `degradeContainers`). */
+function liftContainers(doc: RichDoc, drop: (b: Block, index: number) => boolean): RichDoc {
   const { parent } = resolveTree(doc.blocks);
   // id → its fully lifted parent. Filled in document order, and a parent always
   // precedes its children, so each lookup is already resolved: no chain walk (and
   // no loop a duplicate-id cycle could trap).
   const removed = new Map<string, string | undefined>();
   const lift = (p: string | undefined) => (p !== undefined && removed.has(p) ? removed.get(p) : p);
+  const gone = doc.blocks.map((b, i) => isContainer(b) && drop(b, i));
   doc.blocks.forEach((b, i) => {
-    if (isContainer(b) && !enabled[b.type as 'callout' | 'toggle'])
-      removed.set(b.id, lift(parent[i]));
+    if (gone[i]) removed.set(b.id, lift(parent[i]));
   });
   if (removed.size === 0) return doc;
   const blocks: Block[] = [];
-  for (const b of doc.blocks) {
-    if (isContainer(b) && !enabled[b.type as 'callout' | 'toggle']) {
+  for (const [i, b] of doc.blocks.entries()) {
+    if (gone[i]) {
       if (b.type === 'toggle') {
         // The summary survives as a paragraph (same id) in the toggle's place.
         const para = { ...createBlock('paragraph', '', { id: b.id }), inlines: b.inlines };

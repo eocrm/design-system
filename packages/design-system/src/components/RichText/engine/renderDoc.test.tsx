@@ -954,9 +954,15 @@ describe('renderDoc — callout and toggle (DS-100/102)', () => {
         createBlock('paragraph', 'y', { id: 'q', parent: 't' }),
       ],
     });
-    expect(c.innerHTML).toBe(
-      '<aside data-container-id="c" data-tone="success"><p data-block-id="p">x</p></aside>' +
-        '<div data-container-id="t"><p data-block-id="t">Sum</p>' +
+    // The callout's chrome (icon island, tone name) is covered in RichTextEditor tests.
+    const aside = c.querySelector('aside')!;
+    expect(aside).toHaveAttribute('data-container-id', 'c');
+    expect(aside).toHaveAttribute('data-tone', 'success');
+    expect(aside.querySelector(':scope > [data-callout-body]')!.innerHTML).toBe(
+      '<p data-block-id="p">x</p>',
+    );
+    expect(c.querySelector('div[data-container-id="t"]')!.outerHTML).toBe(
+      '<div data-container-id="t"><p data-block-id="t" id="t-label">Sum</p>' +
         '<div id="t-body"><p data-block-id="q">y</p></div></div>',
     );
   });
@@ -976,7 +982,7 @@ describe('renderDoc — callout and toggle (DS-100/102)', () => {
     expect(r.querySelector('details')).toHaveTextContent('S');
     expect(r.querySelectorAll('p')).toHaveLength(0);
     const e = ed(doc);
-    expect(e.querySelector('aside > p:not([data-block-id])')!.innerHTML).toBe('<br>');
+    expect(e.querySelector('aside > div > p:not([data-block-id])')!.innerHTML).toBe('<br>');
     expect(e.querySelector('#t-body > p:not([data-block-id])')!.innerHTML).toBe('<br>');
   });
 

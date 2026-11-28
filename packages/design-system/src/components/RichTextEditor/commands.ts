@@ -29,9 +29,11 @@ import {
   collapsedRange,
 } from '../RichText/engine/position';
 import { hasMark } from '../RichText/engine/marks';
+import { normalizeInlines, runsText, sliceInlines } from '../RichText/engine/inlines';
 import { isListItem } from '../RichText/engine/listDepths';
-import { blockUnitRange } from '../RichText/engine/blockUnit';
+import { blockUnitRange, moveBlockUnit } from '../RichText/engine/blockUnit';
 import {
+  MAX_CONTAINER_DEPTH,
   calloutIcon,
   childRange,
   isContainer,
@@ -511,6 +513,10 @@ export function runWrap(doc: RichDoc, range: Range, type: 'callout' | 'toggle'):
   const level = up[s] === -1 ? undefined : blocks[up[s]].id;
   const first = blocks[s];
   if (first.type === type && end === subtreeEnd(doc, s)) return same;
+  // Every wrapped block goes one level deeper: refuse if a child would pass the cap.
+  const { depth } = resolveTree(blocks);
+  for (let k = s; k < end; k += 1)
+    if (depth[k] + (isContainer(blocks[k]) ? 1 : 0) + 1 > MAX_CONTAINER_DEPTH) return same;
   const asSummary = type === 'toggle' && first.type === 'paragraph';
   const head = withParent(
     asSummary
@@ -626,9 +632,12 @@ export function runContainerEnter(doc: RichDoc, range: Range): CommandResult | n
 }
 
 /**
- * Backspace at a container edge (caret at offset 0): in the empty only child of
- * a container → unwrap it; in an empty toggle summary whose body is empty (no
- * child, or one empty child) → the toggle becomes a paragraph. `null` elsewhere.
+ * Backspace at a container edge (caret at offset 0): in a toggle summary → unwrap
+ * the toggle (summary → paragraph, body lifted; an empty toggle whose body is
+ * empty becomes one empty paragraph); in a container's only child that is empty,
+ * or a callout's only child → unwrap the container; in any other first child →
+ * lift that unit out above the container (`moveBlockUnit` up), caret kept at its
+ * start. `null` elsewhere.
  */
 export function runContainerBackspace(doc: RichDoc, range: Range): CommandResult | null {
   if (!isCollapsed(range) || range.anchor.offset !== 0) return null;
@@ -636,14 +645,50 @@ export function runContainerBackspace(doc: RichDoc, range: Range): CommandResult
   if (idx === -1) return null;
   const b = doc.blocks[idx];
   if (b.type === 'toggle') {
-    if (blockLength(b) > 0) return null;
+    // An empty toggle with an empty body leaves just the (empty) paragraph.
     const [cs, ce] = childRange(doc, idx);
-    if (ce > cs + 1 || (ce === cs + 1 && !isEmptyText(doc.blocks[cs]))) return null;
-    const blocks = doc.blocks.filter((_, i) => i < cs || i >= ce);
+    const bare =
+      blockLength(b) === 0 && (ce === cs || (ce === cs + 1 && isEmptyText(doc.blocks[cs])));
+    const blocks = bare ? doc.blocks.filter((_, i) => i < cs || i >= ce) : doc.blocks;
     return { doc: unwrapContainer({ blocks }, b.id), selection: collapsedRange(b.id) };
   }
   const box = parentIndexes(doc.blocks)[idx];
-  if (box === -1 || idx !== box + 1 || subtreeEnd(doc, box) !== idx + 1 || !isEmptyText(b))
-    return null;
-  return runUnwrap(doc, doc.blocks[box].id);
+  if (box === -1 || idx !== box + 1) return null;
+  const only = subtreeEnd(doc, box) === blockUnitRange(doc.blocks, idx).end;
+  // The only child: an empty one, or any callout's, takes the container with it.
+  if (only && (isEmptyText(b) || doc.blocks[box].type === 'callout'))
+    return runUnwrap(doc, doc.blocks[box].id);
+  return { doc: moveBlockUnit(doc, b.id, -1).doc, selection: collapsedRange(b.id) };
+}
+
+/**
+ * The selected part of `doc` as its own doc (the clipboard payload): the blocks
+ * from the start block to the end block, ends trimmed to the selection. A
+ * container keeps its structure when its own block is inside the range; a block
+ * whose container is not reads as top level. A selection ending at the end of a
+ * summary of a toggle `hidden` reports closed also takes its (unseen) body.
+ * `text` is the plain-text form: one line per text block.
+ */
+export function selectionSlice(
+  doc: RichDoc,
+  range: Range,
+  hidden: (toggleId: string) => boolean,
+): { doc: RichDoc; text: string } {
+  const { start, end } = orderedRange(doc, range);
+  const si = findBlockIndex(doc, start.blockId);
+  const ei = findBlockIndex(doc, end.blockId);
+  if (si === -1 || ei === -1) return { doc: { blocks: [] }, text: '' };
+  const last = doc.blocks[ei];
+  const whole = last.type === 'toggle' && end.offset === blockLength(last) && hidden(last.id);
+  const blocks = doc.blocks.slice(si, whole ? subtreeEnd(doc, ei) : ei + 1).map((b, k) => {
+    if (isVoidBlock(b) || b.type === 'callout') return b;
+    const from = k === 0 ? start.offset : 0;
+    const to = si + k === ei ? end.offset : blockLength(b);
+    return { ...b, inlines: normalizeInlines(sliceInlines(b.inlines, from, to)) };
+  });
+  const text = blocks
+    .filter((b) => !isVoidBlock(b) && b.type !== 'callout')
+    .map((b) => runsText(b.inlines))
+    .join('\n');
+  return { doc: { blocks }, text };
 }

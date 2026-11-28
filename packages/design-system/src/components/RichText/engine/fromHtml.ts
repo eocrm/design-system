@@ -96,6 +96,11 @@ const HTML_NS = 'http://www.w3.org/1999/xhtml';
 const isElement = (n: Node): n is HTMLElement =>
   n.nodeType === 1 && (n as Element).namespaceURI === HTML_NS;
 const isText = (n: Node): n is Text => n.nodeType === 3;
+// Presentation-only markup: hidden from assistive tech, or our own chrome (a
+// callout's tone label, a toggle's fallback name). Copied from a rendered page,
+// it is not content — skipped with its subtree.
+const isChrome = (el: Element): boolean =>
+  el.getAttribute('aria-hidden') === 'true' || el.hasAttribute('data-rich-text-chrome');
 
 // Recursion cap over DOM nesting (parse5/jsdom don't bound depth; a browser's
 // DOMParser does at 512, but fromHtml may run in Node). Past it, a subtree is
@@ -109,7 +114,7 @@ function flatText(root: Node): string {
   while (stack.length) {
     const n = stack.pop()!;
     if (isText(n)) out += n.nodeValue ?? '';
-    else if (n === root || (isElement(n) && !DROP_TAGS.has(n.tagName))) {
+    else if (n === root || (isElement(n) && !DROP_TAGS.has(n.tagName) && !isChrome(n))) {
       for (let c = n.lastChild; c; c = c.previousSibling) stack.push(c);
     }
   }
@@ -197,7 +202,7 @@ function walkInline(node: Node, marks: Mark[], segments: Inline[][], d = 0): voi
     return;
   }
   if (!isElement(node)) return;
-  if (DROP_TAGS.has(node.tagName)) return;
+  if (DROP_TAGS.has(node.tagName) || isChrome(node)) return;
   if (node.tagName === 'BR') {
     segments.push([]);
     return;
@@ -370,6 +375,15 @@ function emitBlock(el: HTMLElement, out: Block[], listDepth: number, d: number):
     emitContainer(block, el, out, d, summary);
     return;
   }
+  // The editor's own toggle markup (`div[data-container-id]`: chevron, summary
+  // `<p>`, body `<div>`), from a native copy out of an editor.
+  if (tag === 'DIV' && el.hasAttribute('data-container-id')) {
+    const summary = Array.from(el.children).find((c) => c.tagName === 'P');
+    const segments: Inline[][] = [[]];
+    if (summary) walkInline(summary, [], segments, d + 1);
+    emitContainer(blockFrom('toggle', trimSegment(segments.flat())), el, out, d, summary);
+    return;
+  }
   // Unknown block container (incl. a stray <summary>) → unwrap.
   collectBlocks(el, out, listDepth, undefined, d + 1);
 }
@@ -460,7 +474,7 @@ function collectBlocks(
       out.push({ id: nextId(), type: 'divider', inlines: [{ text: '', marks: [] }] });
       continue;
     }
-    if (DROP_TAGS.has(child.tagName)) continue;
+    if (DROP_TAGS.has(child.tagName) || isChrome(child)) continue;
     if (BLOCK_TAGS.has(child.tagName)) {
       flush();
       emitBlock(child, out, listDepth, d);
@@ -475,7 +489,9 @@ function collectBlocks(
  * Parse an HTML string into a `RichDoc`. Recognized tags map to blocks/marks; an
  * inline-CSS subset (font-weight/style/text-decoration) recovers Word/Docs
  * formatting; `<aside>` (ours, generic → info) and GitHub alert markup become
- * callouts, `<details>` becomes a toggle (children get `parent`); unknown
+ * callouts, `<details>` (and the editor's own toggle markup) becomes a toggle
+ * (children get `parent`); `aria-hidden` and rendered chrome (a callout's tone
+ * label) are skipped; unknown
  * containers unwrap (text kept); script/style/table/etc. are dropped. Hrefs are sanitized via `safeHref`. Requires a DOM environment.
  *
  * @example

@@ -541,12 +541,13 @@ function renderContainer(block: Block, body: ReactNode[], opts: ResolvedOptions)
   }
   if (block.type === 'callout') {
     const tone = calloutTone(block.tone);
-    return opts.editable ? (
-      <aside key={block.id} data-container-id={block.id} data-tone={tone}>
-        {body}
-      </aside>
-    ) : (
-      <RichTextCallout key={block.id} tone={tone} icon={calloutIcon(block.icon)}>
+    return (
+      <RichTextCallout
+        key={block.id}
+        tone={tone}
+        icon={calloutIcon(block.icon)}
+        containerId={opts.editable ? block.id : undefined}
+      >
         {body}
       </RichTextCallout>
     );
@@ -558,9 +559,17 @@ function renderContainer(block: Block, body: ReactNode[], opts: ResolvedOptions)
     return (
       <div key={block.id} data-container-id={block.id}>
         {opts.onToggleOpen && (
-          <ToggleChevron id={block.id} bodyId={bodyId} open={open} onToggle={opts.onToggleOpen} />
+          <ToggleChevron
+            id={block.id}
+            bodyId={bodyId}
+            summaryId={labelId(block, opts)}
+            open={open}
+            onToggle={opts.onToggleOpen}
+          />
         )}
-        <p data-block-id={block.id}>{blockContent(block, opts)}</p>
+        <p data-block-id={block.id} id={labelId(block, opts)}>
+          {blockContent(block, opts)}
+        </p>
         <div id={bodyId} hidden={!open || undefined}>
           {body}
         </div>
@@ -576,16 +585,19 @@ function renderContainer(block: Block, body: ReactNode[], opts: ResolvedOptions)
 }
 
 // Editable toggle chevron: a non-editable island beside the summary (so caret
-// offsets skip it). pointerdown preventDefault: a click opens/closes without
-// moving the editor's caret or focus.
+// offsets skip it), described by the summary so each "Expand" says which toggle.
+// pointerdown preventDefault: a click opens/closes without moving the editor's
+// caret or focus.
 function ToggleChevron({
   id,
   bodyId,
+  summaryId,
   open,
   onToggle,
 }: {
   id: string;
   bodyId: string;
+  summaryId: string;
   open: boolean;
   onToggle: (blockId: string, open: boolean) => void;
 }) {
@@ -596,6 +608,7 @@ function ToggleChevron({
         type="button"
         aria-expanded={open}
         aria-controls={bodyId}
+        aria-describedby={summaryId}
         aria-label={t(open ? 'richTextEditor.toggleCollapse' : 'richTextEditor.toggleExpand')}
         onPointerDown={(e) => e.preventDefault()}
         onClick={() => onToggle(id, !open)}
@@ -615,7 +628,7 @@ function ToggleSummary({ block, opts }: { block: Block; opts: ResolvedOptions })
     <summary>
       <ChevronRight size={16} aria-hidden="true" data-toggle-chevron="" />
       {runsLength(block.inlines) === 0 ? (
-        <VisuallyHidden>{t('richText.toggleUntitled')}</VisuallyHidden>
+        <VisuallyHidden data-rich-text-chrome="">{t('richText.toggleUntitled')}</VisuallyHidden>
       ) : (
         renderInlines(block.inlines, {
           ...opts,

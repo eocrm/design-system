@@ -20,6 +20,7 @@ import {
   runExitContainer,
 } from './commands';
 import { createBlock } from '../RichText/engine/model';
+import { MAX_CONTAINER_DEPTH } from '../RichText/engine/containers';
 import type { RichDoc, Range, Inline } from '../RichText/engine/model';
 
 const at = (blockId: string, offset: number) => ({ blockId, offset });
@@ -488,6 +489,24 @@ describe('container commands', () => {
       expect(runWrap(d, caret('nope', 0), 'callout').doc).toBe(d);
     });
 
+    it('refuses a wrap that would nest past MAX_CONTAINER_DEPTH (18 wraps → depth stays 16)', () => {
+      let d: RichDoc = { blocks: [p('a', 'x')] };
+      const before: RichDoc[] = [];
+      for (let i = 0; i < 18; i += 1) {
+        before.push(d);
+        d = runWrap(d, caret('a', 0), 'callout').doc;
+      }
+      // Stored chain above `a`, read without the engine's cap.
+      const parentOf = new Map(d.blocks.map((b) => [b.id, b.parent]));
+      let depth = 0;
+      for (let q = parentOf.get('a'); q !== undefined && depth < 100; q = parentOf.get(q))
+        depth += 1;
+      expect(depth).toBe(MAX_CONTAINER_DEPTH);
+      expect(d).toBe(before[17]); // wraps 17 and 18 were no-ops (same ref)
+      // A toggle wrap at the cap (its summary's body would sit at depth 17) is refused too.
+      expect(runWrap(d, caret('a', 0), 'toggle').doc).toBe(d);
+    });
+
     it('never wraps a void-only selection awkwardly: a divider is wrapped like any block', () => {
       const d: RichDoc = { blocks: [createBlock('divider', '', { id: 'd' }), p('a', 'a')] };
       const r = runWrap(d, caret('d', 0), 'callout');
@@ -613,17 +632,62 @@ describe('container commands', () => {
     });
     it('Backspace elsewhere is not a container edit', () => {
       const d: RichDoc = {
-        blocks: [
-          callout('c'),
-          p('e', '', 'c'),
-          p('a', 'a', 'c'),
-          toggle('t', ''),
-          p('k', 'k', 't'),
-        ],
+        blocks: [p('x', 'x'), callout('c'), p('e', '', 'c'), p('a', 'a', 'c')],
       };
-      expect(runContainerBackspace(d, caret('e', 0))).toBeNull(); // not the only child
-      expect(runContainerBackspace(d, caret('t', 0))).toBeNull(); // body not empty
-      expect(runContainerBackspace(d, caret('a', 0))).toBeNull();
+      expect(runContainerBackspace(d, caret('a', 0))).toBeNull(); // not the first child
+      expect(runContainerBackspace(d, caret('x', 0))).toBeNull(); // top level
+      expect(runContainerBackspace(d, caret('e', 1))).toBeNull(); // not at offset 0
+    });
+    it('Backspace at the start of a toggle summary unwraps it (summary → paragraph, body lifted)', () => {
+      for (const summary of ['Sum', '']) {
+        const d: RichDoc = {
+          blocks: [callout('o'), toggle('t', summary, 'o'), p('k', 'k', 't'), p('z', 'z', 'o')],
+        };
+        const r = runContainerBackspace(d, caret('t', 0))!;
+        expect(shape(r.doc)).toEqual([
+          ['o', 'callout', undefined],
+          ['t', 'paragraph', 'o'],
+          ['k', 'paragraph', 'o'],
+          ['z', 'paragraph', 'o'],
+        ]);
+        expect(r.selection).toEqual(caret('t', 0));
+      }
+    });
+    it("Backspace at the start of a container's first child lifts that unit out above it", () => {
+      const flat: RichDoc = { blocks: [callout('c'), p('a', 'a', 'c'), p('b', 'b', 'c')] };
+      const r = runContainerBackspace(flat, caret('a', 0))!;
+      expect(shape(r.doc)).toEqual([
+        ['a', 'paragraph', undefined],
+        ['c', 'callout', undefined],
+        ['b', 'paragraph', 'c'],
+      ]);
+      expect(r.selection).toEqual(caret('a', 0));
+      // Nested: one level out, into the enclosing container; a toggle body works the same.
+      const nested: RichDoc = {
+        blocks: [callout('o'), toggle('t', 'S', 'o'), p('a', 'a', 't'), p('b', 'b', 't')],
+      };
+      expect(shape(runContainerBackspace(nested, caret('a', 0))!.doc)).toEqual([
+        ['o', 'callout', undefined],
+        ['a', 'paragraph', 'o'],
+        ['t', 'toggle', 'o'],
+        ['b', 'paragraph', 't'],
+      ]);
+      // An empty first child with siblings lifts too.
+      const empty: RichDoc = { blocks: [callout('c'), p('e', '', 'c'), p('b', 'b', 'c')] };
+      expect(shape(runContainerBackspace(empty, caret('e', 0))!.doc)[0]).toEqual([
+        'e',
+        'paragraph',
+        undefined,
+      ]);
+    });
+    it("Backspace at the start of a callout's only (non-empty) child unwraps the callout", () => {
+      const d: RichDoc = { blocks: [callout('c'), p('a', 'a', 'c'), p('x', 'x')] };
+      const r = runContainerBackspace(d, caret('a', 0))!;
+      expect(shape(r.doc)).toEqual([
+        ['a', 'paragraph', undefined],
+        ['x', 'paragraph', undefined],
+      ]);
+      expect(r.selection).toEqual(caret('a', 0));
     });
   });
 });

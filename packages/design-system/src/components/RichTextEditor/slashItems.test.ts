@@ -261,3 +261,57 @@ describe('applySlashItem insertBlocks gating', () => {
     expect(result.doc.blocks.map((b) => b.type)).toEqual(['callout', 'paragraph']);
   });
 });
+
+describe('applySlashItem insertBlocks containers', () => {
+  const box = (id: string, parent?: string) => createBlock('callout', '', { id, parent });
+  it('a chained insertBlocks lands after the previously inserted container, not inside it', () => {
+    const doc: RichDoc = { blocks: [createBlock('paragraph', '/t', { id: 'k' })] };
+    const tpl: SlashItem = {
+      id: 'tpl',
+      group: 'advanced',
+      label: 'T',
+      run: (api) => {
+        api.insertBlocks([
+          box('cc'),
+          createBlock('paragraph', 'inside', { id: 'ii', parent: 'cc' }),
+        ]);
+        api.insertBlocks([createBlock('paragraph', 'after', { id: 'aa' })]);
+      },
+    };
+    const { result } = applySlashItem(
+      doc,
+      { blockId: 'k', from: 0, to: 2, enabled: { callout: true } },
+      tpl,
+    );
+    const [c, inside, after] = result.doc.blocks;
+    expect(result.doc.blocks.map((b) => b.type)).toEqual(['callout', 'paragraph', 'paragraph']);
+    expect(inside.parent).toBe(c.id);
+    expect(after.parent).toBeUndefined();
+    expect(result.selection.focus).toEqual({ blockId: after.id, offset: 5 });
+  });
+  it('flattens inserted containers that would nest past MAX_CONTAINER_DEPTH', () => {
+    const blocks: RichDoc['blocks'] = [];
+    for (let i = 0; i < 16; i += 1) blocks.push(box(`c${i}`, i ? `c${i - 1}` : undefined));
+    blocks.push(createBlock('paragraph', 'x /t', { id: 'k', parent: 'c15' }));
+    const tpl: SlashItem = {
+      id: 'tpl',
+      group: 'advanced',
+      label: 'T',
+      run: (api) =>
+        api.insertBlocks([
+          box('cc'),
+          createBlock('paragraph', 'inside', { id: 'ii', parent: 'cc' }),
+        ]),
+    };
+    const { result } = applySlashItem(
+      { blocks },
+      { blockId: 'k', from: 2, to: 4, enabled: { callout: true } },
+      tpl,
+    );
+    const tail = result.doc.blocks.slice(16);
+    expect(tail.map((b) => [b.type, b.parent, b.inlines[0].text])).toEqual([
+      ['paragraph', 'c15', 'x '],
+      ['paragraph', 'c15', 'inside'],
+    ]);
+  });
+});

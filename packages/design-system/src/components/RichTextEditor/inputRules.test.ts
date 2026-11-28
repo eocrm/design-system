@@ -167,3 +167,14 @@ describe('toggle input rule (">> ")', () => {
     });
   });
 });
+
+describe('toggle input rule at the nesting cap', () => {
+  it('">> " in a paragraph at MAX_CONTAINER_DEPTH is refused (doc unchanged, same ref)', () => {
+    const blocks: RichDoc['blocks'] = [];
+    for (let i = 0; i < 16; i += 1)
+      blocks.push(createBlock('callout', '', { id: `c${i}`, parent: i ? `c${i - 1}` : undefined }));
+    blocks.push(createBlock('paragraph', '>>T', { id: 'a', parent: 'c15' }));
+    const doc: RichDoc = { blocks };
+    expect(applyBlockRule(doc, 'a', { change: { type: 'toggle' }, markerLen: 2 }).doc).toBe(doc);
+  });
+});

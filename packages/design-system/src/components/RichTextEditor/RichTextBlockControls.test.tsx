@@ -256,8 +256,11 @@ describe('containers', () => {
         <div ref={rootRef} style={rtl ? { direction: 'rtl' } : undefined}>
           <p data-block-id="y">y</p>
           <aside data-container-id="c">
-            <p data-block-id="a">a</p>
-            <p data-block-id="b">b</p>
+            <span data-callout-icon="" />
+            <div data-callout-body="">
+              <p data-block-id="a">a</p>
+              <p data-block-id="b">b</p>
+            </div>
           </aside>
           <p data-block-id="x">x</p>
           <RichTextBlockControls

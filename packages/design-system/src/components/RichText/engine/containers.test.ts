@@ -6,7 +6,6 @@ import {
   subtreeEnd,
   childRange,
   parentChain,
-  wrapInContainer,
   unwrapContainer,
   degradeContainers,
   resolveTree,
@@ -107,26 +106,6 @@ describe('subtreeEnd / childRange / parentChain', () => {
     expect(parentChain(n, 'y')).toEqual(['t', 'c']);
     expect(parentChain(n, 'x')).toEqual([]);
     expect(parentChain(n, 'missing')).toEqual([]);
-  });
-});
-
-describe('wrapInContainer', () => {
-  it('inserts the container before the range and adopts its top-level blocks', () => {
-    const d = doc(b('paragraph', 'p'), b('paragraph', 'q'), b('paragraph', 'r'));
-    const r = wrapInContainer(d, 0, 2, b('callout', 'k'));
-    expect(ids(r)).toEqual(['k', 'p', 'q', 'r']);
-    expect(parents(r)).toEqual([undefined, 'k', 'k', undefined]);
-  });
-  it('keeps inner structure and nests under the range parent', () => {
-    const d = doc(
-      b('callout', 'c'),
-      b('toggle', 't', 'c'),
-      b('paragraph', 'y', 't'),
-      b('paragraph', 'z', 'c'),
-    );
-    const r = wrapInContainer(d, 1, 3, b('toggle', 'k'));
-    expect(ids(r)).toEqual(['c', 'k', 't', 'y', 'z']);
-    expect(parents(r)).toEqual([undefined, 'c', 'k', 't', 'c']);
   });
 });
 

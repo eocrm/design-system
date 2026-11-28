@@ -14,6 +14,7 @@ import {
 import { blockLength, findBlockIndex } from '../RichText/engine/position';
 import { deleteRange, setBlockType } from '../RichText/engine/transforms';
 import {
+  capContainerDepth,
   degradeContainers,
   isContainer,
   resolveTree,
@@ -71,7 +72,9 @@ export interface SlashApi {
    * empty text block, it is replaced. Ids are reassigned via createBlockId, and
    * `parent` refs between the inserted blocks follow them; the rest join the
    * block's container, if any. A container type the editor hasn't enabled
-   * (`blocks` prop) degrades to its text, like a paste.
+   * (`blocks` prop), or one that would nest deeper than 16, degrades to its
+   * text, like a paste. A later call inserts after the previous call's blocks
+   * (after a container's whole body, never inside it).
    */
   insertBlocks(blocks: Block[]): void;
   /** Open the editor's upload picker (only when `upload` is set). */
@@ -269,7 +272,7 @@ export function applySlashItem(
     focus: { blockId, offset: ctx.to },
   });
   let upload: 'image' | 'file' | null = null;
-  // insertBlocks chains: later calls insert after the previous call's last block.
+  // insertBlocks chains: later calls insert after the previous call's blocks.
   let after = blockId;
   const at = (id: string, offset: number) => {
     const p = { blockId: id, offset };
@@ -300,9 +303,14 @@ export function applySlashItem(
       // level joins the anchor block's container (if any).
       // A container type the editor can't create degrades to its text first
       // (gating), so its lifted blocks get the same remapping below.
-      const gated = degradeContainers({ blocks }, ctx.enabled ?? {}).blocks;
+      // Containers that would nest past the cap are flattened the same way.
+      const tree = resolveTree(list);
+      const gated = capContainerDepth(
+        degradeContainers({ blocks }, ctx.enabled ?? {}),
+        tree.depth[idx],
+      ).blocks;
       const ids = new Map(gated.map((b) => [b.id, nextId()]));
-      const level = resolveTree(list).parent[idx];
+      const level = tree.parent[idx];
       const fresh = gated.map((b) =>
         withParent(
           { ...b, id: ids.get(b.id)! },
@@ -327,7 +335,8 @@ export function applySlashItem(
         },
         selection: at(last.id, blockLength(last)),
       };
-      after = last.id;
+      // The next call goes after this one's last top-level block (and its subtree).
+      after = [...fresh].reverse().find((b) => b.parent === level)!.id;
     },
     openUpload(kind) {
       upload = kind;

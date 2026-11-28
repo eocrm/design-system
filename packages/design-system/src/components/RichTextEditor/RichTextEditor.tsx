@@ -66,6 +66,7 @@ import {
 } from './slashItems';
 import type { MentionItem, MentionsConfig } from './mentions';
 import { fromHtml } from '../RichText/engine/fromHtml';
+import { toHtml } from '../RichText/engine/toHtml';
 import { hasMark, withMark, withoutMark } from '../RichText/engine/marks';
 import { useTranslation } from '../../i18n';
 import { useFloatingSurface } from '../_internal/overlay';
@@ -102,6 +103,8 @@ import {
   runExitContainer,
   runSetCalloutTone,
   runSetCalloutIcon,
+  runContainerBackspace,
+  selectionSlice,
   CODE_EXCLUDED_MARKS,
   applyExactMarks,
 } from './commands';
@@ -865,8 +868,9 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
 
     // Toggle open state: per view, never in the doc (a sync layer must not share
     // it). Each toggle's starting state is fixed the first time this editor
-    // renders it — its `defaultOpen` when it came from outside (initial value, a
-    // peer), open when this editor's own edit created it; clicks override it.
+    // sees it — open when one of this editor's own edits created it (marked in
+    // `emit`, by id, so a consumer that re-derives `value` keeps it), else its
+    // `defaultOpen` (initial value, a peer); clicks override it.
     const toggleDefaultsRef = useRef(new Map<string, boolean>());
     const [toggleOpenState, setToggleOpenState] = useState<ReadonlyMap<string, boolean>>(
       () => new Map(),
@@ -877,19 +881,25 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       (id: string) => toggleOpenState.get(id) ?? toggleDefaultsRef.current.get(id) ?? true,
       [toggleOpenState],
     );
+    // The same, read through refs (for event handlers).
+    const toggleOpenNow = useCallback(
+      (id: string) => toggleOpenRef.current.get(id) ?? toggleDefaultsRef.current.get(id) ?? true,
+      [],
+    );
     // Open every closed toggle around `blockId` so a caret placed there is visible
     // (Enter at the end of a closed toggle's summary goes into its body).
-    const revealBlock = useCallback((doc: RichDoc, blockId: string) => {
-      const isOpen = (id: string) =>
-        toggleOpenRef.current.get(id) ?? toggleDefaultsRef.current.get(id) ?? true;
-      const closed = parentChain(doc, blockId).filter((id) => !isOpen(id));
-      if (closed.length === 0) return;
-      setToggleOpenState((m) => {
-        const next = new Map(m);
-        for (const id of closed) next.set(id, true);
-        return next;
-      });
-    }, []);
+    const revealBlock = useCallback(
+      (doc: RichDoc, blockId: string) => {
+        const closed = parentChain(doc, blockId).filter((id) => !toggleOpenNow(id));
+        if (closed.length === 0) return;
+        setToggleOpenState((m) => {
+          const next = new Map(m);
+          for (const id of closed) next.set(id, true);
+          return next;
+        });
+      },
+      [toggleOpenNow],
+    );
 
     // Every commit path calls this FIRST — before writing pendingSelectionRef —
     // since a rollback also drops the refused edit's pending caret.
@@ -907,6 +917,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
 
     const emit = useCallback((doc: RichDoc, prevHistory: History) => {
       const before = latest.current.value;
+      // Toggles this edit created (incl. an undo bringing one back) start open.
+      const had = new Set(before.blocks.filter((b) => b.type === 'toggle').map((b) => b.id));
+      for (const b of doc.blocks)
+        if (b.type === 'toggle' && !had.has(b.id) && !toggleDefaultsRef.current.has(b.id))
+          toggleDefaultsRef.current.set(b.id, true);
       liveDocRef.current = doc;
       emittedRef.current = doc;
       try {
@@ -1483,10 +1498,12 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           if (block && (ruleTrigger === ' ' || range.anchor.offset === text.length)) {
             const before = text.slice(0, range.anchor.offset);
             const match = matchBlockRule(block.type, before, ruleTrigger, latest.current.enabled);
-            if (match) {
+            const applied = match && applyBlockRule(doc, block.id, match);
+            // A refused rule (same doc) lets the key through as typed text.
+            if (applied && applied.doc !== doc) {
               e.preventDefault();
               clearPendingMarks();
-              commit(applyBlockRule(doc, block.id, match), 'other');
+              commit(applied, 'other');
               return;
             }
           }
@@ -1553,6 +1570,16 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             return;
           }
         }
+        // Backspace at a container edge restructures (unwrap / lift out): its own
+        // 'other' step, never merged into a run of deletes.
+        if (/^delete(Content|Word)Backward$/.test(e.inputType) && isCollapsed(range)) {
+          const edge = runContainerBackspace(doc, range);
+          if (edge) {
+            e.preventDefault();
+            commit(edge, 'other');
+            return;
+          }
+        }
         // Pending marks: a mark toggled at a collapsed caret applies to the next
         // text typed at that same caret (takePendingAt drops it anywhere else).
         const pend = takePendingAt(range.anchor);
@@ -1572,9 +1599,16 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         e.preventDefault();
         if (result.doc === doc) {
           // Caret-only result (Backspace right after a container moves the caret
-          // into it): no edit to commit, just the move.
-          revealBlock(doc, result.selection.focus.blockId);
-          writeSelection(root, result.selection);
+          // into it): no edit to commit, just the move. Backspace never opens a
+          // collapsed toggle: the caret stops at the end of its summary instead.
+          let to = result.selection;
+          const closed = /Backward$/.test(e.inputType)
+            ? parentChain(doc, to.focus.blockId).filter((id) => !toggleOpenNow(id))
+            : [];
+          const outer = doc.blocks.find((b) => b.id === closed[closed.length - 1]);
+          if (outer) to = collapsedRange(outer.id, blockLength(outer));
+          else revealBlock(doc, to.focus.blockId);
+          writeSelection(root, to);
           return;
         }
         const kind: EditKind =
@@ -1589,7 +1623,16 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       };
       root.addEventListener('beforeinput', onBeforeInput);
       return () => root.removeEventListener('beforeinput', onBeforeInput);
-    }, [commit, onUndo, onRedo, takePendingAt, clearPendingMarks, applyVoidDelete, revealBlock]);
+    }, [
+      commit,
+      onUndo,
+      onRedo,
+      takePendingAt,
+      clearPendingMarks,
+      applyVoidDelete,
+      revealBlock,
+      toggleOpenNow,
+    ]);
 
     // Rich paste: when the clipboard carries HTML, parse it into the model and
     // splice it at the selection. No usable HTML → if autolink is on and the
@@ -1668,6 +1711,32 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       root.addEventListener('paste', onPaste);
       return () => root.removeEventListener('paste', onPaste);
     }, [commit]);
+
+    // Copy / cut: the clipboard gets the selected slice of the MODEL (toHtml + plain
+    // text), not the editable DOM (chevrons, icons, hidden labels), so containers
+    // round-trip and a collapsed toggle's hidden body comes along. Cut then deletes
+    // the selection as one 'delete' step. A collapsed selection is left native.
+    useEffect(() => {
+      const root = rootRef.current;
+      if (!root) return;
+      const onCopy = (e: ClipboardEvent) => {
+        const range = readSelection(root);
+        if (!range || isCollapsed(range) || !e.clipboardData) return;
+        const doc = latest.current.value;
+        const slice = selectionSlice(doc, range, (id) => !toggleOpenNow(id));
+        if (!slice.doc.blocks.length) return;
+        e.preventDefault();
+        e.clipboardData.setData('text/html', toHtml(slice.doc));
+        e.clipboardData.setData('text/plain', slice.text);
+        if (e.type === 'cut' && !latest.current.readOnly) commit(deleteRange(doc, range), 'delete');
+      };
+      root.addEventListener('copy', onCopy);
+      root.addEventListener('cut', onCopy);
+      return () => {
+        root.removeEventListener('copy', onCopy);
+        root.removeEventListener('cut', onCopy);
+      };
+    }, [commit, toggleOpenNow]);
 
     useEffect(() => {
       if (autoFocus) rootRef.current?.focus();
@@ -2072,6 +2141,18 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         // gets the same new state: the inverse of the first item's. Never while a
         // menu is open (the menu owns Enter there).
         if (mod && !e.shiftKey && !e.altKey && e.key === 'Enter' && !slash.open && !mention.open) {
+          // In a toggle summary it opens / closes the toggle (view state, no edit).
+          const summary =
+            range.anchor.blockId === range.focus.blockId
+              ? value.blocks.find((b) => b.id === range.anchor.blockId)
+              : undefined;
+          if (summary?.type === 'toggle') {
+            e.preventDefault();
+            e.stopPropagation();
+            const open = !toggleOpenNow(summary.id);
+            setToggleOpenState((m) => new Map(m).set(summary.id, open));
+            return;
+          }
           const a = value.blocks.findIndex((b) => b.id === range.anchor.blockId);
           const f = value.blocks.findIndex((b) => b.id === range.focus.blockId);
           const items = value.blocks
@@ -2144,6 +2225,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         takePendingAt,
         applyVoidDelete,
         setEscapeArmed,
+        toggleOpenNow,
       ],
     );
 
@@ -2589,10 +2671,14 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     const idPrefix = useId();
     const content = useMemo(() => {
       const defaults = toggleDefaultsRef.current;
+      const toggles = new Set<string>();
       for (const b of value.blocks) {
-        if (b.type === 'toggle' && !defaults.has(b.id))
-          defaults.set(b.id, value === emittedRef.current || b.defaultOpen === true);
+        if (b.type !== 'toggle') continue;
+        toggles.add(b.id);
+        if (!defaults.has(b.id)) defaults.set(b.id, b.defaultOpen === true);
       }
+      // Forget toggles that left the doc: a later one with the same id starts fresh.
+      for (const id of defaults.keys()) if (!toggles.has(id)) defaults.delete(id);
       return renderDoc(value, {
         editable: true,
         idPrefix,

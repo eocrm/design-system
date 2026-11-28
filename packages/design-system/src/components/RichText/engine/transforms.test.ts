@@ -13,7 +13,20 @@ import {
 } from './transforms';
 import { createBlock } from './model';
 import { runsText } from './inlines';
+import { MAX_CONTAINER_DEPTH } from './containers';
 import type { RichDoc, Range, Block } from './model';
+
+/** Deepest stored `parent` chain (containers above a block), read without the engine's cap. */
+const maxStoredDepth = (d: RichDoc) => {
+  const parentOf = new Map(d.blocks.map((b) => [b.id, b.parent]));
+  return Math.max(
+    ...d.blocks.map((b) => {
+      let n = 0;
+      for (let q = b.parent; q !== undefined && n < 100; q = parentOf.get(q)) n += 1;
+      return n;
+    }),
+  );
+};
 
 const p = (text: string, id: string) => createBlock('paragraph', text, { id });
 const doc = (...texts: [string, string][]): RichDoc => ({
@@ -651,10 +664,59 @@ describe('container-aware transforms', () => {
       'paragraph',
       'callout',
       'paragraph',
+      'paragraph',
     ]);
     const fc = r.doc.blocks[4];
     expect(r.doc.blocks[5].parent).toBe(fc.id);
-    expect(texts(r.doc).slice(3)).toEqual(['x', '', 'f2']);
+    // The (empty) rest of the line stays its own block after the container, like after a void.
+    expect(texts(r.doc).slice(3)).toEqual(['x', '', 'f2', '']);
+    expect(r.doc.blocks[6].parent).toBeUndefined();
+  });
+  it('insertFragment ending inside a container keeps the rest of the line at the caret level', () => {
+    const d: RichDoc = { blocks: [blk('paragraph', 'x', undefined, 'abcdef')] };
+    const frag: RichDoc = { blocks: [blk('callout', 'fc'), blk('paragraph', 'n', 'fc', 'note')] };
+    const r = insertFragment(d, collapsedAt('x', 3), frag);
+    const [, fc, n, rest] = r.doc.blocks;
+    expect(r.doc.blocks.map((b) => b.type)).toEqual([
+      'paragraph',
+      'callout',
+      'paragraph',
+      'paragraph',
+    ]);
+    expect(texts(r.doc)).toEqual(['abc', '', 'note', 'def']);
+    expect(n.parent).toBe(fc.id);
+    expect(rest.parent).toBeUndefined();
+    expect(r.selection).toEqual(collapsedAt(rest.id, 0));
+  });
+  it('insertFragment ending inside a container in a toggle summary keeps the rest in the toggle body', () => {
+    const d: RichDoc = {
+      blocks: [blk('toggle', 't', undefined, 'summary'), blk('paragraph', 'k', 't')],
+    };
+    const frag: RichDoc = { blocks: [blk('callout', 'fc'), blk('paragraph', 'n', 'fc', 'note')] };
+    const r = insertFragment(d, collapsedAt('t', 3), frag);
+    const fc = r.doc.blocks[1];
+    expect(texts(r.doc)).toEqual(['sum', '', 'note', 'mary', 'k']);
+    expect(parents(r.doc)).toEqual([undefined, 't', fc.id, 't', 't']);
+  });
+  it('insertFragment flattens pasted containers that would nest past MAX_CONTAINER_DEPTH', () => {
+    // 15 nested callouts; the caret paragraph sits at depth 15.
+    const blocks: Block[] = [];
+    for (let i = 0; i < 15; i += 1)
+      blocks.push(blk('callout', `c${i}`, i ? `c${i - 1}` : undefined));
+    blocks.push(blk('paragraph', 'x', 'c14', 'xy'));
+    const frag: RichDoc = {
+      blocks: [
+        blk('paragraph', 'f0'),
+        blk('callout', 'fa'),
+        blk('callout', 'fb', 'fa'),
+        blk('paragraph', 'f1', 'fb'),
+      ],
+    };
+    const r = insertFragment({ blocks }, collapsedAt('x', 1), frag);
+    expect(maxStoredDepth(r.doc)).toBeLessThanOrEqual(MAX_CONTAINER_DEPTH);
+    // Text survives; `fa` fits (its children land at depth 16), `fb` is flattened into it.
+    expect(texts(r.doc).slice(15)).toEqual(['xf0', '', 'f1', 'y']);
+    expect(r.doc.blocks.filter((b) => b.type === 'callout')).toHaveLength(16);
   });
   it('setBlockType clears stray container-only fields', () => {
     const d: RichDoc = {

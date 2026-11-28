@@ -74,7 +74,8 @@ export function matchBlockRule(
  * type (composing `deleteRange` + `setBlockType`) — or, for a divider, insert one
  * at the block start (`runInsertDivider`: the divider lands before the block), or,
  * for a toggle, wrap it (`runWrap`: its remaining text becomes the summary).
- * Returns the `{ doc, selection }` commit payload with the caret at the block start.
+ * Returns the `{ doc, selection }` commit payload with the caret at the block start;
+ * the input `doc` itself (same ref) when a toggle would nest past the cap.
  */
 export function applyBlockRule(
   doc: RichDoc,
@@ -86,6 +87,12 @@ export function applyBlockRule(
     focus: { blockId, offset: match.markerLen },
   });
   if (match.change.type === 'divider') return runInsertDivider(stripped.doc, stripped.selection);
-  if (match.change.type === 'toggle') return runWrap(stripped.doc, stripped.selection, 'toggle');
+  if (match.change.type === 'toggle') {
+    const wrapped = runWrap(stripped.doc, stripped.selection, 'toggle');
+    // Refused (nesting cap): no rule at all — the marker and the space stay typed text.
+    return wrapped.doc === stripped.doc
+      ? { doc, selection: { anchor: { blockId, offset: 0 }, focus: { blockId, offset: 0 } } }
+      : wrapped;
+  }
   return setBlockType(stripped.doc, blockId, match.change);
 }

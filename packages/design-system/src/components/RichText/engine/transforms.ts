@@ -14,7 +14,14 @@ import {
 } from './position';
 import { isVoidBlock } from './attachment';
 import { isListItem } from './listDepths';
-import { isContainer, parentChain, resolveTree, subtreeEnd, withParent } from './containers';
+import {
+  capContainerDepth,
+  isContainer,
+  parentChain,
+  resolveTree,
+  subtreeEnd,
+  withParent,
+} from './containers';
 
 function collapsed(point: Point): Range {
   return collapsedRange(point.blockId, point.offset);
@@ -456,9 +463,11 @@ export function insertFragment(
   range: Range,
   fragment: RichDoc,
 ): { doc: RichDoc; selection: Range } {
-  const frag = fragment.blocks;
   const fragEmpty =
-    frag.length === 0 || (frag.length === 1 && !isVoidBlock(frag[0]) && blockLength(frag[0]) === 0);
+    fragment.blocks.length === 0 ||
+    (fragment.blocks.length === 1 &&
+      !isVoidBlock(fragment.blocks[0]) &&
+      blockLength(fragment.blocks[0]) === 0);
 
   const base = isCollapsed(range) ? { doc, selection: range } : deleteRange(doc, range);
   const caret = base.selection.anchor;
@@ -467,6 +476,11 @@ export function insertFragment(
   const idx = findBlockIndex(base.doc, caret.blockId);
   if (idx === -1) return { doc: base.doc, selection: collapsed(caret) };
   const B = base.doc.blocks[idx];
+  // Containers that would nest past the cap are flattened into the deepest one that fits.
+  const frag = capContainerDepth(
+    fragment,
+    resolveTree(base.doc.blocks).depth[idx] + (B.type === 'toggle' ? 1 : 0),
+  ).blocks;
   // Fresh ids for every fragment block, with `parent` remapped: internal refs →
   // the new ids, top-level blocks → the target's parent.
   const target = B.type === 'toggle' ? B.id : B.parent;
@@ -495,9 +509,11 @@ export function insertFragment(
   const first = frag[0];
   const last = frag[frag.length - 1];
   // Text is never merged into a void or a container: a leading one splits at the caret, a
-  // trailing void leaves the text after the caret as its own block after it.
+  // trailing void leaves the text after the caret as its own block after it. A last block
+  // inside a fragment container counts too: the rest of the line stays at the caret's level.
   const firstVoid = isVoidBlock(first) || isContainer(first);
-  const lastVoid = isVoidBlock(last) || isContainer(last);
+  const lastVoid =
+    isVoidBlock(last) || isContainer(last) || fragParent[frag.length - 1] !== undefined;
   if (frag.length === 1 && !firstVoid) {
     const merged = normalizeInlines([...left, ...first.inlines, ...right]);
     const offset = caret.offset + runsLength(first.inlines);

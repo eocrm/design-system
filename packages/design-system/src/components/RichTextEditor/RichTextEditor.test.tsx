@@ -3762,7 +3762,7 @@ describe('RichTextEditor containers — rendering, selection, toggle state (DS-1
       blocks: [callout('c'), p('a', 'Hi', 'c'), toggle('t', 'Sum'), p('k', 'kid', 't')],
     });
     expect(
-      editor.querySelector('aside[data-container-id="c"] > [data-block-id="a"]'),
+      editor.querySelector('aside[data-container-id="c"] > div > [data-block-id="a"]'),
     ).not.toBeNull();
     expect(editor.querySelector('[data-container-id="t"] [data-block-id="k"]')).not.toBeNull();
     editor.focus();
@@ -3804,7 +3804,7 @@ describe('RichTextEditor containers — rendering, selection, toggle state (DS-1
       { blocks: [callout('c'), p('x', 'after')] },
       { createBlockId: () => `new-${(n += 1)}` },
     );
-    const virtual = editor.querySelector('aside > p:not([data-block-id])')!;
+    const virtual = editor.querySelector('aside > div > p:not([data-block-id])')!;
     editor.focus();
     caretAt(virtual, 0);
     expect(readSelection(editor)).toBeNull(); // no model point until the user types
@@ -3836,14 +3836,14 @@ describe('RichTextEditor containers — rendering, selection, toggle state (DS-1
     // A stale DOM: the callout id no longer names a block in the model.
     editor.querySelector('aside')!.setAttribute('data-container-id', 'gone');
     editor.focus();
-    caretAt(editor.querySelector('aside > p')!, 0);
+    caretAt(editor.querySelector('aside > div > p')!, 0);
     expect(beforeInput(editor, 'insertText', 'Z').defaultPrevented).toBe(true);
     expect(docs).toHaveLength(0);
   });
 
   it('an IME composition in an empty container commits the composed text as its first child', () => {
     const { editor, docs } = setup({ blocks: [callout('c'), p('x', 'after')] });
-    const virtual = editor.querySelector<HTMLElement>('aside > p:not([data-block-id])')!;
+    const virtual = editor.querySelector<HTMLElement>('aside > div > p:not([data-block-id])')!;
     editor.focus();
     caretAt(virtual, 0);
     fireEvent.compositionStart(editor);
@@ -3856,7 +3856,7 @@ describe('RichTextEditor containers — rendering, selection, toggle state (DS-1
       inlines: [{ text: 'に' }],
     });
     // The DOM is the model again: one real child, no stray virtual paragraph.
-    expect(editor.querySelector('aside > p:not([data-block-id])')).toBeNull();
+    expect(editor.querySelector('aside > div > p:not([data-block-id])')).toBeNull();
     expect(editor.querySelector('aside')!.textContent).toBe('に');
   });
 
@@ -3876,7 +3876,7 @@ describe('RichTextEditor containers — rendering, selection, toggle state (DS-1
       return evt;
     }
     const cases = [
-      ['callout', () => ({ blocks: [callout('c'), p('x', 'after')] }), 'aside > p'],
+      ['callout', () => ({ blocks: [callout('c'), p('x', 'after')] }), 'aside > div > p'],
       [
         'toggle body',
         () => ({ blocks: [toggle('c', 'S', true), p('x', 'after')] }),
@@ -3908,7 +3908,7 @@ describe('RichTextEditor containers — rendering, selection, toggle state (DS-1
     it('a native insertFromDrop into an empty callout lands inside it', () => {
       const { editor, docs } = setup({ blocks: [callout('c')] });
       editor.focus();
-      caretAt(editor.querySelector('aside > p')!, 0);
+      caretAt(editor.querySelector('aside > div > p')!, 0);
       const evt = new Event('beforeinput', { bubbles: true, cancelable: true });
       Object.defineProperty(evt, 'inputType', { value: 'insertFromDrop' });
       Object.defineProperty(evt, 'data', { value: null });
@@ -3926,7 +3926,7 @@ describe('RichTextEditor containers — rendering, selection, toggle state (DS-1
   it('other input in an empty container is swallowed, never handed to the browser', () => {
     const { editor, docs } = setup({ blocks: [callout('c')] });
     editor.focus();
-    caretAt(editor.querySelector('aside > p')!, 0);
+    caretAt(editor.querySelector('aside > div > p')!, 0);
     expect(beforeInput(editor, 'deleteContentForward').defaultPrevented).toBe(true);
     expect(docs).toHaveLength(0);
   });
@@ -3934,7 +3934,7 @@ describe('RichTextEditor containers — rendering, selection, toggle state (DS-1
   it('Backspace in an empty callout removes it: one edit, caret in the paragraph left behind', () => {
     const { editor, docs } = setup({ blocks: [callout('c'), p('x', 'after')] });
     editor.focus();
-    caretAt(editor.querySelector('aside > p')!, 0);
+    caretAt(editor.querySelector('aside > div > p')!, 0);
     expect(beforeInput(editor, 'deleteContentBackward').defaultPrevented).toBe(true);
     expect(docs).toHaveLength(1);
     expect(docs[0].blocks.map((b) => [b.type, b.parent])).toEqual([
@@ -3958,7 +3958,7 @@ describe('RichTextEditor containers — rendering, selection, toggle state (DS-1
   it('Enter in an empty container exits: a paragraph after it holds the caret', () => {
     const { editor, docs } = setup({ blocks: [callout('c'), p('x', 'after')] });
     editor.focus();
-    caretAt(editor.querySelector('aside > p')!, 0);
+    caretAt(editor.querySelector('aside > div > p')!, 0);
     expect(beforeInput(editor, 'insertParagraph').defaultPrevented).toBe(true);
     expect(docs).toHaveLength(1);
     const [c, n, x] = docs[0].blocks;
