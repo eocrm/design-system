@@ -425,6 +425,21 @@ describe('table grid ops', () => {
     expect(ids(gone.doc)).toEqual(['x']);
     expect(gone.selection.anchor.blockId).toBe('x');
   });
+  it('P5: deleteRow / deleteColumn on a 100×100 table (the 10,000-cell cap) are fast', () => {
+    const n = 100; // 100 × 100 = MAX_TABLE_CELLS, the documented cap
+    const rows = Array.from({ length: n }, (_, i) => `r${i}`);
+    const cols = Array.from({ length: n }, (_, i) => `c${i}`);
+    const d = doc(
+      table('T', rows, cols),
+      ...rows.flatMap((r) => cols.map((c) => b('paragraph', `${r}-${c}`, 'T', `${r}:${c}`))),
+    );
+    const t0 = performance.now();
+    const r = deleteRow(d, 'T', 'r50');
+    const c = deleteColumn(d, 'T', 'c50');
+    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(r.doc.blocks.length).toBe(1 + n * (n - 1));
+    expect(c.doc.blocks.length).toBe(1 + n * (n - 1));
+  });
   it('unknown table id is a same-ref no-op', () => {
     const d = grid();
     expect(addRow(d, 'nope', 'r1', 'below').doc).toBe(d);

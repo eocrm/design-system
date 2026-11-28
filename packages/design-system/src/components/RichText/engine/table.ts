@@ -16,6 +16,7 @@ import {
   bodyOf,
   calloutCaret,
   cellCaret,
+  endIn,
   MIN_COLUMN_WIDTH,
   idList,
   isContainer,
@@ -183,11 +184,12 @@ export function addColumn(
 
 /** Table `found` with every direct child unit whose cell is in `drop` removed. */
 function withoutCells(doc: RichDoc, i: number, t: Block, drop: Set<string>): Block[] {
+  // One tree for the whole pass: per-child `subtreeEnd` re-resolved it (O(n²)).
   const tree = resolveTree(doc.blocks);
-  const end = subtreeEnd(doc, i);
+  const end = endIn(tree.depth, i);
   const blocks: Block[] = [...doc.blocks.slice(0, i), t];
   for (let k = i + 1; k < end; ) {
-    const e = subtreeEnd(doc, k);
+    const e = endIn(tree.depth, k);
     if (!(tree.parent[k] === t.id && drop.has(tree.cell[k] ?? '')))
       blocks.push(...doc.blocks.slice(k, e));
     k = e;

@@ -296,7 +296,7 @@ export function withBody(block: Block, body: Body): Block {
 }
 
 /** INTERNAL. Exclusive end of block `index`'s subtree, read from `depth`. */
-function endIn(depth: number[], index: number): number {
+export function endIn(depth: number[], index: number): number {
   let end = index + 1;
   while (end < depth.length && depth[end] > depth[index]) end += 1;
   return end;
