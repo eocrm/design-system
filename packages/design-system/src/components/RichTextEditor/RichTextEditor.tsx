@@ -887,7 +887,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     const cellDragRef = useRef(false);
     // The DOM selection a rectangle started from: shrinking back to one cell restores it.
     const preRectRef = useRef<{ a: Node; ao: number; f: Node; fo: number } | null>(null);
+    // Dropping a rectangle (any path) forgets its start selection, so a later one
+    // (a drag sets none: it falls back to its anchor cell) never restores a stale one.
     const setCellSel = useCallback((next: CellSelection | null) => {
+      if (!next) preRectRef.current = null;
       cellSelRef.current = next;
       setCellSelState(next);
     }, []);
@@ -902,10 +905,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             ? { a: s0.anchorNode, ao: s0.anchorOffset, f: s0.focusNode!, fo: s0.focusOffset }
             : null;
         const shrunk = one && !!cellSelRef.current;
+        const pre = preRectRef.current;
         setCellSel(one ? null : next);
         if (shrunk && root && next) {
           // Back to one cell: the selection it started from, else the anchor cell's end.
-          const pre = preRectRef.current;
           if (pre && root.contains(pre.a) && root.contains(pre.f))
             s0?.setBaseAndExtent(pre.a, pre.ao, pre.f, pre.fo);
           else {

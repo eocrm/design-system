@@ -157,6 +157,19 @@ describe('making a cell rectangle', () => {
     const s = document.getSelection()!;
     expect([s.anchorNode, s.anchorOffset]).toEqual([textNode(editor, 'a'), 2]);
   });
+  it('a drag rectangle shrunk to one cell never restores an older rectangle’s caret', () => {
+    const { editor } = setup(grid());
+    select(editor, 'a', 2);
+    key(editor, 'ArrowRight', { shiftKey: true });
+    key(editor, 'Escape');
+    drag(editor, 'b', 'a');
+    key(editor, 'ArrowRight', { shiftKey: true });
+    expect(selectedCells(editor)).toEqual([]);
+    // Not back at a:2 (the earlier Shift rectangle's start): in the drag's anchor cell.
+    expect(document.getSelection()!.anchorNode?.parentElement?.closest('[data-cell]')).toBe(
+      cellEl(editor, 'r1:c2'),
+    );
+  });
   it('Shift+Arrow at the last cell of a row clamps (no wrap to the next row)', () => {
     const { editor } = setup(grid());
     select(editor, 'b', 2);
