@@ -1186,6 +1186,8 @@ export interface Messages {
     toggleUntitled: string;
     /** Accessible name of a read-only table's horizontally scrolling, focusable region. */
     table: string;
+    /** Visually hidden name of a read-only table header cell with no text (never an unnamed header). */
+    tableEmptyHeader: string;
     /** Visually hidden label that opens a callout, so its tone is not carried by colour alone. */
     calloutTone: {
       /** `info` callout (GitHub alert NOTE). */

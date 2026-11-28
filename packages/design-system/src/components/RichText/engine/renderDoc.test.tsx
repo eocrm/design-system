@@ -1202,14 +1202,14 @@ describe('renderDoc — tables (DS-97)', () => {
     expect(container.querySelector('[role=region]')).toHaveAttribute('aria-label', 'Таблица');
   });
 
-  it('colWidths render as a colgroup of percentages; invalid or missing widths are blank', () => {
+  it('colWidths render as a colgroup of percentages; invalid or missing ones share the rest (as toHtml)', () => {
     const c = ro({
       blocks: [
         table('t', { colIds: ['c1', 'c2', 'c3'], colWidths: { c1: 0.25, c2: 2, gone: 0.5 } }),
       ],
     });
     const cols = [...c.querySelectorAll('colgroup > col')] as HTMLElement[];
-    expect(cols.map((col) => col.style.width)).toEqual(['25%', '', '']);
+    expect(cols.map((col) => col.style.width)).toEqual(['25%', '37.5%', '37.5%']);
     expect(ro({ blocks: [table('t')] }).querySelector('colgroup')).toBeNull();
   });
 
@@ -1268,11 +1268,51 @@ describe('renderDoc — tables (DS-97)', () => {
       ),
     ).toEqual(['TH:r1:c1', 'TH:r1:c2', 'TD:r2:c1', 'TD:r2:c2']);
     expect(c.querySelector('th')).toHaveAttribute('scope', 'col');
-    expect(c.querySelector('[data-cell="r1:c1"]')!.innerHTML).toBe('<p data-block-id="a">A</p>');
+    // Each cell's blocks sit in one body wrapper (the gap between them is its flex gap).
+    expect(c.querySelector('[data-cell="r1:c1"]')!.innerHTML).toBe(
+      '<div data-cell-body=""><p data-block-id="a">A</p></div>',
+    );
     // An empty cell: a virtual empty paragraph with no block anchor.
-    expect(c.querySelector('[data-cell="r1:c2"]')!.innerHTML).toBe('<p><br></p>');
+    expect(c.querySelector('[data-cell="r1:c2"]')!.innerHTML).toBe(
+      '<div data-cell-body=""><p><br></p></div>',
+    );
     // Not a region / Tab stop inside the editing surface.
     expect(c.querySelector('[role=region], [tabindex]')).toBeNull();
+  });
+
+  it('read-only: an empty header cell is still named (axe empty-table-header); body cells are not', () => {
+    const doc: RichDoc = {
+      blocks: [
+        table('t', { headerRow: true, colIds: ['c1', 'c2', 'c3'] }),
+        cellP('e', '', 'r1:c2'),
+        cellP('h', 'Name', 'r1:c3'),
+      ],
+    };
+    const c = ro(doc);
+    expect([...c.querySelectorAll('th')].map((th) => th.textContent)).toEqual([
+      'Empty column',
+      'Empty column',
+      'Name',
+    ]);
+    expect(c.querySelector('th [data-rich-text-chrome]')).not.toBeNull();
+    expect(c.querySelector('td [data-rich-text-chrome]')).toBeNull();
+    const ruC = render(
+      <I18nProvider locale="ru" messages={ru}>
+        {renderDoc(doc)}
+      </I18nProvider>,
+    ).container;
+    expect(ruC.querySelector('th')!.textContent).toBe('Пустой столбец');
+    // Editable: no placeholder text inside the editing surface.
+    expect(ed(doc).querySelector('[data-rich-text-chrome]')).toBeNull();
+  });
+
+  it('SCSS: every block after the first in a cell gets the same gap, surface blocks included', () => {
+    const scss = readFileSync(resolve(__dirname, '../_prose.scss'), 'utf8');
+    const body = scss.match(/:where\(\[data-cell-body\]\) \{[\s\S]*?\n {2}\}/)![0];
+    expect(body).toMatch(/display: flex;/);
+    expect(body).toMatch(/flex-direction: column;/);
+    expect(body).toMatch(/gap: var\(--rich-text-table-cell-gap\);/);
+    expect(scss).not.toMatch(/padding-block-start: var\(--rich-text-table-cell-gap\)/);
   });
 
   // Review Focus 4: jsdom has no layout, so the stylesheet carries the guarantee.

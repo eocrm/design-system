@@ -637,6 +637,7 @@ export const en: Messages = {
     checklistItem: 'Checklist item',
     toggleUntitled: 'Toggle',
     table: 'Table',
+    tableEmptyHeader: 'Empty column',
     calloutTone: {
       info: 'Note:',
       success: 'Tip:',

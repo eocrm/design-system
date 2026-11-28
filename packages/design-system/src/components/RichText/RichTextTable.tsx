@@ -3,17 +3,21 @@
 // the block's `rowIds` / `colIds`.
 import type { ReactNode } from 'react';
 import type { Block } from './engine/model';
-import { gridIds } from './engine/containers';
+import { colPercents, gridIds } from './engine/containers';
+import { VisuallyHidden } from '../VisuallyHidden';
 import { useTranslation } from '../../i18n';
 
-// Same reading as toHtml's colWidth: a fraction in (0, 1] as a CSS percentage.
-function colWidth(widths: unknown, col: string): string {
-  const v = widths && typeof widths === 'object' ? (widths as Record<string, unknown>)[col] : 0;
-  return typeof v === 'number' && v > 0 && v <= 1 ? `${+(v * 100).toFixed(2)}%` : '';
+/** INTERNAL. A rendered cell body; `empty` = no text content (an empty header still needs a name). */
+export interface RichTextTableCell {
+  body: ReactNode;
+  empty: boolean;
 }
 
 /**
- * INTERNAL. A table block; `cell(key)` renders cell `'<rowId>:<colId>'`'s body.
+ * INTERNAL. A table block; `cell(key)` renders cell `'<rowId>:<colId>'`'s body,
+ * placed in a `[data-cell-body]` wrapper (a flex column, so every block after
+ * the first gets the same gap). A read-only header cell with no text gets a
+ * visually hidden "Empty column" so it is never an unnamed header.
  * Read-only: the wrapper is a labelled, focusable `role="region"` (so a keyboard
  * user can scroll it); nothing for an empty grid. Editable: the
  * `data-container-id` / `data-table` box the editor maps selection through, with
@@ -25,22 +29,30 @@ export function RichTextTable({
   editable,
 }: {
   table: Block;
-  cell: (key: string) => ReactNode;
+  cell: (key: string) => RichTextTableCell;
   editable: boolean;
 }) {
   const t = useTranslation();
   // gridIds is capped (MAX_TABLE_*), so a hostile grid can't explode the DOM.
   const { rows, cols } = gridIds(table);
-  const widths = cols.map((c) => colWidth(table.colWidths, c));
+  const widths = colPercents(table.colWidths, cols);
   const head = table.headerRow === true ? rows.slice(0, 1) : [];
   const row = (r: string, th: boolean) => (
     <tr key={r}>
       {cols.map((c) => {
         const key = `${r}:${c}`;
         const Cell = th ? 'th' : 'td';
+        const { body, empty } = cell(key);
         return (
           <Cell key={c} scope={th ? 'col' : undefined} data-cell={editable ? key : undefined}>
-            {cell(key)}
+            <div data-cell-body="">
+              {body}
+              {th && empty && !editable && (
+                <VisuallyHidden data-rich-text-chrome="">
+                  {t('richText.tableEmptyHeader')}
+                </VisuallyHidden>
+              )}
+            </div>
           </Cell>
         );
       })}
@@ -49,10 +61,10 @@ export function RichTextTable({
   const grid =
     rows.length > 0 && cols.length > 0 ? (
       <table>
-        {widths.some(Boolean) && (
+        {widths.length > 0 && (
           <colgroup>
             {widths.map((w, k) => (
-              <col key={cols[k]} style={w ? { width: w } : undefined} />
+              <col key={cols[k]} style={{ width: w }} />
             ))}
           </colgroup>
         )}

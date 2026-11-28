@@ -35,9 +35,10 @@
 }
 
 // Editable toggle (DS-100/102): the chevron button sits beside the summary line,
-// the body below both. A closed body is `hidden` — the prose body rule sets
-// `display`, which would otherwise override the attribute.
-.root div[data-container-id] {
+// the body below both. Not the table box (`[data-table]`). A closed body is
+// `hidden` — the prose body rule sets `display`, which would otherwise override
+// the attribute.
+.root div[data-container-id]:not([data-table]) {
   display: grid;
   grid-template-areas:
     'chevron summary'

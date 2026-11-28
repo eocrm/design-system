@@ -256,11 +256,12 @@
     font-weight: var(--rich-text-table-header-font-weight);
   }
 
-  // A cell is a body: its blocks stack with a gap. A table cell can't be a flex
-  // column and margins are off-limits, so the gap is top padding — except on
-  // blocks that paint their own padded surface (callout, code), which then abut.
-  :where([data-table-scroll] :is(th, td) > * + *:not(aside, pre, [data-code-block])) {
-    padding-block-start: var(--rich-text-table-cell-gap);
+  // A cell's body (RichTextTable's wrapper): its blocks stack with one gap,
+  // surface blocks (callout, code) included.
+  :where([data-cell-body]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--rich-text-table-cell-gap);
   }
 
   @media (prefers-reduced-motion: reduce) {

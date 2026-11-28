@@ -647,6 +647,7 @@ export const ru: Messages = {
     checklistItem: 'Пункт чек-листа',
     toggleUntitled: 'Раскрывающийся блок',
     table: 'Таблица',
+    tableEmptyHeader: 'Пустой столбец',
     calloutTone: {
       info: 'Примечание:',
       success: 'Совет:',

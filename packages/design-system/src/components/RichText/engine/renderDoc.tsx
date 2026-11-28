@@ -22,7 +22,7 @@ import type { RenderMention } from './renderMention';
 import { RichTextAttachment, type RichTextImageActivateHandler } from '../RichTextAttachment';
 import { RichTextCodeBlock } from '../RichTextCodeBlock';
 import { RichTextCallout } from '../RichTextCallout';
-import { RichTextTable } from '../RichTextTable';
+import { RichTextTable, type RichTextTableCell } from '../RichTextTable';
 import { VisuallyHidden } from '../../VisuallyHidden';
 import { useTranslation } from '../../../i18n';
 
@@ -559,25 +559,39 @@ function renderRange(ctx: RenderCtx, start: number, end: number): ReactNode[] {
 // still groups. An empty cell: a virtual empty paragraph in the editor only.
 function renderTable(ctx: RenderCtx, index: number): ReactElement {
   const units = cellUnits(ctx.tree, index);
-  const cell = (key: string): ReactNode => {
+  const cell = (key: string): RichTextTableCell => {
     const idx = (units.get(key) ?? []).flatMap(([s, e]) =>
       Array.from({ length: e - s }, (_, k) => s + k),
     );
-    if (idx.length === 0)
-      return ctx.opts.editable ? (
-        <p>
-          <br />
-        </p>
-      ) : null;
     const pick = <T,>(v: T[]) => idx.map((k) => v[k]);
-    const tree = Object.fromEntries(
-      Object.entries(ctx.tree).map(([k, v]) => [k, pick(v as unknown[])]),
-    ) as unknown as Tree;
-    return renderRange(
-      { blocks: pick(ctx.blocks), eff: pick(ctx.eff), tree, opts: ctx.opts },
-      0,
-      idx.length,
+    const blocks = pick(ctx.blocks);
+    // No text: only text blocks, all empty (an image, callout label or toggle name is content).
+    const empty = blocks.every(
+      (b) => b.type !== 'attachment' && !isContainer(b) && runsLength(b.inlines) === 0,
     );
+    if (idx.length === 0)
+      return {
+        body: ctx.opts.editable ? (
+          <p>
+            <br />
+          </p>
+        ) : null,
+        empty,
+      };
+    const { tree } = ctx;
+    const sub: Tree = {
+      parent: pick(tree.parent),
+      depth: pick(tree.depth),
+      cell: pick(tree.cell),
+      hidden: pick(tree.hidden),
+      overflow: pick(tree.overflow),
+      body: pick(tree.body),
+      bodyCell: pick(tree.bodyCell),
+    };
+    return {
+      body: renderRange({ blocks, eff: pick(ctx.eff), tree: sub, opts: ctx.opts }, 0, idx.length),
+      empty,
+    };
   };
   const table = ctx.blocks[index];
   return <RichTextTable key={table.id} table={table} cell={cell} editable={ctx.opts.editable} />;

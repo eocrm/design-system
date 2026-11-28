@@ -96,6 +96,27 @@ export function gridIds(table: Block): { rows: string[]; cols: string[] } {
   return { rows: rows.slice(), cols: cols.slice() };
 }
 
+/** A stored column width (a fraction of the table), or undefined when invalid. */
+function colWidth(widths: unknown, col: string): number | undefined {
+  const v = widths && typeof widths === 'object' ? (widths as Record<string, unknown>)[col] : 0;
+  return typeof v === 'number' && v > 0 && v <= 1 ? v : undefined;
+}
+
+/**
+ * INTERNAL. Each column's width as a CSS percentage, or [] when none is valid. A missing /
+ * invalid one gets an equal share of what the valid ones leave (or their
+ * average when they leave nothing), so import keeps every column's width.
+ */
+export function colPercents(widths: unknown, cols: string[]): string[] {
+  const ws = cols.map((c) => colWidth(widths, c));
+  const known = ws.filter((w): w is number => w !== undefined);
+  if (known.length === 0) return [];
+  const sum = known.reduce((t, w) => t + w, 0);
+  const missing = cols.length - known.length;
+  const share = sum < 1 ? (1 - sum) / missing : sum / known.length;
+  return ws.map((w) => `${+((w ?? share) * 100).toFixed(2)}%`);
+}
+
 /** Each distinct string id of a stored list → its index among them (non-arrays read as empty). */
 function idIndex(v: unknown): Map<string, number> {
   const out = new Map<string, number>();
