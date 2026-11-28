@@ -1,7 +1,7 @@
 // RichTextTable.tsx — table chrome: a horizontally scrolling wrapper (a wide
 // table never widens the page) around a semantic <table>, rows × columns from
 // the block's `rowIds` / `colIds`.
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { Block } from './engine/model';
 import { MIN_COLUMN_WIDTH, colPercents, columnFractions, gridIds } from './engine/containers';
 import { VisuallyHidden } from '../VisuallyHidden';
@@ -22,20 +22,24 @@ export interface RichTextTableCell {
  * user can scroll it); nothing for an empty grid. Editable: the
  * `data-container-id` / `data-table` box the editor maps selection through, with
  * `data-cell` on every cell; `resizable` (an editable, not read-only editor)
- * adds a column-resize separator on each inner column border (the first row's
- * cell holds it; the table's own edge has none) — `contentEditable={false}`,
- * no text, so caret mapping never sees it. The editor handles its keys and drags.
+ * adds a column-resize separator on each inner column border (the table's own
+ * edge has none), beside the <table> in the scroll wrapper —
+ * `contentEditable={false}`, no text, so caret mapping never sees it; Tab stops
+ * only when `focusable` (the table holding the caret). The editor handles its
+ * keys and drags.
  */
 export function RichTextTable({
   table,
   cell,
   editable,
   resizable = false,
+  focusable = false,
 }: {
   table: Block;
   cell: (key: string) => RichTextTableCell;
   editable: boolean;
   resizable?: boolean;
+  focusable?: boolean;
 }) {
   const t = useTranslation();
   // gridIds is capped (MAX_TABLE_*), so a hostile grid can't explode the DOM.
@@ -45,23 +49,53 @@ export function RichTextTable({
   // Separator values: the column's share in whole percent (equal shares when
   // none is stored), within [10, 100 − 10 per other column].
   const now = resizable ? columnFractions(table).map((f) => Math.round(f * 100)) : [];
-  const handle = (k: number) =>
-    resizable && editable && k + 1 < cols.length ? (
-      <span
-        data-col-resize={cols[k]}
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={t('richTextEditor.tableResizeColumn')}
-        aria-valuenow={now[k]}
-        aria-valuemin={MIN_COLUMN_WIDTH * 100}
-        aria-valuemax={100 - MIN_COLUMN_WIDTH * 100 * (cols.length - 1)}
-        tabIndex={0}
-        contentEditable={false}
-      />
-    ) : null;
+  const handlesOn = resizable && editable && rows.length > 0 && cols.length > 1;
+  const handles = handlesOn
+    ? cols
+        .slice(0, -1)
+        .map((c, k) => (
+          <span
+            key={c}
+            data-col-resize={c}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={t('richTextEditor.tableResizeColumn', { n: k + 1 })}
+            aria-valuenow={now[k]}
+            aria-valuemin={MIN_COLUMN_WIDTH * 100}
+            aria-valuemax={100 - MIN_COLUMN_WIDTH * 100 * (cols.length - 1)}
+            tabIndex={focusable ? 0 : -1}
+            contentEditable={false}
+          />
+        ))
+    : null;
+  // Separators sit beside the <table> (never in a cell: they would join a
+  // header's name), each placed on its column's inline-end border, measured
+  // from the first row — physical `left` in the scroll wrapper's coordinates,
+  // so they scroll with the table. Re-measured every render and on reflow.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const place = useRef(() => {});
+  place.current = () => {
+    const box = scrollRef.current;
+    const tbl = box?.querySelector<HTMLElement>(':scope > table');
+    const row = tbl?.querySelector(':scope > * > tr');
+    if (!box || !tbl || !row) return;
+    const rtl = getComputedStyle(box).direction === 'rtl';
+    box.querySelectorAll<HTMLElement>(':scope > [data-col-resize]').forEach((h, k) => {
+      const c = row.children[k] as HTMLElement | undefined;
+      if (c) h.style.left = `${tbl.offsetLeft + c.offsetLeft + (rtl ? 0 : c.offsetWidth)}px`;
+    });
+  };
+  useLayoutEffect(() => place.current());
+  useLayoutEffect(() => {
+    const tbl = scrollRef.current?.querySelector(':scope > table');
+    if (!handlesOn || !tbl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => place.current());
+    ro.observe(tbl);
+    return () => ro.disconnect();
+  }, [handlesOn]);
   const row = (r: string, th: boolean) => (
     <tr key={r}>
-      {cols.map((c, k) => {
+      {cols.map((c) => {
         const key = `${r}:${c}`;
         const Cell = th ? 'th' : 'td';
         const { body, empty } = cell(key);
@@ -75,7 +109,6 @@ export function RichTextTable({
                 </VisuallyHidden>
               )}
             </div>
-            {r === rows[0] && handle(k)}
           </Cell>
         );
       })}
@@ -100,7 +133,10 @@ export function RichTextTable({
   if (editable)
     return (
       <div data-container-id={table.id} data-table="">
-        <div data-table-scroll="">{grid}</div>
+        <div data-table-scroll="" ref={scrollRef}>
+          {grid}
+          {handles}
+        </div>
       </div>
     );
   return (

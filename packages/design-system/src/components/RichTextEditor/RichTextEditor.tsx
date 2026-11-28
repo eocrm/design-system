@@ -608,21 +608,22 @@ function emptyContainerAtSelection(root: HTMLElement): EmptyBox | null {
   return node ? emptyContainerAt(root, node) : null;
 }
 
+/** Whether `el` lays out right-to-left. */
+const isRtl = (el: Element) => getComputedStyle(el).direction === 'rtl';
+
+/** The table cell holding the caret, and the table's reading direction. */
+type TableCaret = { tableId: string; cell: string; rtl: boolean };
+
 /** The table and cell holding the DOM selection's anchor (an empty cell's virtual paragraph too), or null. */
-function tableCaretAt(root: HTMLElement): { tableId: string; cell: string } | null {
+function tableCaretAt(root: HTMLElement): TableCaret | null {
   const cell = cellElementAt(root, root.ownerDocument.getSelection()?.anchorNode ?? null);
   const key = cell?.getAttribute('data-cell');
   const tableId = cell?.closest('[data-table]')?.getAttribute('data-container-id');
-  return key != null && tableId ? { tableId, cell: key } : null;
+  return cell && key != null && tableId ? { tableId, cell: key, rtl: isRtl(cell) } : null;
 }
 
-const sameTableCaret = (
-  a: { tableId: string; cell: string } | null,
-  b: { tableId: string; cell: string } | null,
-) => a === b || (!!a && !!b && a.tableId === b.tableId && a.cell === b.cell);
-
-/** Whether `el` lays out right-to-left. */
-const isRtl = (el: Element) => getComputedStyle(el).direction === 'rtl';
+const sameTableCaret = (a: TableCaret | null, b: TableCaret | null) =>
+  a === b || (!!a && !!b && a.tableId === b.tableId && a.cell === b.cell && a.rtl === b.rtl);
 
 /**
  * Insert `text` at `point` carrying exactly `marks` (staged pending marks). The
@@ -828,7 +829,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // The table cell holding the caret (drives the table toolbar), plus the last
     // selection seen in a table — the toolbar's actions run against them while it
     // holds focus (the live selection then reads null).
-    const [tableCaret, setTableCaret] = useState<{ tableId: string; cell: string } | null>(null);
+    const [tableCaret, setTableCaret] = useState<TableCaret | null>(null);
+    const tableBarRef = useRef<HTMLDivElement | null>(null);
     const tableSelRef = useRef<RichRange | null>(null);
     // Column-resize drag preview: the widths shown (not committed) mid-drag.
     const [tablePreview, setTablePreview] = useState<{
@@ -2163,18 +2165,27 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         const start = columnFractions(r.tbl);
         const x0 = e.clientX;
         let widths = start;
+        // One preview render per frame, however fast the pointer moves.
+        let raf = 0;
         const doc = handle.ownerDocument;
         const keyed = (ws: number[]) => Object.fromEntries(r.cols.map((c, i) => [c, ws[i]]));
         const move = (ev: PointerEvent) => {
           widths = resizeColumn(start, r.k, ((ev.clientX - x0) * (r.rtl ? -1 : 1)) / width);
-          setTablePreview({ tableId: r.tbl.id, widths: keyed(widths) });
+          if (!raf)
+            raf = requestAnimationFrame(() => {
+              raf = 0;
+              setTablePreview({ tableId: r.tbl.id, widths: keyed(widths) });
+            });
         };
         const end = (ev: PointerEvent) => {
           doc.removeEventListener('pointermove', move);
           doc.removeEventListener('pointerup', end);
           doc.removeEventListener('pointercancel', end);
+          cancelAnimationFrame(raf);
           setTablePreview(null);
-          if (ev.type === 'pointerup' && widths !== start) commitWidths(r.tbl.id, r.cols, widths);
+          // Back where it started (by value): nothing to commit.
+          const moved = widths.some((w, i) => w !== start[i]);
+          if (ev.type === 'pointerup' && moved) commitWidths(r.tbl.id, r.cols, widths);
         };
         doc.addEventListener('pointermove', move);
         doc.addEventListener('pointerup', end);
@@ -2386,6 +2397,12 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         // A focused column-resize handle owns its keys too.
         if (e.target instanceof Element && e.target.hasAttribute('data-col-resize')) {
           onResizeKey(e);
+          return;
+        }
+        // Alt+F10 with the caret in a table: into the table toolbar (first item).
+        if (e.altKey && e.key === 'F10' && tableBarRef.current) {
+          e.preventDefault();
+          tableBarRef.current.querySelector('button')?.focus();
           return;
         }
         const range = readSelection(root);
@@ -3113,8 +3130,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         // readOnly has no caret (no Mod+Enter): chevrons must stay Tab stops.
         caretToggles: !readOnly,
         resizableTables: !readOnly,
+        // Only the caret's table has its resize separators in the Tab order.
+        activeTable: tableCaret?.tableId,
       });
     }, [
+      tableCaret?.tableId,
       tablePreview,
       value,
       renderLink,
@@ -3243,7 +3263,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     const tableToolbarEl = caretTable ? (
       <RichTextTableToolbar
         headerRow={caretTable.headerRow === true}
-        rtl={!!rootRef.current && isRtl(rootRef.current)}
+        barRef={tableBarRef}
+        rtl={tableCaret!.rtl}
         getTableRect={getTableRect}
         layoutKey={value}
         onAction={onTableAction}

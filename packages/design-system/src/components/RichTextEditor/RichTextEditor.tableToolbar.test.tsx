@@ -29,7 +29,13 @@ const grid = (extra: Partial<Block> = {}): RichDoc => ({
   ],
 });
 
-function setup(initial: RichDoc, props: Partial<RichTextEditorProps> = {}, dir?: 'rtl') {
+function setup(
+  initial: RichDoc,
+  props: Partial<RichTextEditorProps> = {},
+  dir?: 'rtl',
+  /** A focusable button after the editor (a Tab target outside it). */
+  after = false,
+) {
   const docs: RichDoc[] = [];
   const edits: string[] = [];
   function Harness() {
@@ -51,6 +57,7 @@ function setup(initial: RichDoc, props: Partial<RichTextEditorProps> = {}, dir?:
     <I18nProvider locale="en">
       <div dir={dir}>
         <Harness />
+        {after && <button type="button">after</button>}
       </div>
     </I18nProvider>,
   );
@@ -69,10 +76,24 @@ function caretIn(editor: HTMLElement, id: string, offset = 0) {
     document.dispatchEvent(new Event('selectionchange'));
   });
 }
+const frame = () =>
+  act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 const undo = (editor: HTMLElement) =>
   act(() => {
     fireEvent.keyDown(editor, { key: 'z', code: 'KeyZ', ctrlKey: true });
   });
+// Two 1 × 2 tables and a paragraph after them.
+const twoTables = (): RichDoc => ({
+  blocks: [
+    table('T1', ['r'], ['a', 'b']),
+    p('t1', 'one', 'T1', 'r:a'),
+    p('t2', 'two', 'T1', 'r:b'),
+    table('T2', ['r'], ['a', 'b']),
+    p('u1', 'three', 'T2', 'r:a'),
+    p('u2', 'four', 'T2', 'r:b'),
+    p('z', 'after'),
+  ],
+});
 const tableToolbar = () => screen.queryByRole('toolbar', { name: 'Table' });
 
 describe('inserting a table', () => {
@@ -167,6 +188,15 @@ describe('table toolbar', () => {
     expect(document.activeElement).toBe(items.at(-1));
   });
 
+  it('Alt+F10 in a table focuses the table toolbar’s first item', () => {
+    const { editor } = setup(grid());
+    caretIn(editor, 'a', 1);
+    act(() => {
+      fireEvent.keyDown(editor, { key: 'F10', altKey: true });
+    });
+    expect(document.activeElement).toBe(within(tableToolbar()!).getAllByRole('button')[0]);
+  });
+
   it('Escape in the toolbar returns focus to the editor', () => {
     const { editor } = setup(grid());
     caretIn(editor, 'a', 1);
@@ -229,6 +259,8 @@ describe('table toolbar', () => {
     );
     expect(editor.querySelectorAll('th')).toHaveLength(2);
     expect(edits).toEqual(['other']);
+    undo(editor);
+    expect(last()).toEqual(grid());
   });
 
   it.each([
@@ -263,14 +295,17 @@ describe('table toolbar', () => {
 
   it('deleting the last row deletes the table', async () => {
     const user = userEvent.setup();
-    const { editor, last } = setup({
+    const before: RichDoc = {
       blocks: [p('x', 'before'), table('T', ['r1'], ['c1']), p('a', 'aa', 'T', 'r1:c1')],
-    });
+    };
+    const { editor, last } = setup(before);
     caretIn(editor, 'a', 1);
     await user.click(within(tableToolbar()!).getByRole('button', { name: 'Delete' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete row' }));
     expect(last().blocks.map((b) => b.id)).toEqual(['x']);
     expect(tableToolbar()).toBeNull();
+    undo(editor);
+    expect(last()).toEqual(before);
   });
 });
 
@@ -284,20 +319,71 @@ describe('column resize', () => {
       ({ width, height: 100, top: 0, left: 0, right: width, bottom: 100, x: 0, y: 0 }) as DOMRect;
   };
 
-  it('a focusable, labelled separator on every column border but the table edge, no text', () => {
+  it('a labelled separator on every column border but the table edge, outside the cells, no text', () => {
     const { editor } = setup(grid());
     const hs = handles(editor);
     expect(hs).toHaveLength(1); // 2 columns → 1 inner border
     const h = hs[0];
     expect(h).toHaveAttribute('aria-orientation', 'vertical');
-    expect(h).toHaveAttribute('aria-label', 'Resize column');
+    expect(h).toHaveAttribute('aria-label', 'Resize column 1');
     expect(h).toHaveAttribute('aria-valuenow', '50');
     expect(h).toHaveAttribute('aria-valuemin', '10');
     expect(h).toHaveAttribute('aria-valuemax', '90');
     expect(h).toHaveAttribute('contenteditable', 'false');
-    expect(h.tabIndex).toBe(0);
     expect(h.textContent).toBe('');
-    expect(h.closest('[data-cell]')?.getAttribute('data-cell')).toBe('r1:c1');
+    expect(h.closest('[data-cell]')).toBeNull();
+    expect(h.closest('[data-table-scroll]')).not.toBeNull();
+  });
+
+  it('header cells are not named by a separator; separators get distinct names', () => {
+    const { editor } = setup({
+      blocks: [
+        table('T', ['r1'], ['c1', 'c2', 'c3'], { headerRow: true }),
+        p('a', 'Name', 'T', 'r1:c1'),
+        p('b', 'Age', 'T', 'r1:c2'),
+        p('c', 'City', 'T', 'r1:c3'),
+      ],
+    });
+    expect(Array.from(editor.querySelectorAll('th')).map((th) => th.textContent)).toEqual([
+      'Name',
+      'Age',
+      'City',
+    ]);
+    for (const th of editor.querySelectorAll('th'))
+      expect(th.querySelector('[role="separator"]')).toBeNull();
+    expect(handles(editor).map((h) => h.getAttribute('aria-label'))).toEqual([
+      'Resize column 1',
+      'Resize column 2',
+    ]);
+  });
+
+  it('separators are Tab stops only in the table holding the caret', () => {
+    const { editor } = setup(twoTables());
+    expect(handles(editor).every((h) => h.tabIndex === -1)).toBe(true);
+    caretIn(editor, 'u2', 1);
+    expect(handles(editor).map((h) => h.tabIndex)).toEqual([-1, 0]);
+    caretIn(editor, 'z', 1);
+    expect(handles(editor).every((h) => h.tabIndex === -1)).toBe(true);
+  });
+
+  it('Escape-armed Tab from a cell reaches only that table’s separators, then leaves the editor', async () => {
+    const user = userEvent.setup();
+    const { editor } = setup(twoTables(), {}, undefined, true);
+    caretIn(editor, 'u2', 1);
+    fireEvent.keyDown(editor, { key: 'Escape' });
+    await user.tab();
+    expect(document.activeElement).toBe(handles(editor)[1]);
+    await user.tab();
+    expect(editor.contains(document.activeElement)).toBe(false);
+    expect(handles(editor)).not.toContain(document.activeElement);
+  });
+
+  it('Tab from a paragraph below a table never lands on a separator', async () => {
+    const user = userEvent.setup();
+    const { editor } = setup(twoTables(), {}, undefined, true);
+    caretIn(editor, 'z', 1);
+    await user.tab();
+    expect(editor.contains(document.activeElement)).toBe(false);
   });
 
   it('no handles in a readOnly editor', () => {
@@ -327,13 +413,14 @@ describe('column resize', () => {
     expect(last().blocks[1].colWidths!.c1).toBeCloseTo(0.55);
   });
 
-  it('a pointer drag previews live without commits and writes colWidths once on release', () => {
+  it('a pointer drag previews live without commits and writes colWidths once on release', async () => {
     const { editor, docs, edits, last } = setup(grid());
     tableWidth(editor, 400);
     const h = handles(editor)[0];
     fireEvent.pointerDown(h, { clientX: 200, pointerId: 1, button: 0 });
     fireEvent.pointerMove(document, { clientX: 240, pointerId: 1 });
     fireEvent.pointerMove(document, { clientX: 280, pointerId: 1 });
+    await frame();
     expect(docs).toHaveLength(0);
     // Live preview: the rendered column widths follow the pointer.
     const cols = () => Array.from(editor.querySelectorAll('col')).map((c) => c.style.width);
@@ -345,6 +432,17 @@ describe('column resize', () => {
     expect(last().blocks[1].colWidths!.c2).toBeCloseTo(0.3);
     undo(editor);
     expect(last().blocks[1].colWidths).toBeUndefined();
+  });
+
+  it('a drag that ends where it started commits nothing', async () => {
+    const { editor, docs } = setup(grid());
+    tableWidth(editor, 400);
+    fireEvent.pointerDown(handles(editor)[0], { clientX: 200, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(document, { clientX: 260, pointerId: 1 });
+    await frame();
+    fireEvent.pointerMove(document, { clientX: 200, pointerId: 1 });
+    fireEvent.pointerUp(document, { clientX: 200, pointerId: 1 });
+    expect(docs).toHaveLength(0);
   });
 
   it('drag direction flips in RTL', () => {

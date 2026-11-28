@@ -742,7 +742,7 @@ export const ru: Messages = {
     tableDeleteColumn: 'Удалить столбец',
     tableHeaderRow: 'Строка заголовка',
     tableDelete: 'Удалить таблицу',
-    tableResizeColumn: 'Изменить ширину столбца',
+    tableResizeColumn: (params) => `Изменить ширину столбца ${params.n}`,
     unwrap: 'Убрать контейнер',
     calloutTone: 'Тон',
     toneInfo: 'Инфо',

@@ -730,7 +730,7 @@ export const en: Messages = {
     tableDeleteColumn: 'Delete column',
     tableHeaderRow: 'Header row',
     tableDelete: 'Delete table',
-    tableResizeColumn: 'Resize column',
+    tableResizeColumn: (params) => `Resize column ${params.n}`,
     unwrap: 'Unwrap',
     calloutTone: 'Tone',
     toneInfo: 'Info',

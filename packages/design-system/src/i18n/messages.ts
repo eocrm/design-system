@@ -1367,8 +1367,8 @@ export interface Messages {
     tableHeaderRow: string;
     /** Table toolbar: delete the whole table. */
     tableDelete: string;
-    /** aria-label of a column-resize separator on a column's inline-end border. */
-    tableResizeColumn: string;
+    /** aria-label of a column-resize separator on column `n`'s inline-end border (1-based). */
+    tableResizeColumn: (params: { n: number }) => string;
     /** Block-menu item on a callout / toggle that lifts its blocks out and removes it. */
     unwrap: string;
     /** Block-menu submenu on a callout: its tone. */

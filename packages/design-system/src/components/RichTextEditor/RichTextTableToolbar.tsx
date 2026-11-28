@@ -3,7 +3,14 @@
 // column, table). Rendered right after the editable (not portaled), so an
 // Escape-armed Tab out of a cell reaches it; Floating UI pins it above the table.
 // A roving tabindex makes it one Tab stop. Presentational; internal, not exported.
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MutableRefObject,
+} from 'react';
 import {
   BetweenHorizontalEnd,
   BetweenHorizontalStart,
@@ -48,6 +55,8 @@ export interface RichTextTableToolbarProps {
   onEscape: () => void;
   /** Focus left the toolbar for `to` (the editor hides it unless focus went back). */
   onFocusLeave: (to: Element | null) => void;
+  /** Receives the toolbar element (the editor's Alt+F10 focuses its first item). */
+  barRef?: MutableRefObject<HTMLDivElement | null>;
 }
 
 const NO_RECT: Rect = { top: 0, left: 0, width: 0, height: 0 };
@@ -61,6 +70,7 @@ export function RichTextTableToolbar({
   onAction,
   onEscape,
   onFocusLeave,
+  barRef: outerRef,
 }: RichTextTableToolbarProps) {
   const t = useTranslation();
   const { refs, floatingStyles, update } = useAnchoredFloating(NO_RECT, getTableRect, {
@@ -127,6 +137,7 @@ export function RichTextTableToolbar({
     <div
       ref={(el) => {
         barRef.current = el;
+        if (outerRef) outerRef.current = el;
         refs.setFloating(el);
       }}
       role="toolbar"

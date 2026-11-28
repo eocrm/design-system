@@ -436,13 +436,14 @@
   box-shadow: var(--shadow-md);
 }
 
-// Column-resize handle (RichTextTable `resizable`): a thin strip straddling a
-// first-row cell's inline-end border, the full cell height. The cell is its
-// internal anchor (`position: relative`); the handle's `inset-*` is its own
-// anchoring inside the table chrome (like `.gutter`), not in-flow layout. Its
-// size comes from padding (no `width`, Rule 4); no text, so caret mapping
-// never sees it.
-.root [data-table-scroll] :is(th, td):has(> [data-col-resize]) {
+// Column-resize handles (RichTextTable `resizable`): thin strips beside the
+// <table> in its scroll wrapper, the table's full height, one per inner column
+// border. The wrapper is their internal anchor (`position: relative`); each
+// handle's `left` is set inline by JS from the measured border (like
+// `.gutter`'s `top`) and `transform` centres it there — the overlay's own
+// anchoring, not in-flow layout. Sized by padding (no `width`, Rule 4); no
+// text, so caret mapping never sees it.
+.root [data-table-scroll] {
   position: relative;
 }
 
@@ -451,9 +452,9 @@
 
   position: absolute;
   inset-block: 0;
-  inset-inline-end: calc(-1 * var(--space-05));
-  z-index: 1;
+  z-index: 1; // above the table's cells and borders it straddles (local stacking only)
   padding-inline: var(--space-05);
+  transform: translateX(-50%);
   cursor: col-resize;
   touch-action: none; // claim touch drags so the page doesn't scroll instead
 }

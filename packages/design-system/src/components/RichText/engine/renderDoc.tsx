@@ -92,6 +92,8 @@ export interface RenderDocOptions {
    * their keys and pointer drags). Unset (e.g. a read-only editor): none.
    */
   resizableTables?: boolean;
+  /** Editable only: the table (id) holding the caret — its resize separators are Tab stops. */
+  activeTable?: string;
 }
 
 // Resolved options threaded through the render call chain (never module state).
@@ -107,6 +109,7 @@ interface ResolvedOptions {
   onToggleOpen?: (blockId: string, open: boolean) => void;
   caretToggles?: boolean;
   resizableTables?: boolean;
+  activeTable?: string;
   // Read-only toggle summary: links render as styled text, not `<a>` (a
   // `<summary>` must hold no interactive content).
   plainLinks?: boolean;
@@ -607,6 +610,7 @@ function renderTable(ctx: RenderCtx, index: number): ReactElement {
       cell={cell}
       editable={ctx.opts.editable}
       resizable={ctx.opts.resizableTables === true}
+      focusable={ctx.opts.activeTable === table.id}
     />
   );
 }
@@ -766,6 +770,7 @@ export function renderDoc(doc: RichDoc, options: RenderDocOptions = {}): ReactNo
     onToggleOpen: options.onToggleOpen,
     caretToggles: options.caretToggles,
     resizableTables: options.resizableTables,
+    activeTable: options.activeTable,
   };
   return renderRange(
     { blocks: doc.blocks, eff: effectiveDepths(doc.blocks), tree: resolveTree(doc.blocks), opts },
