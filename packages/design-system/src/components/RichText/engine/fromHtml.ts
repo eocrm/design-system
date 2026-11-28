@@ -3,13 +3,23 @@
 // allowlist — the walk IS the sanitizer, since it only extracts text + known
 // marks + safeHref-checked links and emits a plain model. Requires a DOM
 // environment (browser; jsdom in tests).
-import type { RichDoc, Block, Inline, Mark, BlockType } from './model';
+import type { RichDoc, Block, Inline, Mark, BlockType, CalloutTone } from './model';
 import { nextId, emptyDoc } from './model';
 import { normalizeInlines } from './inlines';
 import { safeHref } from './safeHref';
 import { withMark } from './marks';
 import { normalizeCodeLanguage } from './codeLanguage';
 import { textColorKeyFrom, bgColorKeyFrom } from './colorMarks';
+import { calloutIcon, calloutTone, isContainer, withParent } from './containers';
+
+// GitHub's rendered alert markup (`.markdown-alert-<kind>`) → callout tone.
+const GITHUB_ALERT: Record<string, CalloutTone> = {
+  note: 'info',
+  tip: 'success',
+  important: 'neutral',
+  warning: 'warning',
+  caution: 'danger',
+};
 
 const HEADING_LEVEL: Record<string, 1 | 2 | 3> = { H1: 1, H2: 2, H3: 3, H4: 3, H5: 3, H6: 3 };
 
@@ -40,6 +50,8 @@ const BLOCK_TAGS = new Set([
   'DT',
   'DD',
   'FIGCAPTION',
+  'DETAILS',
+  'SUMMARY',
 ]);
 
 // Tags whose entire subtree is dropped (no text extracted).
@@ -279,9 +291,12 @@ function emitBlock(el: HTMLElement, out: Block[], listDepth: number): void {
     // Hoist void blocks (e.g. an inner <img> → attachment) out as their own blocks
     // rather than coercing them to a text-less `{type:'blockquote', inlines:[]}`,
     // which would violate the "every text block holds ≥1 run" invariant.
+    // Containers and their bodies keep their structure (a `> [!NOTE]` nested in a
+    // quote, a pasted <aside> inside a <blockquote>).
     for (const b of inner) {
-      if (b.type === 'attachment' || b.type === 'divider') out.push(b);
-      else out.push({ id: nextId(), type: 'blockquote', inlines: b.inlines });
+      if (b.type === 'attachment' || b.type === 'divider' || isContainer(b) || b.parent) {
+        out.push(b);
+      } else out.push({ id: nextId(), type: 'blockquote', inlines: b.inlines });
     }
     return;
   }
@@ -296,11 +311,46 @@ function emitBlock(el: HTMLElement, out: Block[], listDepth: number): void {
     emitListItem(el, 'bullet_item', out, listDepth);
     return;
   }
-  // Unknown block container → unwrap.
+  if (tag === 'ASIDE') {
+    const block = { ...blockFrom('callout', []), tone: calloutTone(el.getAttribute('data-tone')) };
+    const icon = calloutIcon(el.getAttribute('data-icon'));
+    if (icon) block.icon = icon;
+    emitContainer(block, el, out);
+    return;
+  }
+  const alert = tag === 'DIV' ? /(?:^|\s)markdown-alert-(\w+)/.exec(el.className) : null;
+  if (alert && alert[1] in GITHUB_ALERT) {
+    const title = Array.from(el.children).find((c) => c.classList.contains('markdown-alert-title'));
+    emitContainer({ ...blockFrom('callout', []), tone: GITHUB_ALERT[alert[1]] }, el, out, title);
+    return;
+  }
+  if (tag === 'DETAILS') {
+    const summary = Array.from(el.children).find((c) => c.tagName === 'SUMMARY');
+    const segments: Inline[][] = [[]];
+    if (summary) walkInline(summary, [], segments);
+    const block = blockFrom('toggle', trimSegment(segments.flat()));
+    if (el.hasAttribute('open')) block.defaultOpen = true;
+    emitContainer(block, el, out, summary);
+    return;
+  }
+  // Unknown block container (incl. a stray <summary>) → unwrap.
   collectBlocks(el, out, listDepth);
 }
 
-function collectBlocks(parent: Node, out: Block[], listDepth: number): void {
+/**
+ * Push container `block`, then `el`'s content (minus `skip`) as its body: the
+ * body's top-level blocks get `parent` = the container. An empty body gets one
+ * empty paragraph, so import always yields a well-formed container.
+ */
+function emitContainer(block: Block, el: HTMLElement, out: Block[], skip?: Element): void {
+  const inner: Block[] = [];
+  collectBlocks(el, inner, 0, skip);
+  if (inner.length === 0) inner.push(blockFrom('paragraph', []));
+  out.push(block);
+  for (const b of inner) out.push(b.parent === undefined ? withParent(b, block.id) : b);
+}
+
+function collectBlocks(parent: Node, out: Block[], listDepth: number, skip?: Node): void {
   let buffer: Inline[][] = [[]];
   const flush = () => {
     for (const seg of buffer) {
@@ -311,6 +361,7 @@ function collectBlocks(parent: Node, out: Block[], listDepth: number): void {
     buffer = [[]];
   };
   for (const child of Array.from(parent.childNodes)) {
+    if (child === skip) continue;
     if (isText(child)) {
       const t = collapseWs(child.nodeValue ?? '');
       if (t) buffer[buffer.length - 1].push({ text: t, marks: [] });
@@ -368,8 +419,9 @@ function collectBlocks(parent: Node, out: Block[], listDepth: number): void {
 /**
  * Parse an HTML string into a `RichDoc`. Recognized tags map to blocks/marks; an
  * inline-CSS subset (font-weight/style/text-decoration) recovers Word/Docs
- * formatting; unknown containers unwrap (text kept); script/style/table/img/etc.
- * are dropped. Hrefs are sanitized via `safeHref`. Requires a DOM environment.
+ * formatting; `<aside>` (ours, generic → info) and GitHub alert markup become
+ * callouts, `<details>` becomes a toggle (children get `parent`); unknown
+ * containers unwrap (text kept); script/style/table/etc. are dropped. Hrefs are sanitized via `safeHref`. Requires a DOM environment.
  *
  * @example
  * const doc = fromHtml('<h1>Title</h1><p>Hello <strong>world</strong></p>');

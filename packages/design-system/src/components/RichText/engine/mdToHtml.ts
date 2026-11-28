@@ -1,6 +1,8 @@
 // mdToHtml.ts — minimal Markdown → HTML-subset converter (INTERNAL). Emits only
-// the tags fromHtml understands (h1-6, p, pre>code, blockquote, ul/ol/li, and
-// inline strong/em/del/code/a), so fromMarkdown = fromHtml(mdToHtml(md)) reuses
+// the tags fromHtml understands (h1-6, p, pre>code, blockquote, ul/ol/li,
+// aside (GitHub `> [!NOTE]` alerts), details/summary (raw `<details>` blocks,
+// summary passed through for fromHtml to sanitize), and inline
+// strong/em/del/code/a), so fromMarkdown = fromHtml(mdToHtml(md)) reuses
 // one mapping. CommonMark + GFM strikethrough subset. Never throws.
 
 import { escapeHtml, escapeAttr } from './escape';
@@ -8,6 +10,17 @@ import { escapeHtml, escapeAttr } from './escape';
 const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const HR_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const TASK_RE = /^\[([ xX])\](?:\s+(.*))?$/;
+const DETAILS_OPEN_RE = /^\s*<details\b([^>]*)>(.*)$/i;
+const DETAILS_CLOSE_RE = /^\s*<\/details>\s*$/i;
+const ALERT_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i;
+// GitHub alert type → our callout tone.
+const ALERT_TONE: Record<string, string> = {
+  NOTE: 'info',
+  TIP: 'success',
+  IMPORTANT: 'neutral',
+  WARNING: 'warning',
+  CAUTION: 'danger',
+};
 
 /** Convert inline Markdown to HTML. Unbalanced markers degrade to literal text. */
 function inline(src: string): string {
@@ -167,7 +180,41 @@ export function mdToHtml(md: string): string {
         quote.push(lines[i].replace(/^>\s?/, ''));
         i += 1;
       }
-      out.push('<blockquote>' + mdToHtml(quote.join('\n')) + '</blockquote>');
+      const alert = ALERT_RE.exec(quote[0].trim());
+      out.push(
+        alert
+          ? `<aside data-callout data-tone="${ALERT_TONE[alert[1].toUpperCase()]}">` +
+              mdToHtml(quote.slice(1).join('\n')) +
+              '</aside>'
+          : '<blockquote>' + mdToHtml(quote.join('\n')) + '</blockquote>',
+      );
+      continue;
+    }
+    const details = DETAILS_OPEN_RE.exec(line);
+    if (details) {
+      // Raw <details> block: find its matching close (nesting counted per line;
+      // ponytail: a `<details>` line inside a fenced code block is counted too),
+      // pass <summary> through for fromHtml to sanitize, convert the rest.
+      const oneLine = /^(.*)<\/details>\s*$/i.exec(details[2]);
+      const inner = [oneLine ? oneLine[1] : details[2]];
+      let nest = oneLine ? 0 : 1;
+      i += 1;
+      while (nest > 0 && i < lines.length) {
+        if (DETAILS_OPEN_RE.test(lines[i])) nest += 1;
+        else if (DETAILS_CLOSE_RE.test(lines[i]) && --nest === 0) break;
+        inner.push(lines[i]);
+        i += 1;
+      }
+      if (!oneLine) i += 1; // skip </details> (or step past the end)
+      let body = inner.join('\n');
+      let summary = '';
+      const sm = /^\s*<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(body);
+      if (sm) {
+        summary = sm[1];
+        body = body.slice(sm[0].length);
+      }
+      const open = /\bopen\b/i.test(details[1]) ? ' open' : '';
+      out.push(`<details${open}><summary>${summary}</summary>${mdToHtml(body)}</details>`);
       continue;
     }
     if (LIST_RE.test(line)) {
@@ -184,6 +231,7 @@ export function mdToHtml(md: string): string {
       !HR_RE.test(lines[i]) &&
       !/^#{1,6}\s/.test(lines[i]) &&
       !/^>\s?/.test(lines[i]) &&
+      !DETAILS_OPEN_RE.test(lines[i]) &&
       !LIST_RE.test(lines[i])
     ) {
       buf.push(lines[i].trim());

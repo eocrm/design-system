@@ -8,6 +8,7 @@ import {
   parentChain,
   wrapInContainer,
   unwrapContainer,
+  degradeContainers,
 } from './containers';
 
 const b = (type: BlockType, id: string, parent?: string, text = id): Block =>
@@ -151,5 +152,42 @@ describe('unwrapContainer', () => {
   it('unknown id is a no-op', () => {
     const d = doc(b('paragraph', 'p'));
     expect(unwrapContainer(d, 'nope')).toBe(d);
+  });
+});
+
+describe('degradeContainers', () => {
+  const nested = () =>
+    doc(
+      b('callout', 'c'),
+      b('paragraph', 'a', 'c'),
+      b('toggle', 't', 'c', 'Sum'),
+      b('paragraph', 'y', 't'),
+      b('paragraph', 'z', 'c'),
+      b('paragraph', 'x'),
+    );
+  it('is a no-op (same ref) when both types are enabled', () => {
+    const d = nested();
+    expect(degradeContainers(d, { callout: true, toggle: true })).toBe(d);
+  });
+  it('callout off → its children lifted to its own parent', () => {
+    const r = degradeContainers(nested(), { toggle: true });
+    expect(ids(r)).toEqual(['a', 't', 'y', 'z', 'x']);
+    expect(parents(r)).toEqual([undefined, undefined, 't', undefined, undefined]);
+  });
+  it('toggle off → summary paragraph + lifted children (into the enclosing callout)', () => {
+    const r = degradeContainers(nested(), { callout: true });
+    expect(ids(r)).toEqual(['c', 'a', 't', 'y', 'z', 'x']);
+    expect(r.blocks[2]).toEqual(createBlock('paragraph', 'Sum', { id: 't', parent: 'c' }));
+    expect(parents(r)).toEqual([undefined, 'c', 'c', 'c', 'c', undefined]);
+  });
+  it('both off → flat document, no parents left', () => {
+    const r = degradeContainers(nested(), {});
+    expect(r.blocks.map((x) => [x.id, x.type, x.parent])).toEqual([
+      ['a', 'paragraph', undefined],
+      ['t', 'paragraph', undefined],
+      ['y', 'paragraph', undefined],
+      ['z', 'paragraph', undefined],
+      ['x', 'paragraph', undefined],
+    ]);
   });
 });

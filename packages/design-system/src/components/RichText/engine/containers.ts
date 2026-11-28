@@ -7,7 +7,7 @@
 // doc through `resolveParents`' interpretation instead: a block's `parent` only
 // counts while that container is still "open" (the block sits inside the
 // container's contiguous run); anything else is read as top level.
-import type { Block, RichDoc } from './model';
+import type { Block, CalloutTone, RichDoc } from './model';
 import { createBlock } from './model';
 
 /** True for blocks whose body is the following blocks with `parent` = their id. */
@@ -124,4 +124,39 @@ export function unwrapContainer(doc: RichDoc, containerId: string): RichDoc {
     blocks.splice(idx, 1);
   }
   return { blocks };
+}
+
+const TONES: readonly CalloutTone[] = ['info', 'success', 'warning', 'danger', 'neutral'];
+
+/** INTERNAL. A stored/imported tone, validated: anything unknown reads as `'info'`. */
+export function calloutTone(value: unknown): CalloutTone {
+  return TONES.includes(value as CalloutTone) ? (value as CalloutTone) : 'info';
+}
+
+// One short emoji sequence (pictographs, ZWJ, variation selectors, skin tones,
+// flags, keycaps), at most 16 code points, with at least one non-ASCII char.
+const EMOJI_RE = /^(?=.*[^\x00-\x7f])[\p{Extended_Pictographic}\p{Emoji_Component}]{1,16}$/u;
+
+/** INTERNAL. A callout icon if it is a short emoji string, else `undefined` (dropped). */
+export function calloutIcon(value: unknown): string | undefined {
+  return typeof value === 'string' && EMOJI_RE.test(value) ? value : undefined;
+}
+
+/**
+ * Remove every container whose type is not enabled (paste / value import into
+ * an editor that has the type gated off): a callout is replaced by its
+ * children, a toggle by its summary paragraph followed by its children. The
+ * lifted children take the removed container's own parent and keep their
+ * order. Same ref when nothing is removed.
+ */
+export function degradeContainers(
+  doc: RichDoc,
+  enabled: { callout?: boolean; toggle?: boolean },
+): RichDoc {
+  let out = doc;
+  for (const b of doc.blocks) {
+    if (isContainer(b) && !enabled[b.type as 'callout' | 'toggle'])
+      out = unwrapContainer(out, b.id);
+  }
+  return out;
 }
