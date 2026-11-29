@@ -8,6 +8,9 @@ import { nextId, emptyDoc } from './model';
 import { normalizeInlines } from './inlines';
 import { safeHref } from './safeHref';
 import { withMark } from './marks';
+import { createLinkCard, isHttpUrl, safeImageSrc } from './linkCard';
+import { clampAspectRatio, createEmbed } from './embed';
+import type { EmbedProvider } from './embed';
 import { normalizeCodeLanguage } from './codeLanguage';
 import { textColorKeyFrom, bgColorKeyFrom } from './colorMarks';
 import {
@@ -630,6 +633,44 @@ function collectBlocks(
       continue;
     }
     if (!isElement(child)) continue;
+    // `<a data-link-card>` → linkCard; `<figure data-embed>` → embed (provider key + the link's
+    // href only — an <iframe src> is never read). Invalid → falls through (link/text, or text).
+    if (child.tagName === 'A' && child.hasAttribute('data-link-card')) {
+      const attr = (n: string) => child.getAttribute(`data-${n}`) ?? undefined;
+      const card = createLinkCard(child.getAttribute('href') ?? '', {
+        title: attr('title') ?? '',
+        description: attr('description'),
+        siteName: attr('site-name'),
+        image: safeImageSrc(attr('image')),
+        favicon: safeImageSrc(attr('favicon')),
+      });
+      if (card) {
+        flush();
+        out.push(card);
+        continue;
+      }
+    }
+    if (child.tagName === 'FIGURE' && child.hasAttribute('data-embed')) {
+      flush();
+      const link = child.querySelector('a[href]');
+      const href = link?.getAttribute('href') ?? '';
+      const key = child.getAttribute('data-provider');
+      if (key && isHttpUrl(href)) {
+        const block = createEmbed(safeHref(href)!, { key } as EmbedProvider);
+        const title = (link?.textContent ?? '').trim();
+        if (title && title !== href) block.title = title.slice(0, 300);
+        const ratio = Number(child.getAttribute('data-aspect-ratio'));
+        if (child.hasAttribute('data-aspect-ratio') && Number.isFinite(ratio))
+          block.aspectRatio = clampAspectRatio(ratio);
+        const ta = (child as HTMLElement).style.textAlign;
+        if (ta === 'center' || ta === 'right') block.align = ta;
+        out.push(block);
+      } else {
+        const t = flatText(child).trim();
+        if (t) out.push(blockFrom('paragraph', [{ text: t, marks: [] }]));
+      }
+      continue;
+    }
     // A block-level <img> (or a <figure> wrapping one) becomes a ready image
     // attachment. Must run before DROP_TAGS, which drops IMG/FIGURE outright.
     if (child.tagName === 'IMG' || (child.tagName === 'FIGURE' && child.querySelector('img'))) {

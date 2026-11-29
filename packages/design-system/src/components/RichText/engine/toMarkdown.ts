@@ -6,6 +6,7 @@ import { runsText } from './inlines';
 import { safeHref } from './safeHref';
 import { isListItem, effectiveDepths } from './listDepths';
 import { attachmentIsImage } from './attachment';
+import { isHttpUrl, linkParagraph } from './linkCard';
 import type { Tree } from './containers';
 import {
   calloutTone,
@@ -76,6 +77,11 @@ function blockMd(block: Block, depth: number): string {
       ? `![${block.alt ?? block.name ?? ''}](${url})`
       : `[${block.name ?? url}](${url})`;
   }
+  if (block.type === 'linkCard' || block.type === 'embed') {
+    // Both degrade to a link paragraph, exactly as an inline link whose text is the title (or href).
+    if (!block.href || !isHttpUrl(block.href)) return '';
+    block = linkParagraph(block.href, block.title);
+  }
   const inline = escapeLineStart(block.inlines.map(inlineRun).join(''));
   switch (block.type) {
     case 'heading':
@@ -102,7 +108,7 @@ function blockMd(block: Block, depth: number): string {
  * preserve mentions); a callout becomes a GitHub alert (`> [!NOTE]` …, its icon is
  * dropped) and a toggle a raw `<details>` block; a table a GFM pipe table when its
  * header row is on and every cell is one plain paragraph (`|` escaped), else a
- * raw HTML `<table>`; MD-special escaping is best-effort.
+ * raw HTML `<table>`; a link card or embed a `[title](href)` link paragraph; MD-special escaping is best-effort.
  *
  * @example
  * const md = toMarkdown(doc); // '# Title\n\n- one\n- two'

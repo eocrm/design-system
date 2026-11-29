@@ -11,6 +11,9 @@ import { textColorVar, bgColorVar } from './colorMarks';
 import { isListItem, effectiveDepths } from './listDepths';
 import { attachmentIsImage } from './attachment';
 import { MARK_ORDER } from './marks';
+import type { EmbedProvider } from './embed';
+import { resolveEmbed } from './embed';
+import { isHttpUrl } from './linkCard';
 import type { Tree } from './containers';
 import {
   calloutIcon,
@@ -139,11 +142,38 @@ function blockHtml(block: Block): string {
       }
       return `<a href="${escapeAttr(safe)}" download>${escapeHtml(block.name ?? safe)}</a>`;
     }
+    case 'linkCard': {
+      if (!block.href || !isHttpUrl(block.href)) return '';
+      const data = (name: string, v: string | undefined) =>
+        v ? ` data-${name}="${escapeAttr(v)}"` : '';
+      return `<a data-link-card href="${escapeAttr(safeHref(block.href)!)}"${data('title', block.title)}${data('description', block.description)}${data('site-name', block.siteName)}${data('image', block.image)}${data('favicon', block.favicon)}>${escapeHtml(block.title || block.href)}</a>`;
+    }
+    case 'embed': {
+      if (!block.href || !isHttpUrl(block.href) || !block.provider) return '';
+      const href = safeHref(block.href)!;
+      const ratio =
+        typeof block.aspectRatio === 'number' && Number.isFinite(block.aspectRatio)
+          ? ` data-aspect-ratio="${block.aspectRatio}"`
+          : '';
+      const style =
+        block.align === 'center' || block.align === 'right'
+          ? ` style="text-align:${block.align}"`
+          : '';
+      const r = resolveEmbed(block, embedCtx);
+      // The iframe is derived, never stored or read back (fromHtml ignores it).
+      const iframe = r
+        ? `<iframe src="${escapeAttr(r.src)}" sandbox="${escapeAttr(r.sandbox)}"${r.allow ? ` allow="${escapeAttr(r.allow)}"` : ''} referrerpolicy="strict-origin-when-cross-origin" loading="lazy" title="${escapeAttr(r.title || `${r.provider.label}: ${href}`)}"></iframe>`
+        : '';
+      return `<figure data-embed data-provider="${escapeAttr(block.provider)}"${ratio}${style}>${iframe}<figcaption><a href="${escapeAttr(href)}" rel="noopener noreferrer">${escapeHtml(block.title || href)}</a></figcaption></figure>`;
+    }
     case 'paragraph':
     default:
       return `<p>${inlines(block)}</p>`;
   }
 }
+
+// Providers for the current toHtml call (synchronous, so a module slot is safe).
+let embedCtx: EmbedProvider[] | undefined;
 
 /**
  * Serialize a `RichDoc` to a compact HTML string (the inverse of `fromHtml`).
@@ -155,17 +185,27 @@ function blockHtml(block: Block): string {
  * emits the bare text — unlike `renderDoc`, which keeps a hrefless `<a>`. Both are
  * safe and `fromHtml(toHtml(doc))` stays consistent (neither yields a link mark).
  *
+ * With `opts.embeds`, an embed's `<figure>` also carries the derived `<iframe>`
+ * (only for a provider that passes `resolveEmbed`); without, figure + link only.
+ * A link card is `<a data-link-card …>`, an embed `<figure data-embed data-provider>`.
+ *
  * @example
  * const html = toHtml(doc); // '<h2>Title</h2><p>Hello <strong>world</strong></p>'
  */
-export function toHtml(doc: RichDoc): string {
-  return seqHtml(
-    doc.blocks,
-    0,
-    doc.blocks.length,
-    effectiveDepths(doc.blocks),
-    resolveTree(doc.blocks),
-  );
+export function toHtml(doc: RichDoc, opts?: { embeds?: EmbedProvider[] }): string {
+  const prev = embedCtx;
+  embedCtx = opts?.embeds;
+  try {
+    return seqHtml(
+      doc.blocks,
+      0,
+      doc.blocks.length,
+      effectiveDepths(doc.blocks),
+      resolveTree(doc.blocks),
+    );
+  } finally {
+    embedCtx = prev;
+  }
 }
 
 /**
