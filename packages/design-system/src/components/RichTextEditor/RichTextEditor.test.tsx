@@ -96,6 +96,37 @@ describe('RichTextEditor', () => {
     expect(onCompositionStart).toHaveBeenCalledTimes(1);
   });
 
+  it('Ctrl+Enter with the caret in a text paragraph reaches the consumer onKeyDown (DS-106)', () => {
+    const onKeyDown = vi.fn();
+    const doc: RichDoc = {
+      blocks: [{ id: 'p', type: 'paragraph', inlines: [{ text: 'send me', marks: [] }] }],
+    };
+    renderEditor(<RichTextEditor value={doc} onChange={() => {}} onKeyDown={onKeyDown} />);
+    mockReadSelection.mockReturnValue({
+      anchor: { blockId: 'p', offset: 7 },
+      focus: { blockId: 'p', offset: 7 },
+    });
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', ctrlKey: true });
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    expect(onKeyDown.mock.calls[0][0]).toMatchObject({ key: 'Enter', ctrlKey: true });
+  });
+
+  it('Mod+Enter in a checklist item is the editor’s and is NOT forwarded (DS-106)', () => {
+    const onKeyDown = vi.fn();
+    const onChange = vi.fn();
+    const doc: RichDoc = {
+      blocks: [{ id: 'k', type: 'checklist_item', depth: 0, inlines: [{ text: 'do', marks: [] }] }],
+    };
+    renderEditor(<RichTextEditor value={doc} onChange={onChange} onKeyDown={onKeyDown} />);
+    mockReadSelection.mockReturnValue({
+      anchor: { blockId: 'k', offset: 1 },
+      focus: { blockId: 'k', offset: 1 },
+    });
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', ctrlKey: true });
+    expect(onChange.mock.calls.at(-1)![0].blocks[0].checked).toBe(true);
+    expect(onKeyDown).not.toHaveBeenCalled();
+  });
+
   it('forwards ref and merges className', () => {
     const ref = { current: null as HTMLDivElement | null };
     const { container } = renderEditor(

@@ -11,7 +11,7 @@ const [doc, setDoc] = useState(emptyDoc());
 <RichTextEditor value={doc} onChange={setDoc} toolbar placeholder="Write a note…" />;
 ```
 
-Remaining DOM props spread onto the editable root. `onFocus`, `onBlur`, `onMouseDown`, `onPointerDown`, `onKeyDown`, `onClick` and `onCompositionStart` run after the editor's own handling, even if it called `preventDefault` (check `e.defaultPrevented`); they are skipped only when the editor stopped propagation of that event. `onCompositionEnd` is the editor's own prop (`() => void`, called after the commit).
+Remaining DOM props spread onto the editable root. `onFocus`, `onBlur`, `onMouseDown`, `onPointerDown`, `onKeyDown`, `onClick` and `onCompositionStart` run after the editor's own handling, even if it called `preventDefault` (check `e.defaultPrevented`); they are skipped only when the editor stopped propagation of that event. The keys it stops (so `onKeyDown` never sees them): ⌘/Ctrl+Z, ⌘/Ctrl+Y, ⌘/Ctrl+⇧Z, ⌘/Ctrl+K, Mod+Enter in a checklist item or toggle summary, ⌘/Ctrl+⇧↑·↓ and ⌘/Ctrl+D with `blockControls`, and Escape while a menu or chooser is open. `onCompositionEnd` is the editor's own prop (`() => void`, called after the commit).
 
 <!-- props:start -->
 
