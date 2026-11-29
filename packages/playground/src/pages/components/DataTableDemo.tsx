@@ -131,6 +131,7 @@ function ResponsiveExample() {
     data: sortedDeals,
     columns: responsiveDealColumns,
     getRowId: (r) => r.id,
+    getRowLabel: (r) => r.name,
     enableRowSelection: true,
     rowSelection: selection,
     onRowSelectionChange: setSelection,

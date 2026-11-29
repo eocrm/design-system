@@ -192,7 +192,9 @@ export const ru: Messages = {
   dataTable: {
     selectAll: 'Выбрать все строки на странице',
     selectRow: (params) => `Выбрать строку ${params.row}`,
+    selectRowNamed: (params) => `Выбрать ${params.label}`,
     expandRow: (params) => `Развернуть строку ${params.row}`,
+    expandRowNamed: (params) => `Развернуть ${params.label}`,
     dragReorder: (params) => `Перетащить для изменения порядка: ${params.name}`,
     dragReorderUnnamed: 'Перетащить для изменения порядка столбца',
     rowExpansion: 'Развёртывание строки',

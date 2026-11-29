@@ -281,6 +281,23 @@ describe('DataTable responsive stylesheet', () => {
 });
 
 describe('<DataTable>', () => {
+  describe('getRowLabel (DS-113)', () => {
+    it('names the row controls by id without getRowLabel', () => {
+      render(<Harness enableRowSelection renderExpandedRow={() => null} />);
+      expect(screen.getByRole('checkbox', { name: 'Select row r1' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Expand row r1' })).toBeInTheDocument();
+    });
+
+    it('names the row controls by getRowLabel when set', () => {
+      render(
+        <Harness enableRowSelection renderExpandedRow={() => null} getRowLabel={(r) => r.name} />,
+      );
+      expect(screen.getByRole('checkbox', { name: 'Select Alpha' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Expand Bravo' })).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: /r1/ })).toBeNull();
+    });
+  });
+
   it('renders header + body rows', () => {
     render(<Harness />);
     expect(screen.getByRole('columnheader', { name: /name/i })).toBeInTheDocument();

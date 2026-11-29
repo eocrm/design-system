@@ -377,8 +377,12 @@ export interface Messages {
     selectAll: string;
     /** aria-label for a row's selection checkbox. */
     selectRow: (params: { row: string }) => string;
+    /** aria-label for a row's selection checkbox when the table supplies `getRowLabel`. */
+    selectRowNamed: (params: { label: string }) => string;
     /** aria-label for a row's expansion toggle. */
     expandRow: (params: { row: string }) => string;
+    /** aria-label for a row's expansion toggle when the table supplies `getRowLabel`. */
+    expandRowNamed: (params: { label: string }) => string;
     /** aria-label for a column header's drag-to-reorder grip. */
     dragReorder: (params: { name: string }) => string;
     /** Same control on a column with no label of its own — never speaks `column.id`. */
