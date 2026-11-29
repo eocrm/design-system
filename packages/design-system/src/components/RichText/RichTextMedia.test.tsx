@@ -46,9 +46,11 @@ describe('link card', () => {
       'Desc text',
     );
   });
-  it('does not navigate on click when editable', () => {
+  it('when editable: no navigation on click and no tab stop', () => {
     render(<I18nProvider locale="en">{renderDoc(doc(card), { editable: true })}</I18nProvider>);
-    expect(fireEvent.click(screen.getByRole('link'))).toBe(false);
+    const a = screen.getByRole('link');
+    expect(fireEvent.click(a)).toBe(false);
+    expect(a).toHaveAttribute('tabindex', '-1');
   });
   it('resets the failed image when src changes', () => {
     const { container, rerender } = view(card);

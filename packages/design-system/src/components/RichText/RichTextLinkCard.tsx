@@ -24,9 +24,10 @@ function CardImage({ src, className }: { src: string; className: string }) {
 }
 
 /**
- * Renders a `linkCard` block. Accessible name = site + title (the visible order, WCAG 2.5.3); the description is the
- * link's description. An unsafe `href` renders the title as text. When `editable`, a
- * click does not navigate (the editor selects the block instead).
+ * Renders a `linkCard` block. Accessible name = "site — title" (the visible order, WCAG 2.5.3); the description is
+ * the link's description. An unsafe `href` renders the title as text. When `editable`, a
+ * click does not navigate (the editor selects the block instead) and the link is no tab
+ * stop (Tab would land on a link that does nothing).
  * @internal
  */
 export function RichTextLinkCard({
@@ -72,6 +73,7 @@ export function RichTextLinkCard({
       data-link-card=""
       aria-label={[block.siteName, title].filter(Boolean).join(' — ')}
       aria-describedby={block.description ? descId : undefined}
+      tabIndex={editable ? -1 : undefined}
       onClick={editable ? (e) => e.preventDefault() : undefined}
     >
       {body}
