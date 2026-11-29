@@ -7,6 +7,8 @@ export const FOCUSABLE_SELECTOR = [
   'select:not([disabled])',
   'textarea:not([disabled])',
   '[tabindex]:not([tabindex="-1"])',
+  // An editable host (e.g. RichTextEditor's root) is a native Tab stop without a tabindex.
+  '[contenteditable="true"]',
 ].join(',');
 
 // Floating UI surfaces whose portals are direct body-siblings of our modal

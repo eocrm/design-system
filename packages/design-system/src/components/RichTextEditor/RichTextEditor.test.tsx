@@ -3079,7 +3079,7 @@ describe('RichTextEditor Escape-then-Tab exit (DS-112)', () => {
       <Modal open onOpenChange={() => {}} aria-label="Dialog">
         <Modal.Body>
           <button type="button">inside</button>
-          <RichTextEditor value={doc} onChange={() => {}} tabIndex={0} />
+          <RichTextEditor value={doc} onChange={() => {}} />
         </Modal.Body>
       </Modal>,
     );
