@@ -2102,6 +2102,27 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             return;
           }
         }
+        // Plain text beside a void (a caret parked in an all-void doc, or inside a doc-final
+        // figure): there is no editable position, so the native path inserts nothing.
+        // One paragraph per line after the void, URLs linkified as below; one commit.
+        parkVoidCaret(root, latest.current.value);
+        const onVoid = readSelection(root);
+        const voidBlock =
+          onVoid && isCollapsed(onVoid)
+            ? latest.current.value.blocks.find((b) => b.id === onVoid.anchor.blockId)
+            : undefined;
+        if (plainText && voidBlock && isVoidBlock(voidBlock)) {
+          const link = latest.current.autolink !== false;
+          const fragment: RichDoc = {
+            blocks: plainText.split(/\r\n?|\n/).map((line) => ({
+              ...createBlock('paragraph', line),
+              ...(link && line ? { inlines: linkifyRuns(line) } : {}),
+            })),
+          };
+          e.preventDefault();
+          commit(insertFragment(latest.current.value, onVoid!, fragment));
+          return;
+        }
         // No usable HTML — autolink plain-text URLs.
         if (latest.current.autolink === false) return;
         const plain = e.clipboardData?.getData('text/plain');

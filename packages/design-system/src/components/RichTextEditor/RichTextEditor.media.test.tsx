@@ -574,6 +574,62 @@ describe('RichTextEditor: a document of only void blocks (DS-114)', () => {
     });
   }
 
+  const pastePlain = (el: HTMLElement, plain: string) => {
+    const evt = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(evt, 'clipboardData', {
+      value: { getData: (k: string) => (k === 'text/plain' ? plain : ''), files: [] },
+    });
+    act(() => {
+      el.dispatchEvent(evt);
+    });
+    return evt.defaultPrevented;
+  };
+  const undoKey = (el: HTMLElement) =>
+    act(() => {
+      fireEvent.keyDown(el, { key: 'z', code: 'KeyZ', ctrlKey: true });
+    });
+
+  it('plain-text paste into a lone image lands in a paragraph after it, one undo step', () => {
+    const { editor, docs } = setup({ blocks: [lone.image] }, { embeds });
+    focusLikeChromium(editor);
+    expect(pastePlain(editor, 'hello')).toBe(true);
+    expect(docs).toHaveLength(1);
+    expect(shape(docs[0])).toEqual(['attachment:', 'paragraph:hello']);
+    undoKey(editor);
+    expect(shape(docs.at(-1)!)).toEqual(['attachment:']);
+  });
+
+  it('multi-line plain-text paste beside a void gives one paragraph per line', () => {
+    const { editor, docs } = setup({ blocks: [lone.divider] }, { embeds });
+    focusLikeChromium(editor);
+    expect(pastePlain(editor, 'one\r\ntwo\nthree')).toBe(true);
+    expect(docs).toHaveLength(1);
+    expect(shape(docs[0])).toEqual([
+      'divider:',
+      'paragraph:one',
+      'paragraph:two',
+      'paragraph:three',
+    ]);
+  });
+
+  it('plain-text paste with the caret inside a doc-final figure lands after it', () => {
+    const { editor, docs } = setup(
+      {
+        blocks: [{ id: 'p', type: 'paragraph', inlines: [{ text: 'top', marks: [] }] }, lone.image],
+      },
+      { embeds },
+    );
+    const fig = block('v');
+    const r = document.createRange();
+    r.setStart(fig, fig.childNodes.length);
+    r.collapse(true);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(r);
+    expect(pastePlain(editor, 'a\nb')).toBe(true);
+    expect(docs).toHaveLength(1);
+    expect(shape(docs[0])).toEqual(['paragraph:top', 'attachment:', 'paragraph:a', 'paragraph:b']);
+  });
+
   it('a mousedown on a lone card does not focus its link; the editor gets the caret', () => {
     const { editor, docs } = setup({ blocks: [lone.linkCard] }, { embeds });
     const a = block('v').querySelector('a')!;
