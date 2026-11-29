@@ -647,7 +647,7 @@ export const ru: Messages = {
     checklistItem: 'Пункт чек-листа',
     embedTitle: ({ provider, url }) => `${provider}: ${url}`,
     embedLoad: ({ provider }) => `Загрузить содержимое ${provider}`,
-    embedPrivacyNote: 'Содержимое загружается со стороннего сайта.',
+    embedPrivacyNote: 'Содержимое будет загружено со стороннего сайта.',
     toggleUntitled: 'Раскрывающийся блок',
     table: 'Таблица',
     tableEmptyHeader: 'Пустой столбец',

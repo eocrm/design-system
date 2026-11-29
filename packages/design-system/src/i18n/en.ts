@@ -637,7 +637,7 @@ export const en: Messages = {
     checklistItem: 'Checklist item',
     embedTitle: ({ provider, url }) => `${provider}: ${url}`,
     embedLoad: ({ provider }) => `Load ${provider} content`,
-    embedPrivacyNote: 'Loading content from a third-party site.',
+    embedPrivacyNote: 'Loads content from a third-party site.',
     toggleUntitled: 'Toggle',
     table: 'Table',
     tableEmptyHeader: 'Empty column',
