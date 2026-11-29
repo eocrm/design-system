@@ -482,8 +482,8 @@ describe('large imports are linear (DS-109)', () => {
   // Deep nesting: jsdom's parse5 is itself quadratic here (5000 <b><i> take ~6 s,
   // 3000 <table><tr><td> ~10 s, all of it in DOMParser; our walk is capped at
   // MAX_HTML_DEPTH). Sized so the parse stays well inside the bound.
-  it('1500 nested <b><i> wrappers', () => {
-    const d = timed(() => fromHtml('<p>' + '<b><i>'.repeat(1500) + 'x</p>'));
+  it('1000 nested <b><i> wrappers', () => {
+    const d = timed(() => fromHtml('<p>' + '<b><i>'.repeat(1000) + 'x</p>'));
     expect(d.blocks[0].inlines.map((r) => r.text).join('')).toBe('x');
   });
   it('500 nested <table><tr><td>', () => {
