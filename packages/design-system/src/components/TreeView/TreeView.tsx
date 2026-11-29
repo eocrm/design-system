@@ -15,8 +15,10 @@ import {
 } from 'react';
 import clsx from 'clsx';
 import { DndContext, DragOverlay } from '@dnd-kit/core';
-import { ChevronDown, ChevronRight, Minus } from 'lucide-react';
+import { ChevronDown, ChevronRight, Ellipsis, Minus } from 'lucide-react';
+import { Button } from '../Button';
 import { CircularProgress } from '../CircularProgress';
+import { DropdownMenu } from '../DropdownMenu';
 import { LiveRegion } from '../LiveRegion';
 import { VisuallyHidden } from '../VisuallyHidden';
 import { chain, mergeRefs } from '../_internal/refs';
@@ -37,6 +39,24 @@ import {
 import { keyboardMove, type MoveDirection, type TreeViewMove } from './treeMove';
 import { DragRow, useTreeDrag } from './useTreeDrag';
 import styles from './TreeView.module.scss';
+
+/** One action of a row's `rowActions`: listed in the row menu, and optionally also an inline icon button. */
+export interface TreeViewRowAction {
+  /** Stable key within the row. */
+  id: string;
+  /** Menu item text; also the inline button's tooltip. Name the row in it ("New page in Sales"). */
+  label: string;
+  /** Icon: the inline button's face (required with `inline`) and the menu item's leading icon. */
+  icon?: ReactNode;
+  /** Runs the action. Never selects, toggles or focuses the row. */
+  onSelect: () => void;
+  /** Also show as an icon-only button in the row (on hover / focus). Default `false`: menu only. */
+  inline?: boolean;
+  /** `'danger'` for destructive actions (Archive, Delete): red menu item. */
+  tone?: 'danger';
+  /** Shown but not runnable. */
+  disabled?: boolean;
+}
 
 export interface TreeViewProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
@@ -88,6 +108,14 @@ export interface TreeViewProps extends Omit<
   onMove?: (move: TreeViewMove) => void;
   /** App veto for a candidate new parent (`null` = root level), checked for every move. Default: allow. */
   canDrop?: (id: string, targetParentId: string | null) => boolean;
+  /**
+   * Per-row actions (both views), called per rendered node; `[]` = none. Every action is in the row menu, opened
+   * by the row's "⋯" button, a right-click on the row, or Shift+F10 / the ContextMenu key on the focused row
+   * (the tree stays one Tab stop). `inline` actions also show as icon buttons on hover / focus. The buttons are
+   * pointer-only conveniences, hidden from assistive tech; the menu holds them all. A button press never
+   * selects, toggles or drags the row.
+   */
+  rowActions?: (node: TreeViewNode) => TreeViewRowAction[];
 }
 
 const MOVE_KEYS: Record<string, MoveDirection> = {
@@ -151,6 +179,7 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
     onHoverChange,
     onMove,
     canDrop,
+    rowActions,
     className,
     onFocus,
     onBlur,
@@ -185,6 +214,8 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
   const [announceKey, setAnnounceKey] = useState(0);
   // The node a keyboard move is carrying: re-focused once the app renders it in its new place.
   const pendingFocus = useRef<string | null>(null);
+  // The open row menu: its item key, and the pointer point for a right-click.
+  const [menu, setMenu] = useState<{ key: string; point?: { x: number; y: number } } | null>(null);
   useEffect(() => {
     const ta = typeahead.current;
     return () => {
@@ -465,6 +496,16 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
       if (!drag.dragging) moveNode(item, MOVE_KEYS[event.key]);
       return;
     }
+    if (
+      item.kind === 'node' &&
+      ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') &&
+      rowActions?.(item.node).length
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      setMenu({ key: item.key });
+      return;
+    }
     const action = keyAction(flat, item.key, event.key, view);
     if (!action) return;
     event.preventDefault();
@@ -516,10 +557,21 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
       const { node } = item;
       const highlighted = !!highlightedIds?.has(node.id);
       const ind = drag.target?.indicator.key === item.key ? drag.target.indicator : null;
+      const acts = rowActions?.(node) ?? [];
+      const menuOpen = menu?.key === item.key;
       const rowProps = {
         className: styles.row,
         'data-row': '',
+        'data-actions': acts.length ? '' : undefined,
+        'data-menu-open': menuOpen ? '' : undefined,
         ...rowClick(item),
+        onContextMenu: acts.length
+          ? (e: MouseEvent<HTMLDivElement>) => {
+              e.preventDefault();
+              focusKey(item.key);
+              setMenu({ key: item.key, point: { x: e.clientX, y: e.clientY } });
+            }
+          : undefined,
         onPointerEnter: () => onHoverChange?.(node.id),
         onPointerLeave: () => onHoverChange?.(null),
       };
@@ -544,6 +596,71 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
               ))}
           </span>
           <span className={styles.content}>{node.content ?? node.label}</span>
+          {acts.length > 0 && (
+            // Pointer-only: hidden from AT (the menu, via Shift+F10, holds every action). A press must not
+            // focus, select, toggle or drag the row; the menu's focus return lands on "⋯", forwarded to the row.
+            <span
+              className={styles.actions}
+              aria-hidden="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {acts
+                .filter((a) => a.inline)
+                .map((a) => (
+                  <Button
+                    key={a.id}
+                    size="xs"
+                    variant="ghost"
+                    iconOnly
+                    tabIndex={-1}
+                    aria-label={a.label}
+                    title={a.label}
+                    disabled={a.disabled}
+                    onClick={a.onSelect}
+                  >
+                    {a.icon}
+                  </Button>
+                ))}
+              <DropdownMenu
+                open={menuOpen}
+                onOpenChange={(open) =>
+                  setMenu((m) => (open ? { key: item.key } : m?.key === item.key ? null : m))
+                }
+                anchorPoint={menuOpen ? menu.point : null}
+              >
+                <DropdownMenu.Trigger>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    iconOnly
+                    tabIndex={-1}
+                    aria-label={t('treeView.moreActions', { label: node.label })}
+                    title={t('treeView.moreActions', { label: node.label })}
+                    data-row-more=""
+                    onFocus={() => focusKey(item.key)}
+                  >
+                    <Ellipsis />
+                  </Button>
+                </DropdownMenu.Trigger>
+                {/* A right-click menu opens from the pointer; "⋯" / Shift+F10 align it to the row end. */}
+                <DropdownMenu.Content align={menuOpen && menu.point ? 'start' : 'end'}>
+                  {acts.map((a) => (
+                    <DropdownMenu.Item
+                      key={a.id}
+                      icon={a.icon}
+                      tone={a.tone}
+                      disabled={a.disabled}
+                      onSelect={a.onSelect}
+                    >
+                      {a.label}
+                    </DropdownMenu.Item>
+                  ))}
+                </DropdownMenu.Content>
+              </DropdownMenu>
+            </span>
+          )}
         </>
       );
       const path =
@@ -556,6 +673,7 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
           {...common(item)}
           className={styles.item}
           aria-label={node.label}
+          aria-description={acts.length ? t('treeView.actionsHint') : undefined}
           aria-setsize={item.setSize}
           aria-posinset={item.posInSet}
           aria-expanded={node.hasChildren ? item.expanded : undefined}

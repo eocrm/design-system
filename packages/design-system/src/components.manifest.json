@@ -101,7 +101,8 @@
       "SocialButton",
       "Toast",
       "TopBar",
-      "Tour"
+      "Tour",
+      "TreeView"
     ]
   },
   "ButtonGroup": {
@@ -423,7 +424,8 @@
       "DataTable",
       "LiquidEditor",
       "PillMenu",
-      "RichTextEditor"
+      "RichTextEditor",
+      "TreeView"
     ]
   },
   "EmojiPicker": {
@@ -1233,7 +1235,9 @@
     "tier": "composition",
     "cluster": "Display",
     "composes": [
+      "Button",
       "CircularProgress",
+      "DropdownMenu",
       "LiveRegion",
       "VisuallyHidden"
     ],

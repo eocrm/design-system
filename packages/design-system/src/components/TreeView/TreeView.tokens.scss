@@ -20,6 +20,11 @@
   --tree-view-highlight-color: var(--color-accent);
   --tree-view-highlight-width: var(--border-width-emphasis);
 
+  --tree-view-actions-gap: var(--space-1);
+  --tree-view-actions-icon-size: 1.25em;
+  --tree-view-actions-opacity-hidden: var(--opacity-hidden);
+  --tree-view-actions-opacity-visible: var(--opacity-visible);
+
   // onMove: pointer drag
   --tree-view-drop-color: var(--color-accent);
   --tree-view-drop-width: var(--border-width-emphasis);

@@ -1117,3 +1117,120 @@ describe('TreeView keyboard move', () => {
     });
   });
 });
+
+describe('TreeView rowActions', () => {
+  const spies = { add: vi.fn(), move: vi.fn(), archive: vi.fn() };
+  beforeEach(() => Object.values(spies).forEach((s) => s.mockClear()));
+  const actions: TreeViewProps['rowActions'] = (node) =>
+    node.id === 'Other'
+      ? []
+      : [
+          {
+            id: 'add',
+            label: `New page in ${node.label}`,
+            icon: <svg />,
+            inline: true,
+            onSelect: () => spies.add(node.id),
+          },
+          { id: 'move', label: 'Move…', onSelect: () => spies.move(node.id) },
+          {
+            id: 'archive',
+            label: 'Archive',
+            tone: 'danger',
+            onSelect: () => spies.archive(node.id),
+          },
+        ];
+  const press = (key: string, init: object = {}) =>
+    fireEvent.keyDown(document.activeElement!, { key, ...init });
+  const menuItems = () =>
+    within(screen.getByRole('menu'))
+      .getAllByRole('menuitem')
+      .map((el) => el.textContent);
+
+  it.each(['list', 'chart'] as const)(
+    'Shift+F10 / ContextMenu open the row menu with every action; Escape returns focus (%s)',
+    async (view) => {
+      render(<Harness view={view} rowActions={actions} />);
+      act(() => item('Company').focus());
+      press('F10', { shiftKey: true });
+      expect(menuItems()).toEqual(['New page in Company', 'Move…', 'Archive']);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('menu')).toBeNull();
+      await waitFor(() => expect(item('Company')).toHaveFocus());
+      press('ContextMenu');
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+    },
+  );
+
+  it('a menu item fires its onSelect and returns focus to the row', async () => {
+    render(<Harness rowActions={actions} />);
+    act(() => item('Company').focus());
+    press('F10', { shiftKey: true });
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Archive' }));
+    expect(spies.archive).toHaveBeenCalledWith('Company');
+    expect(screen.queryByRole('menu')).toBeNull();
+    await waitFor(() => expect(item('Company')).toHaveFocus());
+  });
+
+  it('an inline button runs its action without selecting, toggling or opening a menu', async () => {
+    const onExpandedChange = vi.fn();
+    const onSelect = vi.fn();
+    render(
+      <Harness rowActions={actions} onSelect={onSelect} onExpandedChange={onExpandedChange} />,
+    );
+    const add = row('Company').querySelector<HTMLElement>('[title="New page in Company"]')!;
+    await userEvent.click(add);
+    expect(spies.add).toHaveBeenCalledWith('Company');
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onExpandedChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('the inline button press does not reach the drag row', () => {
+    const onPointerDown = vi.fn();
+    render(<Harness rowActions={actions} onMove={() => {}} onPointerDown={onPointerDown} />);
+    const add = row('Company').querySelector<HTMLElement>('[title="New page in Company"]')!;
+    fireEvent.pointerDown(add);
+    fireEvent.pointerDown(row('Company').querySelector('[data-row-more]')!);
+    expect(onPointerDown).not.toHaveBeenCalled();
+    fireEvent.pointerDown(row('Company'));
+    expect(onPointerDown).toHaveBeenCalled();
+  });
+
+  it('the ⋯ button opens the menu without selecting the row', async () => {
+    const onSelect = vi.fn();
+    render(<Harness rowActions={actions} onSelect={onSelect} />);
+    await userEvent.click(row('Company').querySelector<HTMLElement>('[data-row-more]')!);
+    expect(menuItems()).toContain('Move…');
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('keeps the buttons out of the accessibility tree and describes the shortcut', () => {
+    render(<Harness rowActions={actions} />);
+    expect(screen.queryAllByRole('button')).toEqual([]);
+    for (const b of item('Company').querySelectorAll('button')) {
+      expect(b).toHaveAttribute('tabindex', '-1');
+    }
+    expect(item('Company')).toHaveAttribute(
+      'aria-description',
+      expect.stringMatching(/Shift\+F10/),
+    );
+    expect(item('Other')).not.toHaveAttribute('aria-description');
+    expect(item('Other').querySelector('button')).toBeNull();
+  });
+
+  it('right-click opens the menu, but leaves the browser menu on rows without actions', () => {
+    render(<Harness rowActions={actions} />);
+    expect(fireEvent.contextMenu(row('Other'), { clientX: 5, clientY: 5 })).toBe(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(fireEvent.contextMenu(row('Company'), { clientX: 5, clientY: 5 })).toBe(false);
+    expect(menuItems()).toContain('Archive');
+  });
+
+  it('Shift+F10 does nothing on a row without actions', () => {
+    render(<Harness rowActions={actions} />);
+    act(() => item('Other').focus());
+    press('F10', { shiftKey: true });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+});

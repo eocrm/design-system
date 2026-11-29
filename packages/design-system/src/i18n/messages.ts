@@ -1085,6 +1085,10 @@ export interface Messages {
     dragOverAfter: (params: { name: string; target: string }) => string;
     /** Announced while a pointer drag hovers `target` itself, to drop into it. */
     dragOverInside: (params: { name: string; target: string }) => string;
+    /** `aria-description` of a row with `rowActions`: the shortcut that opens its menu. */
+    actionsHint: string;
+    /** Tooltip of a row's "⋯" button that opens its actions menu ("More actions for Sales"). */
+    moreActions: (params: { label: string }) => string;
   };
   catalogPicker: {
     /** Placeholder + aria-label of the catalog search input. */

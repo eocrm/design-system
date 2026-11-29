@@ -973,6 +973,7 @@ export type {
   TreeViewNode,
   TreeViewOverflow,
   TreeViewProps,
+  TreeViewRowAction,
   TreeViewView,
 } from './components/TreeView';
 export type {

@@ -21,7 +21,7 @@
   },
   "i18n-en": {
     "code": "import { I18nProvider, Button } from '@eocrm/design-system'; console.log(I18nProvider, Button);",
-    "jsGzip": 9450,
+    "jsGzip": 9500,
     "cssGzip": 1920,
     "mustNotContain": ["Закрыть"]
   },
