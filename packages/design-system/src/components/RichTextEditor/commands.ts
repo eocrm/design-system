@@ -4,6 +4,7 @@ import type {
   RichDoc,
   Block,
   CalloutTone,
+  Inline,
   Mark,
   MarkType,
   BlockType,
@@ -932,12 +933,25 @@ export function paragraphBeforeVoid(
   blockId: string,
   text: string,
 ): { doc: RichDoc; selection: Range } {
+  return paragraphsBeforeVoid(doc, blockId, [[{ text, marks: [] }]]);
+}
+
+/** Plain-text paste before a void block: one paragraph per `lines` entry, caret at the last one's end. */
+export function paragraphsBeforeVoid(
+  doc: RichDoc,
+  blockId: string,
+  lines: Inline[][],
+): { doc: RichDoc; selection: Range } {
   const i = findBlockIndex(doc, blockId);
-  if (i === -1) return { doc, selection: collapsedRange(blockId) };
+  if (i === -1 || lines.length === 0) return { doc, selection: collapsedRange(blockId) };
   const b = doc.blocks[i];
-  const p = createBlock('paragraph', text, { parent: b.parent, cell: b.cell });
-  const blocks = [...doc.blocks.slice(0, i), p, ...doc.blocks.slice(i)];
-  return { doc: { ...doc, blocks }, selection: collapsedRange(p.id, text.length) };
+  const ps = lines.map((inlines) => ({
+    ...createBlock('paragraph', '', { parent: b.parent, cell: b.cell }),
+    inlines,
+  }));
+  const blocks = [...doc.blocks.slice(0, i), ...ps, ...doc.blocks.slice(i)];
+  const last = ps[ps.length - 1];
+  return { doc: { ...doc, blocks }, selection: collapsedRange(last.id, blockLength(last)) };
 }
 
 /**

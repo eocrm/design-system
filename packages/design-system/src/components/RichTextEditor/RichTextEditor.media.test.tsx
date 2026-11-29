@@ -612,6 +612,19 @@ describe('RichTextEditor: a document of only void blocks (DS-114)', () => {
     ]);
   });
 
+  it('plain-text paste with the caret BEFORE a lone void opens its paragraphs before it', () => {
+    const { editor, docs } = setup({ blocks: [lone.divider] }, { embeds });
+    focusLikeChromium(editor);
+    const r = document.createRange();
+    r.setStart(block('v'), 0);
+    r.collapse(true);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(r);
+    expect(pastePlain(editor, 'one\ntwo\n')).toBe(true);
+    expect(docs).toHaveLength(1);
+    expect(shape(docs[0])).toEqual(['paragraph:one', 'paragraph:two', 'divider:']);
+  });
+
   it('plain-text paste with the caret inside a doc-final figure lands after it', () => {
     const { editor, docs } = setup(
       {

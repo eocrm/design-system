@@ -167,7 +167,13 @@ import { attachmentIsImage, isAttachmentSettled, isVoidBlock } from '../RichText
 import { safeHref } from '../RichText/engine/safeHref';
 import type { BlockAction, MediaAction } from './RichTextBlockMenu';
 import { useLinkPreview, type LinkPreviewConfig } from './useLinkPreview';
-import { caretAfterConversion, paragraphBeforeVoid, toEmbed, toLink } from './commands';
+import {
+  caretAfterConversion,
+  paragraphBeforeVoid,
+  paragraphsBeforeVoid,
+  toEmbed,
+  toLink,
+} from './commands';
 import { degradeMedia } from '../RichText/engine/media';
 import { findProvider, resolveEmbed, type EmbedsConfig } from '../RichText/engine/embed';
 import { isHttpUrl, linkOnlyHref } from '../RichText/engine/linkCard';
@@ -2114,7 +2120,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         // Plain text beside a void (a caret parked in an all-void doc, or inside a doc-final
         // figure): there is no editable position, so the native path inserts nothing.
         // One paragraph per line after the void (one trailing line break dropped), URLs
-        // linkified as below; one commit.
+        // linkified as below; one commit. In a doc of only voids the DOM side picks where
+        // the paragraphs open, as for typing.
         const onVoid = readSelection(root);
         const voidBlock =
           onVoid && isCollapsed(onVoid)
@@ -2132,7 +2139,17 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
               })),
           };
           e.preventDefault();
-          commit(insertFragment(latest.current.value, onVoid!, fragment));
+          const doc = latest.current.value;
+          const before = allVoid(doc) && voidCaretSide(root, voidBlock.id)?.side === 'before';
+          commit(
+            before
+              ? paragraphsBeforeVoid(
+                  doc,
+                  voidBlock.id,
+                  fragment.blocks.map((b) => b.inlines),
+                )
+              : insertFragment(doc, onVoid!, fragment),
+          );
           return;
         }
         // No usable HTML — autolink plain-text URLs.
