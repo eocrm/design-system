@@ -558,6 +558,7 @@ function SelectableExample() {
     data: sortedDeals,
     columns: dealColumns,
     getRowId: (r) => r.id,
+    getRowLabel: (r) => r.name,
     enableRowSelection: true,
     rowSelection: selection,
     onRowSelectionChange: setSelection,
@@ -625,6 +626,7 @@ export function Demo() {
     data: sortedDeals,
     columns: dealColumns,
     getRowId: (r) => r.id,
+    getRowLabel: (r) => r.name, // "Select Acme renewal", not "Select row d1"
     enableRowSelection: true,
     rowSelection: selection,
     onRowSelectionChange: setSelection,
@@ -877,6 +879,7 @@ function ExpansionExample() {
     data: sortedDeals,
     columns: dealColumns,
     getRowId: (r) => r.id,
+    getRowLabel: (r) => r.name,
     sort,
     onSortChange: setSort,
     renderExpandedRow: (row) => (
@@ -950,6 +953,7 @@ export function Demo() {
     data: sortedDeals,
     columns: dealColumns,
     getRowId: (r) => r.id,
+    getRowLabel: (r) => r.name, // "Expand Acme renewal", not "Expand row d1"
     sort,
     onSortChange: setSort,
     renderExpandedRow: (row) => (

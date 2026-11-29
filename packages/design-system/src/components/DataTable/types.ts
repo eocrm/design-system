@@ -157,7 +157,8 @@ export interface UseDataTableOptions<T> {
   getRowId: (row: T) => string;
   /**
    * Human-readable row name for the selection checkbox and expand button
-   * accessible names ("Select {label}"). Without it they read the `getRowId` value.
+   * accessible names ("Select {label}" / "Expand {label}"). Without it they fall back
+   * to the `getRowId` value ("Select row {id}" / "Expand row {id}").
    */
   getRowLabel?: (row: T) => string;
   /** Total server-side row count. Surfaced as `aria-rowcount` for screen readers. */
