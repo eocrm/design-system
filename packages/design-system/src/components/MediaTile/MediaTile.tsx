@@ -24,7 +24,7 @@ export interface MediaTileProps extends Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * Tile controls (e.g. preview / download / delete icon buttons). With
    * `captionPlacement="overlay"` they sit in a centered bottom bar over a scrim;
    * with `"below"` they sit in a top-right cluster over the media. Either way they
-   * follow `revealOn`. Clicks and keydowns on the controls inside don't bubble to the tile (in overlay placement a click on the bar's empty scrim still does; the below-placement chip swallows all clicks), so a
+   * follow `revealOn`. Clicks and keydowns (except Tab) on the controls inside don't bubble to the tile (in overlay placement a click on the bar's empty scrim still does; the below-placement chip swallows all clicks), so a
    * tile `onClick` (e.g. open preview) never fires from an action.
    */
   actions?: ReactNode;
@@ -64,7 +64,7 @@ export interface MediaTileProps extends Omit<HTMLAttributes<HTMLDivElement>, 'ch
   /**
    * Render a selection checkbox top-left over the media. Default `false`.
    * Only the checkbox toggles selection — clicking the tile does not (so a tile
-   * `onClick`, e.g. open preview, keeps working; checkbox clicks and keys don't bubble to it).
+   * `onClick`, e.g. open preview, keeps working; checkbox clicks and keys other than Tab don't bubble to it).
    * With `revealOn="focus"` an unselected checkbox is hidden and ignores the
    * pointer until focus-within, so mouse users can't reach it — pair
    * `selectable` with `'hover'` or `'visible'`.
