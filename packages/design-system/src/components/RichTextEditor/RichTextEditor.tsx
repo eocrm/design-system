@@ -601,10 +601,12 @@ export interface RichTextEditorProps extends Omit<
   blocks?: { callout?: boolean; toggle?: boolean; table?: boolean };
 }
 
-// A pasted fragment's containers / cards / embeds the editor can't create degrade (gating).
+// A pasted fragment's containers / embeds the editor can't create degrade (gating). Pasted
+// cards ALWAYS degrade: a page can forge one (any site name / image on any href), so the
+// HTML paste re-resolves them through `linkPreview.resolve` instead.
 type Enabled = Parameters<typeof degradeContainers>[1] & { linkCard?: boolean; embed?: boolean };
 const degradePasted = (doc: RichDoc, enabled: Enabled) =>
-  degradeMedia(degradeContainers(doc, enabled), enabled);
+  degradeMedia(degradeContainers(doc, enabled), { ...enabled, linkCard: false });
 
 /** One empty TEXT block — a lone void (card, embed, image, divider) has length 0 but is content. */
 function isEmptyDoc(doc: RichDoc): boolean {
@@ -928,6 +930,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     const pasteBarRef = useRef<HTMLDivElement | null>(null);
     // Set each render (it reads the latest props); the paste handler calls it.
     const onUrlPastedRef = useRef<(block: Block, href: string) => void>(() => {});
+    // useLinkPreview's `request`, for the paste handler (declared before it).
+    const requestPreviewRef = useRef<(blockId: string, href: string) => void>(() => {});
     const tableSelRef = useRef<RichRange | null>(null);
     // Column-resize drag preview: the widths shown (not committed) mid-drag.
     const [tablePreview, setTablePreview] = useState<{
@@ -1984,8 +1988,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             : undefined;
         let linkText: string | null = link ? url : null;
         if (link && html && html.trim()) {
-          const frag = degradePasted(fromHtml(html), latest.current.enabled).blocks;
-          const only = frag.length === 1 && frag[0].type === 'paragraph' ? frag[0] : null;
+          const raw = fromHtml(html);
+          const frag = degradePasted(raw, latest.current.enabled).blocks;
+          // A pasted card takes the HTML path below, which re-resolves it (no chooser).
+          const card = cardsOn && raw.blocks.some((b) => b.type === 'linkCard');
+          const only = !card && frag.length === 1 && frag[0].type === 'paragraph' ? frag[0] : null;
           const text = only?.inlines.map((r) => r.text).join('');
           linkText = only && (text === url || linkOnlyHref(only) === url) ? text! : null;
         }
@@ -2020,10 +2027,24 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           const at = target();
           if (!at) return;
           // A container type the editor can't create degrades to its text.
-          const fragment = degradePasted(fromHtml(html), latest.current.enabled);
+          const raw = fromHtml(html);
+          const fragment = degradePasted(raw, latest.current.enabled);
           if (isEmptyDoc(fragment)) return;
           e.preventDefault();
           commit(insertFragment(at.doc, at.range, fragment));
+          // Each pasted card landed as a link paragraph: rebuild it via `resolve` (a no-op
+          // without linkPreview), as "Show as card" would. A card merged into text stays a link.
+          const cards = new Set(
+            raw.blocks.flatMap((b) => (b.type === 'linkCard' && b.href ? [b.href] : [])),
+          );
+          if (cards.size) {
+            const was = new Map(at.doc.blocks.map((b) => [b.id, linkOnlyHref(b)]));
+            for (const b of latest.current.value.blocks) {
+              const href = linkOnlyHref(b);
+              if (href && cards.has(href) && was.get(b.id) !== href)
+                requestPreviewRef.current(b.id, href);
+            }
+          }
           return;
         }
         const plainText = e.clipboardData?.getData('text/plain');
@@ -3292,6 +3313,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       getDoc: getValue,
       commit: commitPreview,
     });
+    requestPreviewRef.current = requestPreview;
     const onBlockAction = useCallback(
       (id: string, action: BlockAction) => {
         const v = latest.current.value;
@@ -3381,6 +3403,24 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     }, []);
     const pasteChooserIdRef = useRef<string | null>(null);
     pasteChooserIdRef.current = pasteChooser?.blockId ?? null;
+    // The chooser unmounted (a remote edit, a value replace, readOnly) with focus inside:
+    // after this commit, focus the editor with the caret at the paragraph, or at the doc
+    // end when the paragraph is gone, so focus never drops to <body>.
+    const refocusPastedRef = useRef<string | null>(null);
+    const onPasteRemovedWithFocus = useCallback(() => {
+      refocusPastedRef.current = pasteChooserIdRef.current;
+    }, []);
+    useLayoutEffect(() => {
+      const id = refocusPastedRef.current;
+      const root = rootRef.current;
+      refocusPastedRef.current = null;
+      if (id === null || !root) return;
+      const blocks = latest.current.value.blocks;
+      if (blocks.some((b) => b.id === id)) return focusPasted(id);
+      root.focus();
+      const end = blocks.at(-1);
+      if (end) writeSelection(root, collapsedRange(end.id, blockLength(end)));
+    });
     const getPasteRect = useCallback(() => {
       const id = pasteChooserIdRef.current;
       const el = id
@@ -3404,6 +3444,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             focusPasted(pasteChooser.blockId);
           }}
           onFocusLeave={onPasteFocusLeave}
+          onRemovedWithFocus={onPasteRemovedWithFocus}
         />
       ) : null;
     const onBlockTurnInto = useCallback(

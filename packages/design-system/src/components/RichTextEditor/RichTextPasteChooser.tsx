@@ -32,6 +32,8 @@ export interface RichTextPasteChooserProps {
   onEscape: () => void;
   /** Focus left the chooser for `to` (the editor closes it unless focus went back). */
   onFocusLeave: (to: Element | null) => void;
+  /** It is unmounting with focus inside (closed by an edit, not by the user): refocus. */
+  onRemovedWithFocus: () => void;
   /** Receives the chooser element (the editor's Alt+F10 focuses its first item). */
   barRef?: MutableRefObject<HTMLDivElement | null>;
 }
@@ -48,6 +50,7 @@ export function RichTextPasteChooser({
   onChoose,
   onEscape,
   onFocusLeave,
+  onRemovedWithFocus,
   barRef: outerRef,
 }: RichTextPasteChooserProps) {
   const t = useTranslation();
@@ -56,6 +59,15 @@ export function RichTextPasteChooser({
   });
   useLayoutEffect(() => update(), [update, layoutKey]);
   const barRef = useRef<HTMLDivElement | null>(null);
+  // A layout cleanup on unmount runs before React removes the DOM, so focus is still here.
+  const removed = useRef(onRemovedWithFocus);
+  removed.current = onRemovedWithFocus;
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    return () => {
+      if (el?.contains(el.ownerDocument.activeElement)) removed.current();
+    };
+  }, []);
   // Mounted only while shown: the first Escape (in the chooser, or in the editor
   // behind it) is ours, so a host Modal / Drawer yields it.
   useFloatingSurface(true);

@@ -595,3 +595,59 @@ describe('RichTextEditor wave-4 final fixes', () => {
     expect(last().blocks[0].inlines[0].marks.map((m) => m.type)).toContain('bold');
   });
 });
+
+describe('RichTextEditor pasted cards are never trusted', () => {
+  // A web page's HTML can carry a whole forged card (site name, image) on any href.
+  const forged = `<a data-link-card href="${SITE}" data-title="Pay" data-site-name="PayPal" data-image="https://evil.example/i.png">Pay</a>`;
+
+  it('with linkPreview: lands as a link paragraph, then the resolver rebuilds the card', async () => {
+    const resolve = vi.fn(async () => ({ title: 'Real', siteName: 'Example' }));
+    const { editor, docs } = setup({ blocks: [p('a')] }, { linkPreview: { resolve } });
+    caretIn(editor, 'a');
+    paste(editor, SITE, forged);
+    expect(linkOnly(docs[0].blocks[0], SITE)).toBe(true);
+    expect(resolve).toHaveBeenCalledWith(SITE, expect.any(AbortSignal));
+    await waitFor(() => expect(docs.at(-1)!.blocks[0].type).toBe('linkCard'));
+    const card = docs.at(-1)!.blocks[0];
+    expect(card).toMatchObject({ href: SITE, title: 'Real', siteName: 'Example' });
+    expect(card.image).toBeUndefined();
+    expect(chooser()).toBeNull();
+  });
+
+  it('without linkPreview: stays a link paragraph', () => {
+    const { editor, last } = setup({ blocks: [p('a')] }, { embeds });
+    caretIn(editor, 'a');
+    paste(editor, 'Pay', forged);
+    expect(linkOnly(last().blocks[0], SITE)).toBe(true);
+  });
+});
+
+describe('RichTextEditor paste chooser unmounting with focus inside', () => {
+  const focusChooser = (editor: HTMLElement) =>
+    act(() => {
+      fireEvent.keyDown(editor, { key: 'F10', altKey: true });
+    });
+
+  it('a replace() hands focus back to the paragraph, or the doc end when it is gone', () => {
+    const { editor, replace } = setup({ blocks: [p('a'), p('b', 'xy')] }, both);
+    caretIn(editor, 'a');
+    paste(editor, YT);
+    focusChooser(editor);
+    expect(chooser()!.contains(document.activeElement)).toBe(true);
+    replace({ blocks: [p('a', 'remote'), p('b', 'xy')] });
+    expect(chooser()).toBeNull();
+    expect(document.activeElement).toBe(editor);
+    expect(blockEl(editor, 'a').contains(document.getSelection()!.anchorNode)).toBe(true);
+
+    caretIn(editor, 'a', 0);
+    replace({ blocks: [p('a'), p('b', 'xy')] });
+    caretIn(editor, 'a');
+    paste(editor, YT);
+    focusChooser(editor);
+    replace({ blocks: [p('b', 'xy')] });
+    expect(document.activeElement).toBe(editor);
+    const sel = document.getSelection()!;
+    expect(blockEl(editor, 'b').contains(sel.anchorNode)).toBe(true);
+    expect(sel.anchorOffset).toBe(2);
+  });
+});
