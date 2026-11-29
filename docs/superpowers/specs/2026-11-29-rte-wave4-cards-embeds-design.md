@@ -105,7 +105,7 @@ URL): string | null, aspectRatio?, sandbox: string, allow?: string }`.
 
 - **Card:** one `<a href target="_blank" rel="noopener noreferrer">`
   containing favicon, site, title, description and image; accessible name =
-  title + site (decorative images `alt=""`). Image fixed aspect ratio,
+  "site — title", the visible order (WCAG 2.5.3) (decorative images `alt=""`). Image fixed aspect ratio,
   `loading="lazy"`; on error the image is removed and the card is text-only.
   Respects `renderLink` if the consumer supplies one.
 - **Embed:** `<iframe>` with `src` = `provider.embedUrl(href)`, the provider's

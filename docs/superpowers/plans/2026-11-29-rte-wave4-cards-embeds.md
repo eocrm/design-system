@@ -21,7 +21,7 @@
 - Paste chooser: only when trimmed plain text is ONE http(s) URL and the caret's paragraph was empty (any container/cell). Alt+F10 focuses it; Escape returns focus and dismisses; typing, caret leaving the paragraph, or any edit to that paragraph dismisses it. `pasteDefault` `'ask'` (default) | `'link'` | `'card'` / `'embed'`.
 - Undo: paste-as-link is one step; conversion is a separate step (undo → link). Card result = ONE commit, kind `'other'`, discarded if the paragraph's id no longer holds that same href.
 - Card loading/failure announced via an always-mounted `LiveRegion` (Hard rule 10); failure = nothing written, link stays.
-- Card markup: ONE `<a target="_blank" rel="noopener noreferrer">`, accessible name = title + site; images `alt=""`, `loading="lazy"`, fixed aspect ratio, hidden locally on error.
+- Card markup: ONE `<a target="_blank" rel="noopener noreferrer">`, accessible name = "site — title" (the visible order, WCAG 2.5.3); images `alt=""`, `loading="lazy"`, fixed aspect ratio, hidden locally on error.
 - Embed `<iframe>`: provider `sandbox`/`allow`, `referrerpolicy="strict-origin-when-cross-origin"`, `loading="lazy"`, `title` = block title or `"<provider label>: <href>"`. Privacy mode: a `<button>` placeholder; no iframe until clicked.
 - HTML contract: card `<a data-link-card href data-title data-description data-site-name data-image data-favicon>`; embed `<figure data-embed data-provider data-aspect-ratio>` containing a link (and, on export, a derived iframe). Markdown: both → `[title](href)` (href when no title).
 - Package rules: tokens-only SCSS, no layout props (Rule 4), `:focus-visible`, i18n en + ru for every string, JSDoc on every export, Hard rule 10, test placement (`*.test.ts` Node for pure engine).
