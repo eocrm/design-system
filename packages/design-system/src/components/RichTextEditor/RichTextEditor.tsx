@@ -685,13 +685,13 @@ function insertWithMarks(
   return { doc: applyExactMarks(inserted.doc, span, marks), selection: inserted.selection };
 }
 
+/** Whether any column width changed at the stored 0.01% precision (see commitWidths). */
+const widthsMoved = (a: number[], b: number[]) => b.some((w, i) => Math.abs(w - a[i]) >= 5e-5);
+
 /**
  * Controlled rich-text editor: a contentEditable surface over the in-house engine with marks, lists, links, mentions, uploads and undo/redo.
  * @see docs/components/RichTextEditor.md
  */
-/** Whether any column width changed at the stored 0.01% precision (see commitWidths). */
-const widthsMoved = (a: number[], b: number[]) => b.some((w, i) => Math.abs(w - a[i]) >= 5e-5);
-
 export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
   function RichTextEditor(
     {
