@@ -58,6 +58,17 @@ describe('looksLikeMarkdown', () => {
     expect(looksLikeMarkdown('####### seven\n####### hashes')).toBe(false);
   });
 
+  it('accepts list items ending in `;` and key: value list items, in any script', () => {
+    expect(
+      looksLikeMarkdown('## План\n\n1. Установить пакет;\n2. Подключить компонент;\n3. Проверить.'),
+    ).toBe(true);
+    expect(looksLikeMarkdown('- install the package;\n- import it;')).toBe(true);
+    expect(looksLikeMarkdown('### Contact\n\n- Name: Alice\n- Email: a@x.com\n- Phone: 123')).toBe(
+      true,
+    );
+    expect(looksLikeMarkdown('### Контакт\n\n- Имя: Алиса\n- Почта: a@x.com')).toBe(true);
+  });
+
   it('accepts a fenced block whose code has code signals', () => {
     expect(looksLikeMarkdown('Try:\n```js\nconst a = 1;\nif (a) {\n}\n```')).toBe(true);
   });
@@ -86,6 +97,9 @@ describe('looksLikeMarkdown', () => {
     pythonRepl: '>>> x = 1\n>>> print(x)\n1\n>>> # done',
     pythonComments: '# compute the total\ntotal = sum(items)\n# show it\nprint(total)',
     shell: '$ npm test\n\n> app@1.0.0 test\n> vitest run\n\n ✓ src/a.test.ts (3 tests)',
+    yamlListSemicolons: 'name: deploy\non: push\nsteps:\n- run: npm ci;\n- run: npm test;',
+    yamlListKeyValues: 'name: ci\nenv: prod\njobs:\n- name: build\n- name: test',
+    yamlCyrillic: 'имя: сервис\nсреда: прод\nшаги:\n- запуск: тест\n- проверка: да',
     js: 'function f() {\n  // - not a list\n  // - really\n  return 1;\n}',
   };
   it.each(Object.entries(literal))('rejects %s', (_name, text) => {

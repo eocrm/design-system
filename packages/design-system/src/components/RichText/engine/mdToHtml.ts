@@ -366,6 +366,26 @@ function parseList(lines: string[], start: number, indent: number, d = 0): [stri
 }
 
 /**
+ * `html` (inline() output: only its own tags, text escaped) as one paragraph per line;
+ * elements open across a break close before it and reopen after (`**a\nb**` stays bold).
+ */
+function splitAtBreaks(html: string): string {
+  const open: string[] = [];
+  let out = '<p>';
+  for (const part of html.split(/(<[^>]*>|\n)/)) {
+    if (part === '\n') {
+      const close = open.map((t) => `</${/^<(\w+)/.exec(t)![1]}>`).reverse();
+      out += close.join('') + '</p><p>' + open.join('');
+      continue;
+    }
+    if (part.startsWith('</')) open.pop();
+    else if (part.startsWith('<')) open.push(part);
+    out += part;
+  }
+  return out + '</p>';
+}
+
+/**
  * Convert a Markdown string to the HTML subset fromHtml understands. `breaks`: each line
  * of a paragraph becomes its own paragraph (the editor's Markdown paste, whose model has
  * no hard breaks); off, paragraph lines join with a space (CommonMark soft breaks).
@@ -562,7 +582,7 @@ function convert(md: string, d: number, breaks = false): string {
     // Safety net: a line startsBlock claims but no block parser took is a
     // paragraph line, so the loop always advances.
     if (buf.length === 0) buf.push(lines[i++].trim());
-    if (breaks) out.push(...buf.map((l) => '<p>' + inline(l) + '</p>'));
+    if (breaks) out.push(splitAtBreaks(inline(buf.join('\n'))));
     else out.push('<p>' + inline(buf.join(' ')) + '</p>');
   }
   return out.join('');

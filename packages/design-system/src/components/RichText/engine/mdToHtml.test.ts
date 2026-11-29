@@ -159,6 +159,12 @@ describe('mdToHtml — breaks option', () => {
       '<blockquote><p>a</p><p>b</p></blockquote>',
     );
   });
+  it('on: emphasis wrapping across a line closes and reopens around the break', () => {
+    expect(mdToHtml('**a\nb** c\n*d* [x\ny](u)', { breaks: true })).toBe(
+      '<p><strong>a</strong></p><p><strong>b</strong> c</p>' +
+        '<p><em>d</em> <a href="u">x</a></p><p><a href="u">y</a></p>',
+    );
+  });
 });
 
 describe('inline markers are linear (DS-109)', () => {

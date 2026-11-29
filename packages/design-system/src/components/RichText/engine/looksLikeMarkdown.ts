@@ -19,8 +19,11 @@ const CODE_LINE = [
   /^\s*[A-Za-z_][\w.]*(?:\[[^\]]*\])?\s*[-+*/%]?=(?!=)\s*\S/,
   /^\s*[A-Za-z_][\w.]*\([^)]*\)\s*$/,
 ];
-// A `key: value` line (YAML, headers, logs); a majority of them (2+) reads as data.
-const KEY_VALUE = /^\s*(?:- )?[\w"'.-]+:(?:\s|$)/;
+// A `key: value` line (YAML, headers, logs; any script), never a list item. A majority
+// (2+) of the lines that are not column-0 list items reads as data.
+const KEY_VALUE = /^\s*[\p{L}\p{N}_"'.-]+:(?:\s|$)/u;
+// A Markdown list item at column 0: never a code signal (`1. Установить пакет;`).
+const TOP_ITEM = /^(?:[-*+]|\d+[.)]) /;
 // Inline signals: `**bold**`, a `code` span, a `[text](url)` link.
 const INLINE = [/\*\*[^*\s](?:[^*\n]*[^*\s])?\*\*/, /`[^`\n]+`/, /\[[^\]\n]+\]\([^)\s]+\)/];
 
@@ -49,8 +52,9 @@ export function looksLikeMarkdown(text: string): boolean {
     }
     outside.push(lines[i]);
   }
-  if (outside.some((l) => CODE_LINE.some((re) => re.test(l)))) return false;
-  const filled = outside.filter((l) => l.trim());
+  const prose = outside.filter((l) => !TOP_ITEM.test(l));
+  if (prose.some((l) => CODE_LINE.some((re) => re.test(l)))) return false;
+  const filled = prose.filter((l) => l.trim());
   const keyValues = filled.filter((l) => KEY_VALUE.test(l)).length;
   if (keyValues >= 2 && keyValues * 2 > filled.length) return false;
   if (fenced) return true;
