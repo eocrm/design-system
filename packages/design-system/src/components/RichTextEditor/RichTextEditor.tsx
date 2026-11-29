@@ -300,6 +300,25 @@ function placeCaret(root: HTMLElement, pending: { range: RichRange; afterVoid: s
 function allVoid(doc: RichDoc): boolean {
   return doc.blocks.length > 0 && doc.blocks.every(isVoidBlock);
 }
+/**
+ * In a doc of only voids with the caret before `range`'s void, move the blocks
+ * insertFragment spliced after it to before it (the DOM side picks, as for typing).
+ */
+function landBeforeVoid<R extends { doc: RichDoc }>(
+  root: HTMLElement,
+  base: RichDoc,
+  range: RichRange,
+  r: R,
+): R {
+  if (!isCollapsed(range) || !allVoid(base)) return r;
+  if (voidCaretSide(root, range.anchor.blockId)?.side !== 'before') return r;
+  const i = base.blocks.findIndex((b) => b.id === range.anchor.blockId);
+  const k = r.doc.blocks.length - base.blocks.length;
+  if (i === -1 || k <= 0) return r;
+  const b = r.doc.blocks;
+  const blocks = [...b.slice(0, i), ...b.slice(i + 1, i + 1 + k), b[i], ...b.slice(i + 1 + k)];
+  return { ...r, doc: { ...r.doc, blocks } };
+}
 function parkVoidCaret(root: HTMLElement, doc: RichDoc): void {
   const sel = root.ownerDocument.getSelection();
   if (!allVoid(doc) || (sel?.anchorNode && root.contains(sel.anchorNode))) return;
@@ -2077,6 +2096,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
               { id: nextId(), type: 'paragraph', inlines: [{ text: linkText, marks: [link] }] },
             ],
           };
+          // Always after the void, even from a caret before it: Chromium leaves the caret
+          // there after a card / embed conversion (landBeforeVoid is HTML paste only).
           commit(insertFragment(at.doc, at.range, fragment));
           // The pasted paragraph (renamed under `createBlockId`): the recorded caret's block.
           const id = historyRef.current.present.selection?.anchor.blockId;
@@ -2092,7 +2113,12 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           const fragment = degradePasted(raw, latest.current.enabled);
           if (isEmptyDoc(fragment)) return;
           e.preventDefault();
-          const inserted = insertFragment(at.doc, at.range, fragment);
+          const inserted = landBeforeVoid(
+            root,
+            at.doc,
+            at.range,
+            insertFragment(at.doc, at.range, fragment),
+          );
           commit(inserted);
           // Each pasted card landed as a link paragraph (same id in `fragment`): rebuild it
           // via `resolve` (a no-op without linkPreview), as "Show as card" would. Followed by
