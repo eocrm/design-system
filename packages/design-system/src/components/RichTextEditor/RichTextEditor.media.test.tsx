@@ -483,3 +483,104 @@ describe('placeholder over void-only documents', () => {
     expect(empty({ id: 'p', type: 'paragraph', inlines: [{ text: '', marks: [] }] })).toBe(true);
   });
 });
+
+describe('RichTextEditor: a document of only void blocks (DS-114)', () => {
+  beforeAll(async () => {
+    realReadSelection = (await vi.importActual<typeof import('./selection')>('./selection'))
+      .readSelection;
+  });
+  beforeEach(() => {
+    mockReadSelection.mockImplementation(realReadSelection);
+    document.getSelection()!.removeAllRanges();
+  });
+
+  const lone: Record<string, RichDoc['blocks'][number]> = {
+    image: {
+      id: 'v',
+      type: 'attachment',
+      status: 'ready',
+      src: 'https://a.example/i.png',
+      mime: 'image/png',
+      name: 'i.png',
+      inlines: [],
+    },
+    file: {
+      id: 'v',
+      type: 'attachment',
+      status: 'ready',
+      src: 'https://a.example/f.pdf',
+      mime: 'application/pdf',
+      name: 'f.pdf',
+      inlines: [],
+    },
+    divider: { id: 'v', type: 'divider', inlines: [] },
+    linkCard: { id: 'v', type: 'linkCard', href: SITE, title: 'Post', inlines: [] },
+    embed: { id: 'v', type: 'embed', provider: 'youtube', href: YT, inlines: [] },
+  };
+  // jsdom's focus() parks a (root, 0) caret; Chromium gives an editor with no text
+  // position NO selection at all — so fire the focus event without jsdom's caret.
+  const focusLikeChromium = (el: HTMLElement) => {
+    document.getSelection()!.removeAllRanges();
+    fireEvent.focus(el);
+  };
+  const shape = (d: RichDoc) => d.blocks.map((b) => `${b.type}:${b.inlines[0]?.text ?? ''}`);
+
+  for (const [name, b] of Object.entries(lone)) {
+    describe(name, () => {
+      it('focus gives a caret in the editor and writes nothing', () => {
+        const { editor, docs } = setup({ blocks: [b] }, { embeds });
+        focusLikeChromium(editor);
+        expect(realReadSelection(editor)?.anchor).toEqual({ blockId: 'v', offset: 0 });
+        expect(docs).toHaveLength(0);
+      });
+      it('typing after focus opens ONE paragraph after the void', () => {
+        const { editor, docs } = setup({ blocks: [b] }, { embeds });
+        focusLikeChromium(editor);
+        expect(fireEvent.keyDown(editor, { key: 'a' })).toBe(false);
+        expect(docs).toHaveLength(1);
+        expect(shape(docs[0])).toEqual([`${b.type}:`, 'paragraph:a']);
+      });
+      it('Enter after focus opens an empty paragraph after the void', () => {
+        const { editor, docs } = setup({ blocks: [b] }, { embeds });
+        focusLikeChromium(editor);
+        expect(fireEvent.keyDown(editor, { key: 'Enter' })).toBe(false);
+        expect(docs).toHaveLength(1);
+        expect(shape(docs[0])).toEqual([`${b.type}:`, 'paragraph:']);
+      });
+      it('with no selection at all, typing still lands after the void', () => {
+        const { editor, docs } = setup({ blocks: [b] }, { embeds });
+        expect(fireEvent.keyDown(editor, { key: 'a' })).toBe(false);
+        expect(shape(docs.at(-1)!)).toEqual([`${b.type}:`, 'paragraph:a']);
+      });
+      it('a caret BEFORE the void types into a paragraph before it', () => {
+        const { editor, docs, replace } = setup({ blocks: [b] }, { embeds });
+        focusLikeChromium(editor);
+        const before = () => {
+          const r = document.createRange();
+          r.setStart(block('v'), 0);
+          r.collapse(true);
+          document.getSelection()!.removeAllRanges();
+          document.getSelection()!.addRange(r);
+        };
+        before();
+        expect(fireEvent.keyDown(editor, { key: 'a' })).toBe(false);
+        expect(shape(docs.at(-1)!)).toEqual(['paragraph:a', `${b.type}:`]);
+        replace({ blocks: [b] });
+        before();
+        expect(fireEvent.keyDown(editor, { key: 'Enter' })).toBe(false);
+        expect(shape(docs.at(-1)!)).toEqual(['paragraph:', `${b.type}:`]);
+        expect(docs).toHaveLength(2);
+      });
+    });
+  }
+
+  it('a mousedown on a lone card does not focus its link; the editor gets the caret', () => {
+    const { editor, docs } = setup({ blocks: [lone.linkCard] }, { embeds });
+    const a = block('v').querySelector('a')!;
+    expect(fireEvent.mouseDown(a)).toBe(false);
+    expect(document.activeElement).toBe(editor);
+    expect(realReadSelection(editor)?.anchor).toEqual({ blockId: 'v', offset: 0 });
+    expect(fireEvent.keyDown(editor, { key: 'a' })).toBe(false);
+    expect(shape(docs.at(-1)!)).toEqual(['linkCard:', 'paragraph:a']);
+  });
+});

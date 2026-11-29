@@ -923,6 +923,24 @@ export function toLink(doc: RichDoc, blockId: string): RichDoc {
 }
 
 /**
+ * Typing / Enter with the caret BEFORE a void block: a new paragraph holding `text` opens
+ * before it (same parent / cell), caret at its end. (After the void, insertText /
+ * splitBlock already open one after it.)
+ */
+export function paragraphBeforeVoid(
+  doc: RichDoc,
+  blockId: string,
+  text: string,
+): { doc: RichDoc; selection: Range } {
+  const i = findBlockIndex(doc, blockId);
+  if (i === -1) return { doc, selection: collapsedRange(blockId) };
+  const b = doc.blocks[i];
+  const p = createBlock('paragraph', text, { parent: b.parent, cell: b.cell });
+  const blocks = [...doc.blocks.slice(0, i), p, ...doc.blocks.slice(i)];
+  return { doc: { ...doc, blocks }, selection: collapsedRange(p.id, text.length) };
+}
+
+/**
  * After a paragraph became a card / embed: the caret goes into the next block when it is
  * a text block in the same place (same parent / cell), else into a new empty paragraph
  * inserted after it (keeping parent / cell). Part of the conversion's own commit, so it

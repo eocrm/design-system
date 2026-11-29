@@ -167,7 +167,7 @@ import { attachmentIsImage, isAttachmentSettled, isVoidBlock } from '../RichText
 import { safeHref } from '../RichText/engine/safeHref';
 import type { BlockAction, MediaAction } from './RichTextBlockMenu';
 import { useLinkPreview, type LinkPreviewConfig } from './useLinkPreview';
-import { caretAfterConversion, toEmbed, toLink } from './commands';
+import { caretAfterConversion, paragraphBeforeVoid, toEmbed, toLink } from './commands';
 import { degradeMedia } from '../RichText/engine/media';
 import { findProvider, resolveEmbed, type EmbedsConfig } from '../RichText/engine/embed';
 import { isHttpUrl, linkOnlyHref } from '../RichText/engine/linkCard';
@@ -285,6 +285,20 @@ function placeCaret(root: HTMLElement, pending: { range: RichRange; afterVoid: s
   const sel = fig.ownerDocument.getSelection();
   sel?.removeAllRanges();
   sel?.addRange(r);
+}
+
+// A document of only void blocks (DS-114) has no text position, so Chromium gives a
+// focused editor no selection at all and fires no beforeinput beside a figure: the editor
+// parks the caret after the last figure (like placeCaret's afterVoid) and handles typing,
+// Enter and Backspace in keydown. Only the DOM selection moves; nothing is committed.
+function allVoid(doc: RichDoc): boolean {
+  return doc.blocks.length > 0 && doc.blocks.every(isVoidBlock);
+}
+function parkVoidCaret(root: HTMLElement, doc: RichDoc): void {
+  const sel = root.ownerDocument.getSelection();
+  if (!allVoid(doc) || (sel?.anchorNode && root.contains(sel.anchorNode))) return;
+  const last = doc.blocks[doc.blocks.length - 1].id;
+  placeCaret(root, { range: collapsedRange(last), afterVoid: last });
 }
 
 // Give blocks new in `result.doc` (not in any of `before`) ids from `newId`, moving the caret
@@ -2862,6 +2876,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           tableBarRef.current.querySelector('button')?.focus();
           return;
         }
+        if (e.target === root) parkVoidCaret(root, value);
         const range = readSelection(root);
         if (!range) {
           // An empty table cell's virtual paragraph: only cell navigation applies.
@@ -2904,24 +2919,36 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           e.target === root && isCollapsed(range) && !e.nativeEvent.isComposing
             ? voidCaretSide(root, range.anchor.blockId)
             : null;
-        if (vcaret?.inside) {
+        // A root-level caret beside a figure fires no beforeinput either when the doc
+        // is only voids (DS-114): no text position anywhere, so Chromium edits nothing.
+        if (vcaret && (vcaret.inside || allVoid(value))) {
           // A single character, not a shortcut. Ctrl+Alt is AltGr on Windows
           // (e.g. "@" on a German layout), so that still counts as typing.
           const printable = [...e.key].length === 1 && !e.metaKey && (!e.ctrlKey || e.altKey);
+          // In a doc of only voids the DOM side picks where the paragraph opens; elsewhere
+          // it opens after the void (insertText's one-position-per-void rule, documented).
+          const before = vcaret.side === 'before' && allVoid(value);
           if (printable) {
             e.preventDefault();
             const pend = takePendingAt(range.anchor);
             commit(
-              pend
-                ? insertWithMarks(value, range.anchor, e.key, pend)
-                : insertText(value, range.anchor, e.key),
+              before
+                ? paragraphBeforeVoid(value, range.anchor.blockId, e.key)
+                : pend
+                  ? insertWithMarks(value, range.anchor, e.key, pend)
+                  : insertText(value, range.anchor, e.key),
               'type',
             );
             return;
           }
           if (!mod && e.key === 'Enter') {
             e.preventDefault();
-            commit(applyInput(value, range, 'insertParagraph', null)!, 'other');
+            commit(
+              before
+                ? paragraphBeforeVoid(value, range.anchor.blockId, '')
+                : applyInput(value, range, 'insertParagraph', null)!,
+              'other',
+            );
             return;
           }
           if (!mod && (e.key === 'Backspace' || e.key === 'Delete')) {
@@ -3889,6 +3916,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         onFocus={(e) => {
           if (autoToolbar) setFocused(true);
           setEditableFocused(true);
+          if (!readOnly && e.target === e.currentTarget) parkVoidCaret(e.currentTarget, value);
           rest.onFocus?.(e);
         }}
         onBlur={(e) => {
@@ -3902,6 +3930,19 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         }}
         onMouseDown={(e) => {
           setEscapeArmed(false);
+          // A card's / plain embed's link (tabIndex=-1) would still take click focus,
+          // leaving typed keys nowhere (DS-114): keep focus on the editable and put the
+          // caret after that figure instead, as placeCaret does after a void commit.
+          const fig =
+            !readOnly && e.button === 0 && e.target instanceof Element
+              ? e.target.closest('figure[data-block-id] a')?.closest('figure[data-block-id]')
+              : null;
+          if (fig && e.currentTarget.contains(fig)) {
+            e.preventDefault();
+            e.currentTarget.focus();
+            const id = fig.getAttribute('data-block-id')!;
+            placeCaret(e.currentTarget, { range: collapsedRange(id), afterVoid: id });
+          }
           rest.onMouseDown?.(e);
         }}
         onPointerDown={(e) => {
