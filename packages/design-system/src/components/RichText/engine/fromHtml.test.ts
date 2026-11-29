@@ -459,3 +459,35 @@ describe('list type round trip (DS-107)', () => {
     expect(back.map((b) => [b.type, b.depth])).toEqual(spec.map((s) => [s[0], s[1]]));
   });
 });
+
+describe('large imports are linear (DS-109)', () => {
+  const timed = <T>(f: () => T): T => {
+    const t0 = performance.now();
+    const r = f();
+    expect(performance.now() - t0).toBeLessThan(1500);
+    return r;
+  };
+  it('a 25000-item HTML list', () => {
+    const d = timed(() => fromHtml('<ul>' + '<li>a</li>'.repeat(25000) + '</ul>'));
+    expect(d.blocks.length).toBe(25000);
+    expect(d.blocks[24999]).toMatchObject({ type: 'bullet_item', inlines: [{ text: 'a' }] });
+  });
+  it('a 25000-item Markdown list', () => {
+    const d = timed(() => fromMarkdown('- a\n'.repeat(25000)));
+    expect(d.blocks.length).toBe(25000);
+  });
+  it('a 25000-paragraph body', () => {
+    expect(timed(() => fromHtml('<p>a</p>'.repeat(25000))).blocks.length).toBe(25000);
+  });
+  // Deep nesting: jsdom's parse5 is itself quadratic here (5000 <b><i> take ~6 s,
+  // 3000 <table><tr><td> ~10 s, all of it in DOMParser; our walk is capped at
+  // MAX_HTML_DEPTH). Sized so the parse stays well inside the bound.
+  it('1500 nested <b><i> wrappers', () => {
+    const d = timed(() => fromHtml('<p>' + '<b><i>'.repeat(1500) + 'x</p>'));
+    expect(d.blocks[0].inlines.map((r) => r.text).join('')).toBe('x');
+  });
+  it('500 nested <table><tr><td>', () => {
+    const d = timed(() => fromHtml('<table><tr><td>'.repeat(500) + 'x'));
+    expect(d.blocks.some((b) => b.inlines.some((r) => r.text.includes('x')))).toBe(true);
+  });
+});

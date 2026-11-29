@@ -127,3 +127,21 @@ describe('pre-push r1: raw <summary> passthrough', () => {
     );
   });
 });
+
+describe('inline markers are linear (DS-109)', () => {
+  const timed = <T>(f: () => T): T => {
+    const t0 = performance.now();
+    const r = f();
+    expect(performance.now() - t0).toBeLessThan(500);
+    return r;
+  };
+  it('100000 unclosed `[`', () => {
+    expect(timed(() => mdToHtml('['.repeat(100000)))).toBe('<p>' + '['.repeat(100000) + '</p>');
+  });
+  it('50000 unclosed `![`', () => {
+    expect(timed(() => mdToHtml('!['.repeat(50000)))).toBe('<p>' + '!['.repeat(50000) + '</p>');
+  });
+  it('links and images still parse mid-string', () => {
+    expect(mdToHtml('x [a](u) ![b](v) [c]')).toBe('<p>x <a href="u">a</a> b [c]</p>');
+  });
+});
