@@ -168,7 +168,7 @@ import type { BlockAction, MediaAction } from './RichTextBlockMenu';
 import { useLinkPreview, type LinkPreviewConfig } from './useLinkPreview';
 import { caretAfterConversion, toEmbed, toLink } from './commands';
 import { degradeMedia } from '../RichText/engine/media';
-import { findProvider, type EmbedsConfig } from '../RichText/engine/embed';
+import { findProvider, resolveEmbed, type EmbedsConfig } from '../RichText/engine/embed';
 import { isHttpUrl, linkOnlyHref } from '../RichText/engine/linkCard';
 import { useUpload, type UploadConfig } from './useUpload';
 import {
@@ -3918,11 +3918,16 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     const activeBlockType = activeBlock?.type;
     // An embed is configurable (align / width) only while it renders its box — not when it
     // falls back to a plain link (provider not allowed, no match, same origin).
-    const embedBoxed = (id: string) =>
-      !!rootRef.current?.querySelector(`[data-block-id="${CSS.escape(id)}"] > [data-embed-box]`);
+    // The same check RichTextEmbed renders with (never a DOM read during render).
+    const embedBoxed = (b: Block) =>
+      !!resolveEmbed(
+        b,
+        embeds?.providers,
+        typeof window !== 'undefined' ? window.location.origin : undefined,
+      );
     const canConfigure =
       (uploadOn && activeBlock?.type === 'attachment' && isAttachmentSettled(activeBlock)) ||
-      (activeBlock?.type === 'embed' && !readOnly && embedBoxed(activeBlock.id));
+      (activeBlock?.type === 'embed' && !readOnly && embedBoxed(activeBlock));
     const configBlock = configBlockId
       ? value.blocks.find((b) => b.id === configBlockId)
       : undefined;
@@ -4028,7 +4033,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     const configEl =
       configBlock &&
       ((configBlock.type === 'attachment' && isAttachmentSettled(configBlock) && uploadOn) ||
-        (configBlock.type === 'embed' && embedBoxed(configBlock.id)))
+        (configBlock.type === 'embed' && embedBoxed(configBlock)))
         ? (() => {
             const figEl = rootRef.current?.querySelector<HTMLElement>(
               `[data-block-id="${CSS.escape(configBlock.id)}"]`,
