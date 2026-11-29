@@ -921,3 +921,30 @@ export function toLink(doc: RichDoc, blockId: string): RichDoc {
       : null,
   );
 }
+
+/**
+ * After a paragraph became a card / embed: the caret goes into the next block when it is
+ * a text block in the same place (same parent / cell), else into a new empty paragraph
+ * inserted after it (keeping parent / cell). Part of the conversion's own commit, so it
+ * costs no extra undo step. A void block holds no caret the browser can type into.
+ */
+export function caretAfterConversion(
+  doc: RichDoc,
+  blockId: string,
+): { doc: RichDoc; selection: Range } {
+  const i = findBlockIndex(doc, blockId);
+  if (i === -1) return { doc, selection: collapsedRange(blockId) };
+  const b = doc.blocks[i];
+  const next = doc.blocks[i + 1];
+  if (
+    next &&
+    next.parent === b.parent &&
+    next.cell === b.cell &&
+    !isVoidBlock(next) &&
+    !isContainer(next)
+  )
+    return { doc, selection: collapsedRange(next.id) };
+  const p = createBlock('paragraph', '', { parent: b.parent, cell: b.cell });
+  const blocks = [...doc.blocks.slice(0, i + 1), p, ...doc.blocks.slice(i + 1)];
+  return { doc: { ...doc, blocks }, selection: collapsedRange(p.id) };
+}

@@ -476,3 +476,119 @@ function cleanupAndRender(
   else expect(chooser()).toBeNull();
   return last;
 }
+
+describe('RichTextEditor wave-4 final fixes', () => {
+  const region = () => document.querySelector('[data-link-preview-status]')!.textContent;
+  // The LiveRegion writes its text 50ms after a change.
+  const settled = () => act(() => new Promise((r) => setTimeout(r, 80)));
+  const card = (id: string): Block => ({
+    ...createBlock('paragraph', '', { id }),
+    type: 'linkCard',
+    href: SITE,
+    title: 'Post',
+  });
+
+  it('a failure announces once: a later paste + dismissal leaves the region empty', async () => {
+    const user = userEvent.setup();
+    const resolve = async () => null;
+    const { editor } = setup({ blocks: [p('a'), p('b')] }, { linkPreview: { resolve } });
+    caretIn(editor, 'a');
+    paste(editor, SITE);
+    await user.click(screen.getByRole('button', { name: 'Card' }));
+    await waitFor(() => expect(region()).toBe("Couldn't load a preview"));
+    caretIn(editor, 'b');
+    paste(editor, SITE);
+    expect(chooser()).not.toBeNull();
+    await settled();
+    act(() => {
+      fireEvent.keyDown(editor, { key: 'Escape' });
+    });
+    expect(chooser()).toBeNull();
+    await settled();
+    expect(region()).toBe('');
+  });
+
+  it('A fails while B is pending, then B succeeds: the region ends empty', async () => {
+    const user = userEvent.setup();
+    const settle: Record<string, (d: LinkPreviewData | null) => void> = {};
+    const resolve = (url: string) =>
+      new Promise<LinkPreviewData | null>((ok) => (settle[url] = ok));
+    const A = 'https://example.com/a';
+    const B = 'https://example.com/b';
+    const { editor } = setup({ blocks: [p('a'), p('b')] }, { linkPreview: { resolve } });
+    caretIn(editor, 'a');
+    paste(editor, A);
+    await user.click(screen.getByRole('button', { name: 'Card' }));
+    caretIn(editor, 'b');
+    paste(editor, B);
+    await user.click(screen.getByRole('button', { name: 'Card' }));
+    await act(async () => settle[A](null));
+    await settled();
+    expect(region()).toBe('Loading preview…');
+    await act(async () => settle[B]({ title: 'B' }));
+    await settled();
+    expect(region()).toBe('');
+  });
+
+  it.each(['Embed', 'Card'])(
+    'after %s from the only paragraph, the caret is in a new paragraph after it (same undo step)',
+    async (choice) => {
+      const user = userEvent.setup();
+      const resolve = async () => ({ title: 'Post' });
+      const { editor, last } = setup({ blocks: [p('a')] }, { embeds, linkPreview: { resolve } });
+      caretIn(editor, 'a');
+      paste(editor, YT);
+      await user.click(screen.getByRole('button', { name: choice }));
+      await waitFor(() => expect(last().blocks[0].type).not.toBe('paragraph'));
+      expect(last().blocks).toHaveLength(2);
+      expect(last().blocks[1]).toMatchObject({ type: 'paragraph' });
+      typeChar(editor, 'x');
+      expect(
+        last()
+          .blocks[1].inlines.map((r) => r.text)
+          .join(''),
+      ).toBe('x');
+      undo(editor); // the typing
+      undo(editor); // the conversion and its new paragraph, together
+      expect(last().blocks).toHaveLength(1);
+      expect(linkOnly(last().blocks[0], YT)).toBe(true);
+    },
+  );
+
+  it('pasteDefault "embed" in a callout: the new paragraph after it keeps parent', async () => {
+    const callout = createBlock('callout', '', { id: 'C' });
+    const { editor, last } = setup(
+      { blocks: [callout, p('k', '', { parent: 'C' })] },
+      { embeds: { ...embeds, pasteDefault: 'embed' } },
+    );
+    caretIn(editor, 'k');
+    paste(editor, YT);
+    const blocks = last().blocks;
+    expect(blocks.map((b) => b.type)).toEqual(['callout', 'embed', 'paragraph']);
+    expect(blocks[2].parent).toBe('C');
+    typeChar(editor, 'x');
+    expect(
+      last()
+        .blocks[2].inlines.map((r) => r.text)
+        .join(''),
+    ).toBe('x');
+  });
+
+  it('a URL pasted with the caret on a lone card (where Chromium leaves it): a new link paragraph and the chooser', () => {
+    const { editor, last } = setup({ blocks: [card('k')] }, both);
+    editor.focus();
+    caretAt(editor, 0); // the editable root before the figure, as after a conversion
+    paste(editor, 'https://vimeo.com/76979871');
+    const blocks = last().blocks;
+    expect(blocks.map((b) => b.type)).toEqual(['linkCard', 'paragraph']);
+    expect(linkOnly(blocks[1], 'https://vimeo.com/76979871')).toBe(true);
+    expect(choices()).toEqual(['Link', 'Card']);
+  });
+
+  it('without linkPreview / embeds, an HTML bold-URL paste keeps its bold', () => {
+    const { editor, last } = setup({ blocks: [p('a')] });
+    caretIn(editor, 'a');
+    paste(editor, SITE, `<b><a href="${SITE}">${SITE}</a></b>`);
+    expect(last().blocks[0].inlines[0].marks.map((m) => m.type)).toContain('bold');
+  });
+});

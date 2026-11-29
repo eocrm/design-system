@@ -166,7 +166,7 @@ import { attachmentIsImage, isAttachmentSettled, isVoidBlock } from '../RichText
 import { safeHref } from '../RichText/engine/safeHref';
 import type { BlockAction, MediaAction } from './RichTextBlockMenu';
 import { useLinkPreview, type LinkPreviewConfig } from './useLinkPreview';
-import { toEmbed, toLink } from './commands';
+import { caretAfterConversion, toEmbed, toLink } from './commands';
 import { degradeMedia } from '../RichText/engine/media';
 import { findProvider, type EmbedsConfig } from '../RichText/engine/embed';
 import { isHttpUrl, linkOnlyHref } from '../RichText/engine/linkCard';
@@ -1967,12 +1967,17 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             }
           }
         }
-        // A lone http(s) URL into an empty paragraph (any container or cell): a link
-        // paragraph (its own undo step), then the Link / Card / Embed choice. HTML takes
-        // this path too when it is just that URL: one paragraph whose text is the URL,
-        // or one link to it (Edge's "friendly link": its page-title text is kept).
+        // A lone http(s) URL into an empty paragraph or beside a void (any container or
+        // cell): a link paragraph (its own undo step), then the Link / Card / Embed
+        // choice. HTML takes this path too when it is just that URL: one paragraph whose
+        // text is the URL, or one link to it (Edge's "friendly link": its page-title text
+        // is kept). Only with cards or embeds on: without them a paste behaves as before.
+        const { linkCard: cardsOn, embed: embedsOn } = latest.current.enabled;
         const url = e.clipboardData?.getData('text/plain')?.trim() ?? '';
-        const urlRuns = latest.current.autolink !== false && isHttpUrl(url) ? linkifyRuns(url) : [];
+        const urlRuns =
+          (cardsOn || embedsOn) && latest.current.autolink !== false && isHttpUrl(url)
+            ? linkifyRuns(url)
+            : [];
         const link =
           urlRuns.length === 1 && urlRuns[0].text === url
             ? urlRuns[0].marks.find((m) => m.type === 'link')
@@ -1989,12 +1994,14 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           at && isCollapsed(at.range)
             ? at.doc.blocks.find((b) => b.id === at.range.anchor.blockId)
             : undefined;
+        // The caret on a void block (a card, embed, image or divider) counts too: the
+        // paste lands in a new paragraph beside it.
         if (
           link?.type === 'link' &&
           linkText &&
           at &&
-          into?.type === 'paragraph' &&
-          blockLength(into) === 0
+          into &&
+          (isVoidBlock(into) || (into.type === 'paragraph' && blockLength(into) === 0))
         ) {
           e.preventDefault();
           const fragment: RichDoc = {
@@ -3252,16 +3259,21 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       },
       [commit],
     );
-    // Link cards (DS-98): resolved locally, ONE 'other' commit per result. The caret is
-    // placed on the new card only when it sat in that paragraph; anywhere else it is kept.
+    // Link cards (DS-98): resolved locally, ONE 'other' commit per result. The caret goes
+    // after the new card only when it sat in that paragraph; anywhere else it is kept.
     const commitPreview = useCallback(
       (doc: RichDoc, blockId: string) => {
         const root = rootRef.current;
         const cur =
           root && root.contains(root.ownerDocument.activeElement) ? readSelection(root) : null;
         const here = !cur || cur.anchor.blockId === blockId || cur.focus.blockId === blockId;
+        // A paragraph that became a card: the caret goes after it (a refreshed card keeps it).
+        const wasLink =
+          latest.current.value.blocks.find((b) => b.id === blockId)?.type !== 'linkCard';
         commit(
-          { doc, selection: here ? collapsedRange(blockId) : cur },
+          here && wasLink
+            ? caretAfterConversion(doc, blockId)
+            : { doc, selection: here ? collapsedRange(blockId) : cur },
           'other',
           here && cur ? undefined : { keepSelection: true },
         );
@@ -3273,6 +3285,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       cancel: cancelPreview,
       pending: previewPending,
       status: previewStatus,
+      clearFailed: clearPreviewFailed,
     } = useLinkPreview({
       resolve: linkPreview?.resolve,
       doc: value,
@@ -3295,8 +3308,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           case 'embed': {
             const href = block && linkOnlyHref(block);
             const provider = href && findProvider(href, latest.current.embeds?.providers ?? []);
-            if (provider)
-              commit({ doc: toEmbed(v, id, provider), selection: collapsedRange(id) }, 'other');
+            const next = provider ? toEmbed(v, id, provider) : v;
+            if (next !== v) commit(caretAfterConversion(next, id), 'other');
             break;
           }
           case 'showAsLink':
@@ -3335,8 +3348,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       const card = !!linkPreview && linkPreview.pasteDefault !== 'link';
       const embed = !!provider && embeds?.pasteDefault !== 'link';
       const root = rootRef.current;
-      if ((card || embed) && root)
+      if ((card || embed) && root) {
+        clearPreviewFailed(); // its hint replaces the failure; closing must not re-announce it
         setPasteChooser({ blockId, shape: pasteShape(block), card, embed, rtl: isRtl(root) });
+      }
     };
     // Any edit to the chooser's paragraph (local or remote) closes it; edits elsewhere don't.
     const pasteBlock = pasteChooser && value.blocks.find((b) => b.id === pasteChooser.blockId);

@@ -59,6 +59,8 @@ export function useLinkPreview({
   pending: ReadonlySet<string>;
   status: LinkPreviewStatus;
   cancel(blockId: string): void;
+  /** Drop a `'failed'` outcome so it is never re-announced (e.g. when the paste chooser opens). */
+  clearFailed(): void;
 } {
   const reqs = useRef(new Map<string, { shape: string; ac: AbortController }>());
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
@@ -99,8 +101,11 @@ export function useLinkPreview({
         data && shapeOf(before.blocks.find((x) => x.id === blockId)) === shape
           ? toLinkCard(before, blockId, href, data)
           : before;
-      if (next !== before) cb.current.commit(next, blockId);
-      else if (!data) setFailed(true);
+      // A failure is announced once: any success, a new request or `clearFailed` drops it.
+      if (next !== before) {
+        setFailed(false);
+        cb.current.commit(next, blockId);
+      } else if (!data) setFailed(true);
     };
     new Promise<LinkPreviewData | null>((ok) => ok(run(href, ac.signal))).then(
       (d) => settle(d ?? null),
@@ -122,5 +127,12 @@ export function useLinkPreview({
 
   useEffect(() => cancelAll, [cancelAll]);
 
-  return { request, pending, status: pending.size ? 'loading' : failed ? 'failed' : '', cancel };
+  const clearFailed = useCallback(() => setFailed(false), []);
+  return {
+    request,
+    pending,
+    status: pending.size ? 'loading' : failed ? 'failed' : '',
+    cancel,
+    clearFailed,
+  };
 }
