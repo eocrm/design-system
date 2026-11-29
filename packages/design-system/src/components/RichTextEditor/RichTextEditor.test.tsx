@@ -73,6 +73,29 @@ describe('RichTextEditor', () => {
     expect(onBlur).toHaveBeenCalledTimes(1);
   });
 
+  it('forwards consumer onKeyDown / onClick / onCompositionStart after the editor handles them', () => {
+    const onKeyDown = vi.fn();
+    const onClick = vi.fn();
+    const onCompositionStart = vi.fn();
+    renderEditor(
+      <RichTextEditor
+        value={emptyDoc()}
+        onChange={() => {}}
+        onKeyDown={onKeyDown}
+        onClick={onClick}
+        onCompositionStart={onCompositionStart}
+      />,
+    );
+    const box = screen.getByRole('textbox');
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    fireEvent.click(box);
+    fireEvent.compositionStart(box);
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    expect(onKeyDown.mock.calls[0][0].key).toBe('Enter');
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onCompositionStart).toHaveBeenCalledTimes(1);
+  });
+
   it('forwards ref and merges className', () => {
     const ref = { current: null as HTMLDivElement | null };
     const { container } = renderEditor(

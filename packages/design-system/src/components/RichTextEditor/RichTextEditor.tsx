@@ -3839,9 +3839,20 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         data-cell-selection={selectedCells.length ? '' : undefined}
         data-placeholder={placeholder}
         spellCheck
-        onKeyDown={onKeyDown}
-        onClick={onEditableClick}
-        onCompositionStart={onCompositionStart}
+        // Editor first, then the consumer's own handler (it can read `e.defaultPrevented`);
+        // skipped only when the editor stopped propagation.
+        onKeyDown={(e) => {
+          onKeyDown(e);
+          if (!e.isPropagationStopped()) rest.onKeyDown?.(e);
+        }}
+        onClick={(e) => {
+          onEditableClick(e);
+          if (!e.isPropagationStopped()) rest.onClick?.(e);
+        }}
+        onCompositionStart={(e) => {
+          onCompositionStart();
+          if (!e.isPropagationStopped()) rest.onCompositionStart?.(e);
+        }}
         onCompositionEnd={onCompositionEnd}
         // `focused` is only tracked for `toolbar="auto"` (gates the bar's visibility).
         // `editableFocused` gates the code-block Escape surface; blur also hides the
