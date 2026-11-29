@@ -9,11 +9,11 @@
 import { escapeHtml, escapeAttr } from './escape';
 import { MAX_TABLE_CELLS, MAX_TABLE_COLS, MAX_TABLE_ROWS } from './containers';
 
-const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+([^\n]*)$/;
 const HR_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
-const TASK_RE = /^\[([ xX])\](?:\s+(.*))?$/;
+const TASK_RE = /^\[([ xX])\](?:\s+([^\n]*))?$/;
 // HTML block lines: up to 3 spaces of indent (4+ is an indented code line).
-const DETAILS_OPEN_RE = /^ {0,3}<details\b([^>]*)>(.*)$/i;
+const DETAILS_OPEN_RE = /^ {0,3}<details\b([^>]*)>([^\n]*)$/i;
 const DETAILS_CLOSE_RE = /^ {0,3}<\/details>\s*$/i;
 // Tags that could close or open structure from inside a raw <summary>.
 const SUMMARY_STRIP_RE = /<\/?(?:details|summary|aside)\b[^>]*>?/gi;
@@ -379,7 +379,7 @@ function convert(md: string, d: number): string {
       out.push(`<pre><code${lang}>` + escapeHtml(code.join('\n')) + '</code></pre>');
       continue;
     }
-    const h = /^(#{1,6})\s+(.*)$/.exec(line);
+    const h = /^(#{1,6})\s+([^\n]*)$/.exec(line); // `[^\n]`, not `.`: U+2028/9 must not reject a line startsBlock accepts
     if (h) {
       const level = h[1].length;
       out.push(`<h${level}>` + inline(h[2].trim()) + `</h${level}>`);
@@ -408,7 +408,7 @@ function convert(md: string, d: number): string {
       // skipping fenced code — same fence rule as below, so the body parses the
       // way it was scanned), pass <summary> through for fromHtml to sanitize
       // (inline formatting tags only, see summaryHtml), convert the rest.
-      const oneLine = /^(.*)<\/details>\s*$/i.exec(details[2]);
+      const oneLine = /^([^\n]*)<\/details>\s*$/i.exec(details[2]);
       const inner = [oneLine ? oneLine[1] : details[2]];
       let nest = oneLine ? 0 : 1;
       i += 1;
@@ -528,6 +528,9 @@ function convert(md: string, d: number): string {
       buf.push(lines[i].trim());
       i += 1;
     }
+    // Safety net: a line startsBlock claims but no block parser took is a
+    // paragraph line, so the loop always advances.
+    if (buf.length === 0) buf.push(lines[i++].trim());
     out.push('<p>' + inline(buf.join(' ')) + '</p>');
   }
   return out.join('');

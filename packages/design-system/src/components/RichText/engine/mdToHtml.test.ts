@@ -145,3 +145,18 @@ describe('inline markers are linear (DS-109)', () => {
     expect(mdToHtml('x [a](u) ![b](v) [c]')).toBe('<p>x <a href="u">a</a> b [c]</p>');
   });
 });
+
+describe('mdToHtml — line and paragraph separators never hang a block', () => {
+  // U+2028 / U+2029 match `\s` but not `.`: a block test that accepts a line
+  // its parser then rejects used to loop forever.
+  it.each([
+    ['heading', '# ( \n\n]', '<h1>'],
+    ['heading (U+2029)', '## a b', '<h2>'],
+    ['list', '- a b', '<ul>'],
+    ['quote', '> a b', '<blockquote>'],
+    ['details', '<details>a b', '<details>'],
+    ['fence', '``` x\n```', '<pre>'],
+  ])('%s', (_name, md, open) => {
+    expect(mdToHtml(md)).toContain(open);
+  });
+});
