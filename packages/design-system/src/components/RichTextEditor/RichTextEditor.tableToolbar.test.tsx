@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { RichTextEditor, type RichTextEditorProps } from './RichTextEditor';
 import { I18nProvider } from '../../i18n';
+import { overlayStack } from '../_internal/overlay';
 import { createBlock } from '../RichText/engine/model';
 import type { Block, RichDoc } from '../RichText/engine/model';
 
@@ -197,13 +198,17 @@ describe('table toolbar', () => {
     expect(document.activeElement).toBe(within(tableToolbar()!).getAllByRole('button')[0]);
   });
 
-  it('Escape in the toolbar returns focus to the editor', () => {
+  it('Escape in the toolbar returns focus to the editor and is consumed (a host Modal yields)', () => {
     const { editor } = setup(grid());
     caretIn(editor, 'a', 1);
     const first = within(tableToolbar()!).getAllByRole('button')[0];
     first.focus();
-    fireEvent.keyDown(first, { key: 'Escape' });
+    const evt = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => {
+      first.dispatchEvent(evt);
+    });
     expect(document.activeElement).toBe(editor);
+    expect(overlayStack.wasEscapeConsumed(evt)).toBe(true);
   });
 
   it.each([

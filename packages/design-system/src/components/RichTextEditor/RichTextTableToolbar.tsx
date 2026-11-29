@@ -23,7 +23,7 @@ import { Button } from '../Button';
 import { DropdownMenu } from '../DropdownMenu';
 import { useTranslation } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
-import { useFloatingSurface } from '../_internal/overlay';
+import { overlayStack, useFloatingSurface } from '../_internal/overlay';
 import type { Rect } from './selection';
 import { useAnchoredFloating } from './useAnchoredFloating';
 import { preventSelectionLoss } from './preventSelectionLoss';
@@ -104,6 +104,7 @@ export function RichTextTableToolbar({
     const i = all.indexOf(e.target as unknown as HTMLButtonElement);
     if (e.key === 'Escape') {
       e.preventDefault();
+      overlayStack.consumeEscape(e.nativeEvent); // a host Modal yields (as the paste chooser)
       onEscape();
       return;
     }
