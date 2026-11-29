@@ -39,7 +39,8 @@ function getFocusables(container: HTMLElement): HTMLElement[] {
 
 /**
  * Focus trap: keeps Tab focus cycling inside `containerRef`. Attaches a
- * `keydown` listener to detect Tab at the first/last focusable and wrap, plus
+ * document-level `keydown` listener (bubble phase, skipping already-prevented
+ * Tabs) to detect Tab at the first/last focusable and wrap, plus
  * a `focusin` listener at document level to redirect any focus that escapes
  * the container back to it.
  *
@@ -71,7 +72,9 @@ export function useFocusTrap(
     }
 
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key !== 'Tab') return;
+      if (e.key !== 'Tab' || e.defaultPrevented) return;
+      const target = e.target as Node | null;
+      if (!target || !(container!.contains(target) || extra?.contains(target))) return;
       const focusables = [...getFocusables(container!), ...extraFocusables()];
       if (focusables.length === 0) {
         // Zero focusables: prevent Tab from escaping the container.
@@ -113,12 +116,14 @@ export function useFocusTrap(
       container.focus();
     }
 
-    container.addEventListener('keydown', onKeyDown);
-    extra?.addEventListener('keydown', onKeyDown);
+    // Bubble phase on the document, so it runs AFTER React's delegated handlers:
+    // a Tab a child already handled (an editor indenting a list item calls
+    // preventDefault) must not also wrap.
+    const doc = container.ownerDocument;
+    doc.addEventListener('keydown', onKeyDown);
     document.addEventListener('focusin', onFocusIn);
     return () => {
-      container.removeEventListener('keydown', onKeyDown);
-      extra?.removeEventListener('keydown', onKeyDown);
+      doc.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('focusin', onFocusIn);
     };
   }, [containerRef, active, extra]);

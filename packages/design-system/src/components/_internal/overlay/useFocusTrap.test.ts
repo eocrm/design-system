@@ -157,6 +157,64 @@ describe('useFocusTrap', () => {
     expect(document.activeElement).toBe(container);
   });
 
+  const tab = (el: HTMLElement, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    el.dispatchEvent(event);
+    return event;
+  };
+
+  it('a contenteditable host without a tabindex is a stop: Tab from it, as the last, wraps', () => {
+    const container = makeContainer(`
+      <button id="a">A</button>
+      <div id="ed" contenteditable="true"></div>
+    `);
+    trapHook(container);
+    const ed = container.querySelector<HTMLElement>('#ed')!;
+    ed.focus();
+    expect(tab(ed).defaultPrevented).toBe(true);
+    expect(document.activeElement?.id).toBe('a');
+  });
+
+  it('an explicit tabindex="-1" is never the wrap point: Tab from the real last stop wraps', () => {
+    const container = makeContainer(`
+      <button id="a">A</button>
+      <button id="b">B</button>
+      <button id="c" tabindex="-1">C</button>
+    `);
+    trapHook(container);
+    const b = container.querySelector<HTMLButtonElement>('#b')!;
+    b.focus();
+    expect(tab(b).defaultPrevented).toBe(true);
+    expect(document.activeElement?.id).toBe('a');
+  });
+
+  it('skips a Tab a child already handled (defaultPrevented): no wrap', () => {
+    const container = makeContainer(`
+      <button id="a">A</button>
+      <button id="c">C</button>
+    `);
+    trapHook(container);
+    const c = container.querySelector<HTMLButtonElement>('#c')!;
+    c.addEventListener('keydown', (e) => e.preventDefault());
+    c.focus();
+    tab(c);
+    expect(document.activeElement).toBe(c);
+  });
+
+  it('ignores Tab whose target is outside the container', () => {
+    const container = makeContainer(`<button id="a">A</button>`);
+    const outside = makeContainer(`<button id="o">O</button>`);
+    trapHook(container);
+    const o = outside.querySelector<HTMLButtonElement>('#o')!;
+    o.focus();
+    expect(tab(o).defaultPrevented).toBe(false);
+  });
+
   describe('extra element', () => {
     function setup() {
       const container = makeContainer(`<button id="a">A</button><button id="b">B</button>`);

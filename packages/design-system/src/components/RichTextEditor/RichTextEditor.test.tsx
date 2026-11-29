@@ -3100,6 +3100,67 @@ describe('RichTextEditor Escape-then-Tab exit (DS-112)', () => {
       background.remove();
     }
   });
+
+  describe('inside a Modal, a Tab the editor handles never also wraps the trap', () => {
+    const bullets: RichDoc = {
+      blocks: [
+        { id: 'x', type: 'bullet_item', depth: 0, inlines: [{ text: 'one', marks: [] }] },
+        { id: 'y', type: 'bullet_item', depth: 0, inlines: [{ text: 'two', marks: [] }] },
+      ],
+    };
+    async function inModal(editorFirst: boolean, initial: RichDoc) {
+      const docs: RichDoc[] = [];
+      function Harness() {
+        const [d, setD] = useState(initial);
+        return (
+          <RichTextEditor
+            value={d}
+            onChange={(n) => {
+              docs.push(n);
+              setD(n);
+            }}
+          />
+        );
+      }
+      const button = <button type="button">inside</button>;
+      renderEditor(
+        <Modal open onOpenChange={() => {}} aria-label="Dialog">
+          <Modal.Body>
+            {editorFirst ? null : button}
+            <Harness />
+            {editorFirst ? button : null}
+          </Modal.Body>
+        </Modal>,
+      );
+      const editor = screen.getByRole('textbox');
+      mockReadSelection.mockReturnValue({
+        anchor: { blockId: 'y', offset: 1 },
+        focus: { blockId: 'y', offset: 1 },
+      });
+      await act(async () => {}); // the Modal's initial-focus microtask
+      act(() => editor.focus());
+      return { editor, docs };
+    }
+
+    it('plain Tab in a list, editor last: indents and focus stays in the editor', async () => {
+      const user = userEvent.setup();
+      const { editor, docs } = await inModal(false, bullets);
+      await user.keyboard('{Tab}');
+      expect(docs.at(-1)!.blocks[1]).toMatchObject({ id: 'y', depth: 1 });
+      expect(document.activeElement).toBe(editor);
+    });
+
+    it('Shift+Tab in a list, editor first: outdents and focus stays in the editor', async () => {
+      const user = userEvent.setup();
+      const nested: RichDoc = {
+        blocks: [bullets.blocks[0]!, { ...bullets.blocks[1]!, depth: 1 }],
+      };
+      const { editor, docs } = await inModal(true, nested);
+      await user.keyboard('{Shift>}{Tab}{/Shift}');
+      expect(docs.at(-1)!.blocks[1]).toMatchObject({ id: 'y', depth: 0 });
+      expect(document.activeElement).toBe(editor);
+    });
+  });
 });
 
 describe('RichTextEditor checklist', () => {
