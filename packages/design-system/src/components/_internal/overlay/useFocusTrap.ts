@@ -29,7 +29,10 @@ const FLOATING_BYPASS_SELECTOR = [
 ].join(',');
 
 function getFocusables(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+  // An explicit tabindex="-1" (even on a button / input) is not a Tab stop: never wrap from or to it.
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => el.getAttribute('tabindex') !== '-1',
+  );
 }
 
 /**

@@ -2940,7 +2940,7 @@ describe('RichTextEditor Escape-then-Tab exit (DS-112)', () => {
         <button type="button">after</button>
       </>,
     );
-    const editor = screen.getByRole('textbox');
+    const editor = screen.getAllByRole('textbox')[0];
     // A browser makes an overflowing code block's <pre> a Tab stop; jsdom has no layout.
     editor.querySelector('pre')!.tabIndex = 0;
     expect(editor.querySelectorAll('input[type="checkbox"]')).toHaveLength(2);
@@ -2973,13 +2973,76 @@ describe('RichTextEditor Escape-then-Tab exit (DS-112)', () => {
         hidden
       </button>,
     );
-    // jsdom has no layout, so it would focus a display:none button; a browser refuses.
-    vi.spyOn(screen.getByText('hidden'), 'focus').mockImplementation(() => {});
     await user.keyboard('{Escape}{Tab}');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'after' }));
   });
 
-  it('inside a Modal the scan stays in the dialog and wraps at its end', async () => {
+  it('lands on a second editor after this one', async () => {
+    const user = userEvent.setup();
+    setup(<RichTextEditor value={doc} onChange={() => {}} aria-label="Second" />);
+    await user.keyboard('{Escape}{Tab}');
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Second' }));
+  });
+
+  it('lands on a <summary> after the editor, and the Tab is not prevented', async () => {
+    const user = userEvent.setup();
+    setup(
+      <details>
+        {/* user-event's Tab order omits a bare <summary>; browsers include it. */}
+        <summary tabIndex={0}>More</summary>
+      </details>,
+    );
+    let prevented: boolean | null = null;
+    const spy = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') prevented = e.defaultPrevented;
+    };
+    document.addEventListener('keydown', spy); // after React's handlers
+    await user.keyboard('{Escape}{Tab}');
+    document.removeEventListener('keydown', spy);
+    expect(prevented).toBe(false);
+    expect(document.activeElement).toBe(screen.getByText('More'));
+  });
+
+  it('a non-modal dialog around the editor does not trap: it exits to the control after', async () => {
+    const user = userEvent.setup();
+    renderEditor(
+      <>
+        <div role="dialog" aria-modal="false" aria-label="Popover">
+          <button type="button">first</button>
+          <RichTextEditor value={doc} onChange={() => {}} />
+        </div>
+        <button type="button">after</button>
+      </>,
+    );
+    const editor = screen.getByRole('textbox');
+    mockReadSelection.mockReturnValue({
+      anchor: { blockId: 'p', offset: 1 },
+      focus: { blockId: 'p', offset: 1 },
+    });
+    act(() => editor.focus());
+    await user.keyboard('{Escape}{Tab}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'after' }));
+  });
+
+  it('restores every skipped stop’s tabindex exactly afterwards', async () => {
+    const user = userEvent.setup();
+    const editor = setup();
+    const boxes = Array.from(editor.querySelectorAll('input[type="checkbox"]'));
+    const before = boxes.map((b) => b.getAttribute('tabindex'));
+    let during: (string | null)[] = [];
+    const spy = (e: KeyboardEvent) => {
+      if (e.key === 'Tab')
+        during = [...boxes, editor.querySelector('pre')!].map((b) => b.getAttribute('tabindex'));
+    };
+    document.addEventListener('keydown', spy); // after React's handlers
+    await user.keyboard('{Escape}{Tab}');
+    document.removeEventListener('keydown', spy);
+    expect(during.every((v) => v === '-1')).toBe(true);
+    expect(boxes.map((b) => b.getAttribute('tabindex'))).toEqual(before);
+    expect(editor.querySelector('pre')!.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('inside a Modal the dialog’s own trap keeps focus in it (wraps at its end)', async () => {
     const user = userEvent.setup();
     renderEditor(
       <Modal open onOpenChange={() => {}} aria-label="Dialog">
@@ -2999,8 +3062,8 @@ describe('RichTextEditor Escape-then-Tab exit (DS-112)', () => {
       await act(async () => {}); // the Modal's initial-focus microtask
       act(() => editor.focus());
       await user.keyboard('{Escape}{Tab}');
-      // Nothing after the editor in the dialog: wrap to its first control, never the
-      // background button or a checkbox in the editor.
+      // The skipped checkboxes are no longer the trap's "last" stop, so it wraps from
+      // the editor to the dialog's first control, never the background button.
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'inside' }));
     } finally {
       background.remove();
