@@ -1,0 +1,98 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { I18nProvider } from '../../i18n';
+import { RichText } from './RichText';
+import { embedProviders } from './engine/embed';
+import type { Block, RichDoc } from './engine/model';
+
+const doc = (b: Partial<Block>): RichDoc => ({
+  blocks: [{ id: 'b', inlines: [{ text: '', marks: [] }], ...b } as Block],
+});
+const view = (b: Partial<Block>, props: Partial<Parameters<typeof RichText>[0]> = {}) =>
+  render(
+    <I18nProvider locale="en">
+      <RichText value={doc(b)} {...props} />
+    </I18nProvider>,
+  );
+const card: Partial<Block> = {
+  type: 'linkCard',
+  href: 'https://example.com/a',
+  title: 'Title',
+  siteName: 'Site',
+  description: 'Desc text',
+  image: 'https://example.com/i.png',
+};
+const YT = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+const yt: Partial<Block> = { type: 'embed', provider: 'youtube', href: YT, aspectRatio: 2 };
+const embeds = { providers: [embedProviders.youtube] };
+
+describe('link card', () => {
+  it('is one safe link named title + site', () => {
+    const { container } = view(card);
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    const a = screen.getByRole('link', { name: /Title.*Site/ });
+    expect(a).toHaveAttribute('target', '_blank');
+    expect(a.getAttribute('rel')).toMatch(/noopener/);
+    expect(a.getAttribute('rel')).toMatch(/noreferrer/);
+    expect(screen.getByText('Desc text')).toBeInTheDocument();
+    const img = container.querySelector('img')!;
+    expect(img).toHaveAttribute('alt', '');
+    expect(img).toHaveAttribute('loading', 'lazy');
+  });
+  it('drops the image when it fails to load', () => {
+    const { container } = view(card);
+    fireEvent.error(container.querySelector('img')!);
+    expect(container.querySelector('img')).toBeNull();
+  });
+  it('renders no img for an unsafe stored image', () => {
+    const { container } = view({ ...card, image: 'javascript:x' });
+    expect(container.querySelector('img')).toBeNull();
+  });
+  it('renders text, not a link, for an unsafe href', () => {
+    view({ ...card, href: 'javascript:alert(1)' });
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByText('Title')).toBeInTheDocument();
+  });
+  it('substitutes via renderLink', () => {
+    view(card, { renderLink: ({ href }) => <b>chip {href}</b> });
+    expect(screen.getByText(/chip https:\/\/example.com\/a/)).toBeInTheDocument();
+  });
+});
+
+describe('embed', () => {
+  it('renders a sandboxed lazy iframe', () => {
+    const { container } = view(yt, { embeds });
+    const f = container.querySelector('iframe')!;
+    expect(f).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+    expect(f).toHaveAttribute('sandbox', embedProviders.youtube.sandbox);
+    expect(f).toHaveAttribute('allow', embedProviders.youtube.allow);
+    expect(f).toHaveAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    expect(f).toHaveAttribute('loading', 'lazy');
+    expect(f).toHaveAttribute('title', `YouTube: ${YT}`);
+    expect((f.parentElement as HTMLElement).style.getPropertyValue('--rich-text-embed-ratio')).toBe(
+      '2',
+    );
+  });
+  it('uses the block title and clamps the ratio', () => {
+    const { container } = view({ ...yt, title: 'Demo', aspectRatio: 100 }, { embeds });
+    const f = container.querySelector('iframe')!;
+    expect(f).toHaveAttribute('title', 'Demo');
+    expect((f.parentElement as HTMLElement).style.getPropertyValue('--rich-text-embed-ratio')).toBe(
+      '4',
+    );
+  });
+  it('is a plain link without embeds or on a non-matching href', () => {
+    const a = view(yt);
+    expect(a.container.querySelector('iframe')).toBeNull();
+    expect(screen.getByRole('link')).toHaveAttribute('href', YT);
+    a.unmount();
+    const b = view({ ...yt, href: 'https://example.com/x' }, { embeds });
+    expect(b.container.querySelector('iframe')).toBeNull();
+    expect(screen.getByRole('link')).toBeInTheDocument();
+  });
+  it('privacy mode loads the iframe only after a click', () => {
+    const { container } = view(yt, { embeds: { ...embeds, privacy: true } });
+    expect(container.querySelector('iframe')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Load YouTube content' }));
+    expect(container.querySelector('iframe')).not.toBeNull();
+  });
+});

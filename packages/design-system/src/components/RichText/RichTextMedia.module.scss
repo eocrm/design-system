@@ -1,0 +1,93 @@
+@use '../../styles/mixins' as *;
+
+// Link card (one <a>) and provider embed. Tokens only; no margin/position/flex:1.
+.card {
+  display: flex;
+  align-items: stretch;
+  gap: var(--rich-text-card-gap);
+  padding: var(--rich-text-card-padding);
+  border: var(--rich-text-card-border-width) solid var(--rich-text-card-border-color);
+  border-radius: var(--rich-text-card-radius);
+  background: var(--rich-text-card-bg);
+  color: var(--color-fg);
+  text-decoration: none;
+  overflow: hidden;
+
+  &:is(a):hover {
+    background: var(--rich-text-card-hover-bg);
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+}
+
+.cardText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.cardSite {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--rich-text-card-site-fg);
+  font-size: var(--font-size-sm);
+}
+
+.cardFavicon {
+  width: var(--rich-text-card-favicon-size);
+  height: var(--rich-text-card-favicon-size);
+}
+
+.cardTitle {
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.cardDescription {
+  color: var(--rich-text-card-desc-fg);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.cardImage {
+  width: var(--rich-text-card-image-width);
+  max-width: 40%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--rich-text-embed-radius);
+}
+
+// Inline-block so the figure's text-align (data-align) positions it, like the image attachment.
+.embed {
+  display: inline-block;
+  width: var(--rich-text-embed-width, 100%);
+  max-width: 100%;
+  aspect-ratio: var(--rich-text-embed-ratio, 16 / 9);
+  border-radius: var(--rich-text-embed-radius);
+  background: var(--rich-text-embed-bg);
+  overflow: hidden;
+  vertical-align: top;
+}
+
+.embedFrame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.embedPrivacy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 100%;
+  color: var(--rich-text-card-site-fg);
+  font-size: var(--font-size-sm);
+  text-align: center;
+}

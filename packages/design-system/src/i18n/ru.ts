@@ -645,6 +645,9 @@ export const ru: Messages = {
   richText: {
     openImage: ({ name }) => (name ? `Открыть изображение: ${name}` : 'Открыть изображение'),
     checklistItem: 'Пункт чек-листа',
+    embedTitle: ({ provider, url }) => `${provider}: ${url}`,
+    embedLoad: ({ provider }) => `Загрузить содержимое ${provider}`,
+    embedPrivacyNote: 'Содержимое загружается со стороннего сайта.',
     toggleUntitled: 'Раскрывающийся блок',
     table: 'Таблица',
     tableEmptyHeader: 'Пустой столбец',

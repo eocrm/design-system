@@ -54,4 +54,20 @@
   --rich-text-table-cell-padding-x: var(--space-3);
   --rich-text-table-cell-gap: var(--space-2);
   --rich-text-table-ring: var(--ring-accent);
+
+  // Link card / embed
+  --rich-text-card-bg: var(--color-bg);
+  --rich-text-card-border-color: var(--color-border);
+  --rich-text-card-border-width: var(--border-width);
+  --rich-text-card-radius: var(--radius-md);
+  --rich-text-card-padding: var(--space-3);
+  --rich-text-card-gap: var(--space-3);
+  --rich-text-card-hover-bg: var(--color-bg-muted);
+  --rich-text-card-site-fg: var(--color-fg-muted);
+  --rich-text-card-desc-fg: var(--color-fg-muted);
+  --rich-text-card-favicon-size: var(--space-4);
+  --rich-text-card-image-width: calc(var(--space-6) * 4);
+  --rich-text-card-ring: var(--ring-accent);
+  --rich-text-embed-bg: var(--color-bg-muted);
+  --rich-text-embed-radius: var(--radius-md);
 }

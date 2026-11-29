@@ -4,6 +4,7 @@ import type { RichDoc } from './engine/model';
 import { renderDoc } from './engine/renderDoc';
 import type { RenderLink } from './engine/renderLink';
 import type { RenderMention } from './engine/renderMention';
+import type { EmbedsConfig } from './engine/embed';
 import type { RichTextImageActivateHandler } from './RichTextAttachment';
 import { imageMaxHeightStyle } from './imageMaxHeightStyle';
 import styles from './RichText.module.scss';
@@ -57,6 +58,14 @@ export interface RichTextProps extends HTMLAttributes<HTMLDivElement> {
    */
   onImageActivate?: RichTextImageActivateHandler;
   /**
+   * Turns media embeds on: an `embed` block renders as a sandboxed iframe only when its
+   * `provider` is in `providers` and the provider accepts its URL (the iframe URL is
+   * rebuilt here, never stored). `privacy` shows a click-to-load button first. Without
+   * it, or on any mismatch, an embed renders as a plain link. Link cards need no config.
+   * Pass a stable reference: a new object each render rebuilds every embed block.
+   */
+  embeds?: EmbedsConfig;
+  /**
    * Make checklist checkboxes operable. Called with the item's block id and its
    * NEW checked state; update `value` yourself (RichText stays controlled-by-value,
    * so the box snaps back if you don't). Unset: checkboxes are `disabled` — the
@@ -75,6 +84,7 @@ export const RichText = forwardRef<HTMLDivElement, RichTextProps>(function RichT
     renderLink,
     renderMention,
     onImageActivate,
+    embeds,
     onToggleCheck,
     imageMaxHeight,
     className,
@@ -93,7 +103,14 @@ export const RichText = forwardRef<HTMLDivElement, RichTextProps>(function RichT
       style={imageMaxHeightStyle(imageMaxHeight, style)}
       {...props}
     >
-      {renderDoc(value, { renderLink, renderMention, onImageActivate, onToggleCheck, idPrefix })}
+      {renderDoc(value, {
+        renderLink,
+        renderMention,
+        onImageActivate,
+        embeds,
+        onToggleCheck,
+        idPrefix,
+      })}
     </div>
   );
 });

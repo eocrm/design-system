@@ -1182,6 +1182,12 @@ export interface Messages {
     openImage: (params: { name: string }) => string;
     /** Accessible name of a checklist checkbox whose item text is empty. */
     checklistItem: string;
+    /** Function leaf — default `title` of an embed iframe without its own title: "<provider>: <url>". */
+    embedTitle: (params: { provider: string; url: string }) => string;
+    /** Function leaf — privacy-mode placeholder button: loads the third-party embed on click. */
+    embedLoad: (params: { provider: string }) => string;
+    /** Privacy-mode note under the placeholder button. */
+    embedPrivacyNote: string;
     /** Hidden accessible name of a read-only toggle whose summary line is empty. */
     toggleUntitled: string;
     /** "Table": a read-only table's scroll region name, the editor's table toolbar name, and the toolbar dropdown / slash-menu item. */

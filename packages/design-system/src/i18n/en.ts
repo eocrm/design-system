@@ -635,6 +635,9 @@ export const en: Messages = {
   richText: {
     openImage: ({ name }) => (name ? `Open image: ${name}` : 'Open image'),
     checklistItem: 'Checklist item',
+    embedTitle: ({ provider, url }) => `${provider}: ${url}`,
+    embedLoad: ({ provider }) => `Load ${provider} content`,
+    embedPrivacyNote: 'Loading content from a third-party site.',
     toggleUntitled: 'Toggle',
     table: 'Table',
     tableEmptyHeader: 'Empty column',
