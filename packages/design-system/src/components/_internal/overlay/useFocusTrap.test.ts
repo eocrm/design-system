@@ -215,6 +215,30 @@ describe('useFocusTrap', () => {
     expect(tab(o).defaultPrevented).toBe(false);
   });
 
+  it("works in the container's own document (an iframe): wrap and focus redirect", () => {
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const doc = frame.contentDocument!;
+    const container = doc.body.appendChild(doc.createElement('div'));
+    container.tabIndex = -1;
+    container.innerHTML = '<button id="a">A</button><button id="c">C</button>';
+    const outside = doc.body.appendChild(doc.createElement('button'));
+    trapHook(container);
+    const c = container.querySelector<HTMLButtonElement>('#c')!;
+    c.focus();
+    const event = new (frame.contentWindow as unknown as typeof globalThis).KeyboardEvent(
+      'keydown',
+      {
+        key: 'Tab',
+        bubbles: true,
+        cancelable: true,
+      },
+    );
+    c.dispatchEvent(event);
+    expect(doc.activeElement?.id).toBe('a');
+    outside.focus();
+    expect(doc.activeElement).toBe(container);
+  });
+
   describe('extra element', () => {
     function setup() {
       const container = makeContainer(`<button id="a">A</button><button id="b">B</button>`);
