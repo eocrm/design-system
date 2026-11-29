@@ -188,7 +188,8 @@ let embedCtx: EmbedProvider[] | undefined;
  * safe and `fromHtml(toHtml(doc))` stays consistent (neither yields a link mark).
  *
  * With `opts.embeds`, an embed's `<figure>` also carries the derived `<iframe>`
- * (only for a provider that passes `resolveEmbed`); without, figure + link only.
+ * (only for a provider that passes `resolveEmbed`); without, figure + link only. An
+ * export has no host origin, so it assumes providers never return your own origin.
  * A link card is `<a data-link-card …>`, an embed `<figure data-embed data-provider>`.
  *
  * @example
