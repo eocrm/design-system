@@ -436,3 +436,50 @@ describe('RichTextEditor cards and embeds as void blocks', () => {
     expect(block('e')).toHaveAttribute('data-align', 'center');
   });
 });
+
+describe('placeholder over void-only documents', () => {
+  const empty = (b: RichDoc['blocks'][number]) => {
+    const { editor } = setup({ blocks: [b] }, { placeholder: 'Write…' });
+    return editor.hasAttribute('data-empty');
+  };
+  it('is hidden for a lone link card', () => {
+    expect(
+      empty({
+        id: 'c',
+        type: 'linkCard',
+        href: 'https://a.example/x',
+        title: 'T',
+        inlines: [{ text: '', marks: [] }],
+      }),
+    ).toBe(false);
+  });
+  it('is hidden for a lone embed', () => {
+    expect(
+      empty({
+        id: 'e',
+        type: 'embed',
+        provider: 'vimeo',
+        href: 'https://vimeo.com/76979871',
+        inlines: [{ text: '', marks: [] }],
+      }),
+    ).toBe(false);
+  });
+  it('is hidden for a lone image attachment', () => {
+    expect(
+      empty({
+        id: 'i',
+        type: 'attachment',
+        src: 'https://a.example/i.png',
+        mime: 'image/png',
+        name: 'i.png',
+        inlines: [{ text: '', marks: [] }],
+      }),
+    ).toBe(false);
+  });
+  it('is hidden for a lone divider', () => {
+    expect(empty({ id: 'd', type: 'divider', inlines: [{ text: '', marks: [] }] })).toBe(false);
+  });
+  it('still shows for a lone empty paragraph', () => {
+    expect(empty({ id: 'p', type: 'paragraph', inlines: [{ text: '', marks: [] }] })).toBe(true);
+  });
+});

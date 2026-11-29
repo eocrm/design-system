@@ -162,7 +162,7 @@ import { RichTextImageResizer } from './RichTextImageResizer';
 import { LiveRegion } from '../LiveRegion';
 import { capWidthToHeight } from './imageSize';
 import { imageMaxHeightStyle } from '../RichText/imageMaxHeightStyle';
-import { attachmentIsImage, isAttachmentSettled } from '../RichText/engine/attachment';
+import { attachmentIsImage, isAttachmentSettled, isVoidBlock } from '../RichText/engine/attachment';
 import { safeHref } from '../RichText/engine/safeHref';
 import type { BlockAction, MediaAction } from './RichTextBlockMenu';
 import { useLinkPreview, type LinkPreviewConfig } from './useLinkPreview';
@@ -606,8 +606,10 @@ type Enabled = Parameters<typeof degradeContainers>[1] & { linkCard?: boolean; e
 const degradePasted = (doc: RichDoc, enabled: Enabled) =>
   degradeMedia(degradeContainers(doc, enabled), enabled);
 
+/** One empty TEXT block — a lone void (card, embed, image, divider) has length 0 but is content. */
 function isEmptyDoc(doc: RichDoc): boolean {
-  return doc.blocks.length === 1 && blockLength(doc.blocks[0]) === 0;
+  const b = doc.blocks[0];
+  return doc.blocks.length === 1 && !isVoidBlock(b) && !isContainer(b) && blockLength(b) === 0;
 }
 
 /** Toggle `mark` within a `Mark[]` (used to fold a shortcut into pending marks). */
