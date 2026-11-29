@@ -99,7 +99,7 @@ export const embedProviders: Readonly<{
     },
     aspectRatio: 16 / 9,
     sandbox: SANDBOX,
-    allow: 'fullscreen; picture-in-picture',
+    allow: 'encrypted-media; fullscreen; picture-in-picture',
   }),
   // https://support.loom.com/hc/en-us/articles/360002208317 — loom.com/share/<id> ↔ loom.com/embed/<id>.
   loom: Object.freeze<EmbedProvider>({
@@ -164,7 +164,11 @@ export function findProvider(href: string, providers: EmbedProvider[]): EmbedPro
   return null;
 }
 
-/** Build an `embed` block for `href`. Keeps `id`/`parent`/`cell`/`width`/`align` from `base`. */
+/**
+ * Build an `embed` block for `href`, stored as `safeHref(href)` (like `createLinkCard`).
+ * Callers must pass a validated http(s) href (e.g. one `findProvider` matched). Keeps
+ * `id`/`parent`/`cell`/`width`/`align` from `base`.
+ */
 export function createEmbed(
   href: string,
   provider: EmbedProvider,
@@ -174,7 +178,7 @@ export function createEmbed(
     id: base.id ?? nextId(),
     type: 'embed',
     inlines: [{ text: '', marks: [] }],
-    href,
+    href: safeHref(href),
     provider: provider.key,
   };
   if (provider.aspectRatio !== undefined)

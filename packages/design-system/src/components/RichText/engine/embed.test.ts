@@ -71,6 +71,18 @@ describe('shipped providers', () => {
   });
 });
 
+describe('createEmbed', () => {
+  it('stores the safeHref-normalised href, as createLinkCard does', () => {
+    expect(createEmbed(' https://youtu.be/dQw4w9WgXcQ\n', P.youtube).href).toBe(
+      'https://youtu.be/dQw4w9WgXcQ',
+    );
+  });
+});
+
+it("vimeo's allow includes encrypted-media (its player needs it)", () => {
+  expect(P.vimeo.allow).toBe('encrypted-media; fullscreen; picture-in-picture');
+});
+
 describe('resolveEmbed', () => {
   const href = 'https://youtu.be/dQw4w9WgXcQ';
   const block = createEmbed(href, P.youtube);
