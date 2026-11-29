@@ -164,12 +164,13 @@ function grid(table: Block): Grid {
 export const MIN_COLUMN_WIDTH = 0.1;
 
 /**
- * INTERNAL. The floor for either column of a resize pair whose widths sum to
- * `pair`: `MIN_COLUMN_WIDTH`, or a quarter of the pair when that is narrower
- * (more than ~10 columns, where an equal share is already under 10%).
+ * INTERNAL. The narrowest a column of a `cols`-column table can be resized to:
+ * `MIN_COLUMN_WIDTH`, or half an equal share when that is narrower (more than 5
+ * columns), so a border at an equal split can always move. It depends only on
+ * the column count, so resizing never lowers it.
  */
-export function pairMinWidth(pair: number): number {
-  return Math.min(MIN_COLUMN_WIDTH, pair / 4);
+export function columnMinWidth(cols: number): number {
+  return Math.min(MIN_COLUMN_WIDTH, 1 / (2 * cols));
 }
 
 /**

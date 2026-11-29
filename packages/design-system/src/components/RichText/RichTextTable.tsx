@@ -3,7 +3,7 @@
 // the block's `rowIds` / `colIds`.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Block } from './engine/model';
-import { colPercents, columnFractions, gridIds, pairMinWidth } from './engine/containers';
+import { colPercents, columnFractions, columnMinWidth, gridIds } from './engine/containers';
 import { VisuallyHidden } from '../VisuallyHidden';
 import { useTranslation } from '../../i18n';
 
@@ -48,14 +48,15 @@ export function RichTextTable({
   const { rows, cols } = gridIds(table);
   const widths = colPercents(table.colWidths, cols);
   const head = table.headerRow === true ? rows.slice(0, 1) : [];
-  // Separator values, in whole percent of the table: the column's share (equal
+  // Separator values, in percent of the table: the column's share (equal
   // shares when none is stored), within the range `resizeColumn` allows for it
   // and its next neighbour (widened to hold a stored width already outside it).
   const fr = resizable ? columnFractions(table) : [];
-  const pct = (f: number) => Math.round(f * 100);
+  // One decimal, so a step on a very wide table still changes what is announced.
+  const pct = (f: number) => Math.round(f * 1000) / 10;
   const bounds = (k: number) => {
     const pair = fr[k] + fr[k + 1];
-    const lo = pairMinWidth(pair);
+    const lo = columnMinWidth(fr.length);
     const now = pct(fr[k]);
     return { now, min: Math.min(now, pct(lo)), max: Math.max(now, pct(pair - lo)) };
   };

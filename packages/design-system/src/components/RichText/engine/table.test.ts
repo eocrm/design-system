@@ -586,13 +586,22 @@ describe('columnFractions / resizeColumn (DS-97 column resize)', () => {
     expect(MIN_COLUMN_WIDTH).toBe(0.1); // the documented minimum
   });
 
-  it('past ~10 columns the floor is a quarter of the pair, so a border still moves both ways', () => {
+  it('past 5 columns the floor is half an equal share, so a border still moves both ways', () => {
     const w = Array.from({ length: 12 }, () => 1 / 12);
     const right = resizeColumn(w, 0, 0.05);
     expect(right[0]).toBeGreaterThan(1 / 12);
     expect(right[0] + right[1]).toBeCloseTo(2 / 12, 9);
     close(resizeColumn(w, 0, 1).slice(0, 2), [1.5 / 12, 0.5 / 12]);
     close(resizeColumn(w, 0, -1).slice(0, 2), [0.5 / 12, 1.5 / 12]);
+  });
+
+  it('chained resizes never lower the floor (3 columns stay at least 10%)', () => {
+    let w = [1 / 3, 1 / 3, 1 / 3];
+    for (let i = 0; i < 40; i += 1) {
+      w = resizeColumn(w, i % 2, -0.05);
+      for (const x of w) expect(x).toBeGreaterThanOrEqual(0.1 - 1e-9);
+    }
+    close(w, [0.1, 0.1, 0.8]);
   });
 
   it('a column already under the floor never moves against the delta', () => {

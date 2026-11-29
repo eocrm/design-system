@@ -415,9 +415,9 @@ describe('column resize', () => {
       ],
     });
     for (const h of handles(editor)) {
-      expect(h).toHaveAttribute('aria-valuenow', '33');
+      expect(h).toHaveAttribute('aria-valuenow', '33.3');
       expect(h).toHaveAttribute('aria-valuemin', '10');
-      expect(h).toHaveAttribute('aria-valuemax', '57');
+      expect(h).toHaveAttribute('aria-valuemax', '56.7');
     }
   });
 
@@ -440,6 +440,26 @@ describe('column resize', () => {
       expect(min).toBeLessThanOrEqual(now);
       expect(now).toBeLessThanOrEqual(max);
     }
+  });
+
+  it('a key at the floor commits nothing (no empty undo step)', () => {
+    const { editor, docs } = setup(grid({ colWidths: { c1: 0.1, c2: 0.9 } }));
+    const h = handles(editor)[0];
+    h.focus();
+    fireEvent.keyDown(h, { key: 'ArrowLeft' });
+    expect(docs).toHaveLength(0);
+  });
+
+  it('separator values have one decimal, so a step on a 128-column table is heard', () => {
+    const cols = Array.from({ length: 128 }, (_, i) => `c${i}`);
+    const { editor } = setup({
+      blocks: [table('T', ['r'], cols), ...cols.map((c) => p(`p${c}`, '', 'T', `r:${c}`))],
+    });
+    const h = handles(editor)[0];
+    expect(h).toHaveAttribute('aria-valuenow', '0.8');
+    h.focus();
+    fireEvent.keyDown(h, { key: 'ArrowRight' });
+    expect(handles(editor)[0]).toHaveAttribute('aria-valuenow', '1.2');
   });
 
   it('keys flip in RTL (the inline-end border is on the left)', () => {

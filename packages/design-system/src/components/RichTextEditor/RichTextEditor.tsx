@@ -2313,7 +2313,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         if (!r) return;
         e.preventDefault();
         const step = (e.key === 'ArrowRight' ? 0.05 : -0.05) * (r.rtl ? -1 : 1);
-        commitWidths(r.tbl.id, r.cols, resizeColumn(columnFractions(r.tbl), r.k, step));
+        const cur = columnFractions(r.tbl);
+        const next = resizeColumn(cur, r.k, step);
+        // At the floor nothing moves (at the stored 0.01% precision): no empty undo step.
+        if (next.every((w, i) => Math.abs(w - cur[i]) < 5e-5)) return;
+        commitWidths(r.tbl.id, r.cols, next);
       },
       [resizeTarget, commitWidths],
     );
