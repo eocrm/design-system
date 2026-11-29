@@ -289,6 +289,41 @@
 <DropdownMenu.Item onSelect={onDuplicate} meta="3 files" shortcut="⌘D">Duplicate</DropdownMenu.Item>
 ```
 
+#### Context menu at the pointer (`anchorPoint`)
+
+Control `open` and take the point from `onContextMenu`. The point is in viewport coordinates (`clientX` / `clientY`) and Floating UI's `autoUpdate` re-anchors it on scroll and resize; `flip` and `shift` still apply, so the menu stays on screen. Use `align="start"` so the menu grows away from the pointer (`end` puts its far edge at the pointer). The Trigger still owns the ARIA and gets focus back on close, so keep a real, keyboard-reachable Trigger (or another way to open the same menu).
+
+```tsx
+const [open, setOpen] = useState(false);
+const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+
+<div
+  onContextMenu={(e) => {
+    e.preventDefault(); // replaces the browser menu
+    setPoint({ x: e.clientX, y: e.clientY });
+    setOpen(true);
+  }}
+>
+  <DropdownMenu
+    open={open}
+    onOpenChange={(next) => {
+      setOpen(next);
+      if (next) setPoint(null); // opened from the Trigger: anchor to it again
+    }}
+    anchorPoint={point}
+  >
+    <DropdownMenu.Trigger>
+      <Button variant="ghost" iconOnly aria-label="File actions">
+        ⋯
+      </Button>
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Content align="start">
+      <DropdownMenu.Item onSelect={rename}>Rename</DropdownMenu.Item>
+    </DropdownMenu.Content>
+  </DropdownMenu>
+</div>;
+```
+
 #### When NOT to use
 
 - An always-visible row of actions: use a `<Cluster>` of Buttons in a toolbar. Menus are for actions that don't deserve permanent screen space.

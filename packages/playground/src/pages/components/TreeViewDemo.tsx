@@ -370,6 +370,13 @@ export function TreeViewDemo() {
             tone: 'danger',
             onSelect: () => {
               setWiki((t) => removePage(t, node.id));
+              // The selected page goes with it when it is the archived page or one of its descendants.
+              setWikiSelected((sel) => {
+                for (let p = sel; p !== null && p !== 'root'; p = pageParent(wiki, p)) {
+                  if (p === node.id) return null;
+                }
+                return sel;
+              });
               setWikiLog(`Archived ${node.label}`);
             },
           },

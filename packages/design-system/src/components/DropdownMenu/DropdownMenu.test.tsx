@@ -2704,4 +2704,38 @@ describe('DropdownMenu — anchorPoint', () => {
     await waitFor(() => expect(screen.getByRole('menu').style.top).toBe('244px'));
     expect(screen.getByRole('menu').style.left).toBe('120px');
   });
+
+  it('a context menu at the pointer returns focus to the Trigger on Escape', async () => {
+    function ContextMenu() {
+      const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+      return (
+        <div
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setPoint({ x: e.clientX, y: e.clientY });
+          }}
+        >
+          Row
+          <DropdownMenu
+            open={point !== null}
+            onOpenChange={(o) => !o && setPoint(null)}
+            anchorPoint={point}
+          >
+            <DropdownMenu.Trigger>
+              <button type="button">Actions</button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="start">
+              <DropdownMenu.Item onSelect={() => {}}>Edit</DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu>
+        </div>
+      );
+    }
+    render(<ContextMenu />);
+    fireEvent.contextMenu(screen.getByText('Row'), { clientX: 30, clientY: 40 });
+    await waitFor(() => expect(screen.getByRole('menu')).toHaveFocus());
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Actions' })).toHaveFocus();
+  });
 });

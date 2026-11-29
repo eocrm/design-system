@@ -19,6 +19,7 @@ import { ChevronDown, ChevronRight, Ellipsis, Minus } from 'lucide-react';
 import { Button } from '../Button';
 import { CircularProgress } from '../CircularProgress';
 import { DropdownMenu } from '../DropdownMenu';
+import { DropdownMenuInternalContext } from '../DropdownMenu/context';
 import { LiveRegion } from '../LiveRegion';
 import { VisuallyHidden } from '../VisuallyHidden';
 import { chain, mergeRefs } from '../_internal/refs';
@@ -214,8 +215,14 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
   const [announceKey, setAnnounceKey] = useState(0);
   // The node a keyboard move is carrying: re-focused once the app renders it in its new place.
   const pendingFocus = useRef<string | null>(null);
-  // The open row menu: its item key, and the pointer point for a right-click.
-  const [menu, setMenu] = useState<{ key: string; point?: { x: number; y: number } } | null>(null);
+  // The open row menu: its item key, the pointer point for a right-click, and whether the keyboard opened it.
+  const [menu, setMenu] = useState<{
+    key: string;
+    point?: { x: number; y: number };
+    keyboard?: boolean;
+  } | null>(null);
+  // A finger is down on a row: Android fires contextmenu on the long press that also starts a touch drag.
+  const touching = useRef(false);
   useEffect(() => {
     const ta = typeahead.current;
     return () => {
@@ -503,7 +510,7 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
     ) {
       event.preventDefault();
       event.stopPropagation();
-      setMenu({ key: item.key });
+      setMenu({ key: item.key, keyboard: true });
       return;
     }
     const action = keyAction(flat, item.key, event.key, view);
@@ -565,9 +572,23 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
         'data-actions': acts.length ? '' : undefined,
         'data-menu-open': menuOpen ? '' : undefined,
         ...rowClick(item),
+        onTouchStartCapture: dnd
+          ? () => {
+              touching.current = true;
+              const end = () => {
+                touching.current = false;
+                window.removeEventListener('touchend', end, true);
+                window.removeEventListener('touchcancel', end, true);
+              };
+              window.addEventListener('touchend', end, true);
+              window.addEventListener('touchcancel', end, true);
+            }
+          : undefined,
         onContextMenu: acts.length
           ? (e: MouseEvent<HTMLDivElement>) => {
               e.preventDefault();
+              // A long press on a movable row is a drag (pending or active), not a menu request.
+              if (dnd && (touching.current || drag.dragging)) return;
               focusKey(item.key);
               setMenu({ key: item.key, point: { x: e.clientX, y: e.clientY } });
             }
@@ -598,12 +619,17 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
           <span className={styles.content}>{node.content ?? node.label}</span>
           {acts.length > 0 && (
             // Pointer-only: hidden from AT (the menu, via Shift+F10, holds every action). A press must not
-            // focus, select, toggle or drag the row; the menu's focus return lands on "⋯", forwarded to the row.
+            // focus, select, toggle or drag the row. contextmenu stops here too: React bubbles it from the
+            // portaled menu, and the row would re-anchor the open menu.
             <span
               className={styles.actions}
               aria-hidden="true"
               onPointerDown={(e) => e.stopPropagation()}
-              onMouseDown={(e) => e.preventDefault()}
+              onContextMenu={(e) => e.stopPropagation()}
+              // Own buttons only: the portaled menu's events bubble here through React too.
+              onMouseDown={(e) => {
+                if (e.currentTarget.contains(e.target as Node)) e.preventDefault();
+              }}
               onClick={(e) => e.stopPropagation()}
             >
               {acts
@@ -623,42 +649,54 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
                     {a.icon}
                   </Button>
                 ))}
-              <DropdownMenu
-                open={menuOpen}
-                onOpenChange={(open) =>
-                  setMenu((m) => (open ? { key: item.key } : m?.key === item.key ? null : m))
-                }
-                anchorPoint={menuOpen ? menu.point : null}
+              <DropdownMenuInternalContext.Provider
+                value={{
+                  // Shift+F10 is a keyboard open: focus the first item, as a Trigger keyboard open does.
+                  openIntent: menuOpen && menu.keyboard ? 'first' : undefined,
+                  // On close, focus goes straight back to the row, never to the hidden "⋯".
+                  returnFocusRef: {
+                    get current() {
+                      return itemEls.current.get(item.key) ?? null;
+                    },
+                  },
+                }}
               >
-                <DropdownMenu.Trigger>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    iconOnly
-                    tabIndex={-1}
-                    aria-label={t('treeView.moreActions', { label: node.label })}
-                    title={t('treeView.moreActions', { label: node.label })}
-                    data-row-more=""
-                    onFocus={() => focusKey(item.key)}
-                  >
-                    <Ellipsis />
-                  </Button>
-                </DropdownMenu.Trigger>
-                {/* A right-click menu opens from the pointer; "⋯" / Shift+F10 align it to the row end. */}
-                <DropdownMenu.Content align={menuOpen && menu.point ? 'start' : 'end'}>
-                  {acts.map((a) => (
-                    <DropdownMenu.Item
-                      key={a.id}
-                      icon={a.icon}
-                      tone={a.tone}
-                      disabled={a.disabled}
-                      onSelect={a.onSelect}
+                <DropdownMenu
+                  open={menuOpen}
+                  onOpenChange={(open) =>
+                    setMenu((m) => (open ? { key: item.key } : m?.key === item.key ? null : m))
+                  }
+                  anchorPoint={menuOpen ? menu.point : null}
+                >
+                  <DropdownMenu.Trigger>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      iconOnly
+                      tabIndex={-1}
+                      aria-label={t('treeView.moreActions', { label: node.label })}
+                      title={t('treeView.moreActions', { label: node.label })}
+                      data-row-more=""
                     >
-                      {a.label}
-                    </DropdownMenu.Item>
-                  ))}
-                </DropdownMenu.Content>
-              </DropdownMenu>
+                      <Ellipsis />
+                    </Button>
+                  </DropdownMenu.Trigger>
+                  {/* A right-click menu opens from the pointer; "⋯" / Shift+F10 align it to the row end. */}
+                  <DropdownMenu.Content align={menuOpen && menu.point ? 'start' : 'end'}>
+                    {acts.map((a) => (
+                      <DropdownMenu.Item
+                        key={a.id}
+                        icon={a.icon}
+                        tone={a.tone}
+                        disabled={a.disabled}
+                        onSelect={a.onSelect}
+                      >
+                        {a.label}
+                      </DropdownMenu.Item>
+                    ))}
+                  </DropdownMenu.Content>
+                </DropdownMenu>
+              </DropdownMenuInternalContext.Provider>
             </span>
           )}
         </>

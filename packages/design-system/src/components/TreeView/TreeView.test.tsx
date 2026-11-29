@@ -1152,20 +1152,54 @@ describe('TreeView rowActions', () => {
     async (view) => {
       render(<Harness view={view} rowActions={actions} />);
       act(() => item('Company').focus());
+      const more = row('Company').querySelector<HTMLElement>('[data-row-more]')!;
+      const moreFocus = vi.spyOn(more, 'focus');
       press('F10', { shiftKey: true });
       expect(menuItems()).toEqual(['New page in Company', 'Move…', 'Archive']);
+      // WAI-ARIA menu: a keyboard open focuses the first item.
+      await waitFor(() =>
+        expect(screen.getByRole('menuitem', { name: 'New page in Company' })).toHaveFocus(),
+      );
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(screen.queryByRole('menu')).toBeNull();
+      // Focus goes straight back to the row, never through the hidden "⋯".
       await waitFor(() => expect(item('Company')).toHaveFocus());
+      expect(moreFocus).not.toHaveBeenCalled();
       press('ContextMenu');
-      expect(screen.getByRole('menu')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getAllByRole('menuitem')[0]).toHaveFocus());
+      fireEvent.keyDown(document, { key: 'Escape' });
     },
   );
+
+  it('pointer opens (⋯, right-click) focus the menu itself, not an item', async () => {
+    render(<Harness rowActions={actions} />);
+    fireEvent.contextMenu(row('Company'), { clientX: 5, clientY: 5 });
+    await waitFor(() => expect(screen.getByRole('menu')).toHaveFocus());
+  });
+
+  it('a right-click inside the open menu does not re-anchor it', () => {
+    render(<Harness rowActions={actions} />);
+    fireEvent.contextMenu(row('Company'), { clientX: 5, clientY: 5 });
+    // Not handled by the row (React bubbles through the portal): the row would preventDefault and re-anchor.
+    expect(fireEvent.contextMenu(screen.getAllByRole('menuitem')[0])).toBe(true);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+  });
+
+  it('ignores contextmenu during a touch press or a drag on a movable row (Android long press)', () => {
+    render(<Harness rowActions={actions} onMove={() => {}} />);
+    fireEvent.touchStart(row('Company'), { touches: [{ clientX: 5, clientY: 5 }] });
+    fireEvent.contextMenu(row('Company'), { clientX: 5, clientY: 5 });
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.touchEnd(row('Company'));
+    fireEvent.contextMenu(row('Company'), { clientX: 5, clientY: 5 });
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+  });
 
   it('a menu item fires its onSelect and returns focus to the row', async () => {
     render(<Harness rowActions={actions} />);
     act(() => item('Company').focus());
     press('F10', { shiftKey: true });
+    await waitFor(() => expect(screen.getAllByRole('menuitem')[0]).toHaveFocus());
     await userEvent.click(screen.getByRole('menuitem', { name: 'Archive' }));
     expect(spies.archive).toHaveBeenCalledWith('Company');
     expect(screen.queryByRole('menu')).toBeNull();
@@ -1232,5 +1266,17 @@ describe('TreeView rowActions', () => {
     act(() => item('Other').focus());
     press('F10', { shiftKey: true });
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  // Last in this block: dnd-kit's post-drag click suppression would swallow a later userEvent click.
+  it('ignores contextmenu while a pointer drag is active', () => {
+    render(<Harness rowActions={actions} onMove={() => {}} />);
+    fireEvent.pointerDown(row('Other'), { clientX: 50, clientY: 10, button: 0, isPrimary: true });
+    fireEvent.pointerMove(document, { clientX: 50, clientY: 16 });
+    fireEvent.pointerMove(document, { clientX: 50, clientY: 40 });
+    expect(item('Other')).toHaveAttribute('data-dragging');
+    fireEvent.contextMenu(row('Company'), { clientX: 5, clientY: 5 });
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' });
   });
 });

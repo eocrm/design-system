@@ -182,7 +182,7 @@
   pointer-events: auto;
 }
 
-// No hover on touch: "⋯" stays visible on every row (the inline buttons are in its menu).
+// No hover on touch: "⋯" is always visible; ＋ and every action are in the menu.
 @media (pointer: coarse) {
   .actions {
     pointer-events: auto;

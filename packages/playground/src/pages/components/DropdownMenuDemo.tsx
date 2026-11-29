@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pin, Type, Calendar, Ruler } from 'lucide-react';
-import { Avatar, Badge, Text } from '@eocrm/design-system';
+import { Avatar, Badge, Card, Text } from '@eocrm/design-system';
 import { Button } from '@eocrm/design-system';
 import { Cluster } from '@eocrm/design-system';
 import { DropdownMenu } from '@eocrm/design-system';
@@ -544,6 +544,44 @@ export function CustomIndicatorExample() {
       >
         <CustomIndicatorExample />
       </Example>
+      <Example
+        title="Context menu at the pointer"
+        description='Right-click the card: anchorPoint opens the menu at the pointer (controlled open, align="start"). The ⋯ trigger still opens it normally and gets focus back on close.'
+        code={`const [open, setOpen] = useState(false);
+const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+
+<Card
+  onContextMenu={(e) => {
+    e.preventDefault();
+    setPoint({ x: e.clientX, y: e.clientY });
+    setOpen(true);
+  }}
+>
+  <Cluster justify="between" align="center">
+    <Text>Q3 report.pdf</Text>
+    <DropdownMenu
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setPoint(null); // opened from the ⋯ trigger: anchor to it
+      }}
+      anchorPoint={point}
+    >
+      <DropdownMenu.Trigger>
+        <Button variant="ghost" size="sm" iconOnly aria-label="File actions">⋯</Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content align="start">
+        <DropdownMenu.Item onSelect={() => {}}>Rename</DropdownMenu.Item>
+        <DropdownMenu.Item onSelect={() => {}}>Download</DropdownMenu.Item>
+        <DropdownMenu.Separator />
+        <DropdownMenu.Item tone="danger" onSelect={() => {}}>Delete</DropdownMenu.Item>
+      </DropdownMenu.Content>
+    </DropdownMenu>
+  </Cluster>
+</Card>`}
+      >
+        <ContextMenuExample />
+      </Example>
     </DemoLayout>
   );
 }
@@ -737,5 +775,46 @@ function WorkspaceSwitcherExample() {
         </DropdownMenu.Content>
       </DropdownMenu>
     </Cluster>
+  );
+}
+
+function ContextMenuExample() {
+  const [open, setOpen] = useState(false);
+  const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+
+  return (
+    <Card
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setPoint({ x: e.clientX, y: e.clientY });
+        setOpen(true);
+      }}
+    >
+      <Cluster justify="between" align="center">
+        <Text>Q3 report.pdf</Text>
+        <DropdownMenu
+          open={open}
+          onOpenChange={(next) => {
+            setOpen(next);
+            if (next) setPoint(null); // opened from the ⋯ trigger: anchor to it
+          }}
+          anchorPoint={point}
+        >
+          <DropdownMenu.Trigger>
+            <Button variant="ghost" size="sm" iconOnly aria-label="File actions">
+              ⋯
+            </Button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="start">
+            <DropdownMenu.Item onSelect={() => {}}>Rename</DropdownMenu.Item>
+            <DropdownMenu.Item onSelect={() => {}}>Download</DropdownMenu.Item>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item tone="danger" onSelect={() => {}}>
+              Delete
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu>
+      </Cluster>
+    </Card>
   );
 }

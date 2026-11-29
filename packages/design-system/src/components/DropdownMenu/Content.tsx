@@ -209,7 +209,7 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
           e.stopImmediatePropagation();
         }
         ctx.setOpen(false);
-        ctx.triggerRef.current?.focus({ preventScroll: true });
+        ctx.returnFocus();
         return;
       }
       if (e.key === 'Tab') {
@@ -220,7 +220,7 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
         // (now-focused) trigger to the next focusable element (WAI-ARIA menu pattern).
         if (content && activeEl && content.contains(activeEl)) {
           ctx.setOpen(false);
-          ctx.triggerRef.current?.focus({ preventScroll: true });
+          ctx.returnFocus();
         }
       }
     };
@@ -292,7 +292,7 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
     if (e.key === 'Escape') {
       e.preventDefault();
       ctx.setOpen(false);
-      ctx.triggerRef.current?.focus({ preventScroll: true });
+      ctx.returnFocus();
       return;
     }
     if (e.key === 'Tab') {
@@ -300,14 +300,14 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
       // traversal from the (now-focused) trigger to the next focusable element
       // (the WAI-ARIA menu pattern).
       ctx.setOpen(false);
-      ctx.triggerRef.current?.focus({ preventScroll: true });
+      ctx.returnFocus();
       return;
     }
 
     if (e.key === 'ArrowLeft' && ctx.depth > 0) {
       e.preventDefault();
       ctx.setOpen(false);
-      ctx.triggerRef.current?.focus({ preventScroll: true });
+      ctx.returnFocus();
       return;
     }
 

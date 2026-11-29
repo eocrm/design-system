@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { DropdownMenuContext, type DropdownMenuContextValue, type RegisteredItem } from './context';
+import { useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  DropdownMenuContext,
+  DropdownMenuInternalContext,
+  type DropdownMenuContextValue,
+  type RegisteredItem,
+} from './context';
 import { sanitizeId } from '../_internal/refs';
 import { useFloatingSurface, useInOverlay } from '../_internal/overlay';
 
@@ -77,20 +82,27 @@ export function DropdownMenuRoot({
     }
   }, [open]);
 
+  const internal = useContext(DropdownMenuInternalContext);
+  const returnFocusRef = internal?.returnFocusRef;
+  // preventScroll: focus() on the trigger after close shouldn't trigger
+  // browser auto-scroll if the page happens to be scrolled (trigger is
+  // already visible since the user just interacted with it).
+  const returnFocus = useCallback(
+    () => (returnFocusRef?.current ?? triggerRef.current)?.focus({ preventScroll: true }),
+    [returnFocusRef],
+  );
+
   const closeAll = useCallback(() => {
     setOpen(false);
-    // preventScroll: focus() on the trigger after close shouldn't trigger
-    // browser auto-scroll if the page happens to be scrolled (trigger is
-    // already visible since the user just interacted with it).
-    triggerRef.current?.focus({ preventScroll: true });
-  }, [setOpen]);
+    returnFocus();
+  }, [setOpen, returnFocus]);
 
   const value: DropdownMenuContextValue = {
     open,
     setOpen,
     triggerRef,
     contentId,
-    openIntent,
+    openIntent: internal?.openIntent ?? openIntent,
     setOpenIntent,
     registerItem,
     itemsRef,
@@ -101,6 +113,7 @@ export function DropdownMenuRoot({
     inOverlay,
     floatingId,
     anchorPoint,
+    returnFocus,
   };
 
   return <DropdownMenuContext.Provider value={value}>{children}</DropdownMenuContext.Provider>;

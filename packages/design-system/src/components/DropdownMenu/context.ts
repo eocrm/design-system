@@ -30,7 +30,22 @@ export interface DropdownMenuContextValue {
   floatingId: string;
   /** Root's `anchorPoint`: position the root panel at this viewport point instead of the trigger. */
   anchorPoint?: { x: number; y: number } | null;
+  /** Moves focus back where it belongs on close: the trigger (a sub: its SubTrigger), or the root's internal `returnFocusRef`. */
+  returnFocus: () => void;
 }
+
+/**
+ * Library-internal options for a root menu (not public API): a host that owns its own keyboard (TreeView's
+ * Shift+F10) can ask for a keyboard open (`openIntent`) and return focus to another element on close.
+ */
+export interface DropdownMenuInternalOptions {
+  /** Overrides the open intent of the next open: `'first'` focuses the first item, as a Trigger keyboard open does. */
+  openIntent?: 'first' | 'last' | null;
+  /** Element to focus on close instead of the Trigger. */
+  returnFocusRef?: RefObject<HTMLElement | null>;
+}
+
+export const DropdownMenuInternalContext = createContext<DropdownMenuInternalOptions | null>(null);
 
 export const DropdownMenuContext = createContext<DropdownMenuContextValue | null>(null);
 

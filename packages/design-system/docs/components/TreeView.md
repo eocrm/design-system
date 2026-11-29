@@ -199,7 +199,7 @@ Pointer and touch: drag a row (mouse / pen after 4 px; touch after a 250 ms long
 
 - **Opening the menu:** the row's "⋯" button, a right-click on the row (opens at the pointer; rows without actions keep the browser menu), or **Shift+F10 / the ContextMenu key** on the focused row. The tree stays a single Tab stop. Escape or choosing an item returns focus to the row; Tab closes the menu and leaves the tree.
 - **Screen readers:** rows with actions get an `aria-description` naming Shift+F10. The inline and "⋯" buttons are pointer conveniences, hidden from assistive tech and never Tab stops; the menu holds every action. Not every screen reader announces `aria-description` (notably VoiceOver), so mention the shortcut in your UI too.
-- **Pointer:** a button press runs the action (or opens the menu) and never selects, toggles, focuses or drags the row. On touch (`pointer: coarse`) "⋯" is always visible; buttons keep a 44px hit area.
+- **Pointer:** a button press runs the action (or opens the menu) and never selects, toggles, focuses or drags the row. On touch (`pointer: coarse`) "⋯" is always visible; ＋ and every action are in the menu. Buttons keep a 44px hit area. A long press on a movable row is a drag, never the menu.
 
 #### When NOT to use
 
