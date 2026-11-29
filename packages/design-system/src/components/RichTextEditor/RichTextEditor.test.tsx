@@ -131,6 +131,14 @@ describe('RichTextEditor toolbar="auto"', () => {
     expect(screen.queryByRole('toolbar')).toBeNull();
   });
 
+  it('keeps the toolbar hidden when a read-only empty editor takes focus', () => {
+    // The read-only root is programmatically focusable (tabIndex -1, DS-98/105), so a
+    // click can focus it; that must not surface a disabled toolbar.
+    renderEditor(<RichTextEditor value={emptyDoc()} onChange={() => {}} toolbar="auto" readOnly />);
+    fireEvent.focus(screen.getByRole('textbox'));
+    expect(screen.queryByRole('toolbar')).toBeNull();
+  });
+
   it('shows the toolbar when non-empty even while unfocused', () => {
     renderEditor(<RichTextEditor value={docFromText('hi')} onChange={() => {}} toolbar="auto" />);
     expect(screen.getByRole('toolbar')).toBeInTheDocument();

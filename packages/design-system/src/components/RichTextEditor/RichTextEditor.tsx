@@ -4116,7 +4116,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // overlay term is what survives the blur caused by the overlay stealing focus.
     const overlayOpen = linkEditor != null || mention.open || slash.open || toolbarOverlayOpen;
     const showToolbar =
-      toolbar === true || (autoToolbar && (focused || !isEmptyDoc(value) || overlayOpen));
+      toolbar === true ||
+      (autoToolbar && ((focused && !readOnly) || !isEmptyDoc(value) || overlayOpen));
     // `usesShell` (the stable `.shell` gate) is declared near the top so the
     // image-hover effect can depend on it; it's reused here for the shell render.
 
