@@ -82,7 +82,7 @@ const CARD_EMBED_URLS = [
   'https://example.com/broken (fails)',
   'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
   'https://vimeo.com/76979871',
-  'https://www.loom.com/share/0123456789abcdef0123456789abcdef',
+  "https://www.loom.com/share/0123456789abcdef0123456789abcdef (placeholder id — shows Loom's not-found page)",
   'https://www.figma.com/design/abc123/Example',
 ];
 

@@ -172,6 +172,7 @@ const CARD_EMBED_DOC: RichDoc = {
       ...createBlock('embed', '', { id: 'em3' }),
       provider: 'loom',
       href: 'https://www.loom.com/share/0123456789abcdef0123456789abcdef',
+      title: "Loom (placeholder id — shows Loom's not-found page)",
     },
     {
       ...createBlock('embed', '', { id: 'em4' }),
