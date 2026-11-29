@@ -534,6 +534,7 @@ export type {
   RichTextUploadOwner,
 } from './components/RichTextEditor';
 export type { MentionItem, MentionsConfig } from './components/RichTextEditor';
+export type { LinkPreviewConfig } from './components/RichTextEditor';
 export type {
   SlashGroup,
   SlashItem,
@@ -707,7 +708,11 @@ export type {
   RichPoint,
   RichRange,
   RichCalloutTone,
+  LinkPreviewData,
+  EmbedProvider,
+  EmbedsConfig,
 } from './components/RichText';
+export { embedProviders } from './components/RichText';
 export type { RichTextLink, RenderLink } from './components/RichText/engine/renderLink';
 export type { RichTextMention, RenderMention } from './components/RichText/engine/renderMention';
 export {

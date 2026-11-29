@@ -90,6 +90,15 @@ const doc: RichDoc = {
 <RichText value={doc} />;
 ```
 
+**Link cards** (wave 4) render as one `<a target="_blank" rel="noopener noreferrer">` holding favicon, site, title, description and image; its accessible name is title + site, images are decorative (`alt=""`, `loading="lazy"`, fixed ratio, hidden for that view if they fail to load). Cards need no config, and honour `renderLink`. **Embeds** render only with the `embeds` prop (`{ providers, privacy? }`, e.g. `embeds={{ providers: [embedProviders.youtube] }}`): the iframe URL is rebuilt from the provider at every render (never read from the doc) and shown only if the provider is allowed, `match` passes and `embedUrl` is an absolute `https:` URL on another origin; otherwise the block is a plain link. With `privacy`, a button placeholder loads the iframe on click, so there is no third-party request before it. Pass the same `embeds` you give the editor.
+
+```tsx
+<RichText
+  value={doc}
+  embeds={{ providers: [embedProviders.youtube, embedProviders.vimeo], privacy: true }}
+/>
+```
+
 Every block type renders whatever the editor's `blocks` flags (they only gate creation). Malformed structure from a shared doc is shown, never repaired: a block whose `parent` doesn't resolve renders at top level, and nesting is capped at 16 containers (see Stored format in `RichTextEditor.md`).
 
 ```tsx
@@ -113,3 +122,5 @@ When NOT to use: plain text → `Text`. For editing → `<RichTextEditor>`. The 
 - ❌ Driving a toggle's open state from app state or writing it into `defaultOpen` on click — it is the viewer's own view state (native `<details>`).
 - ❌ Wrapping `<RichText>` in your own `overflow-x: auto` box to tame wide tables — each table already scrolls in its own region; an outer scroller scrolls the whole document sideways instead.
 - ❌ A delegated `onClick` on the `<RichText>` root to open images — mouse/touch only: the `<img>` isn't focusable, has no button role and leaves nothing to return focus to. Use `onImageActivate`.
+- ❌ Putting an iframe URL in the document or expecting `<RichText>` to embed without `embeds` - an embed block with no matching allowed provider shows as a plain link.
+- ❌ Passing untrusted provider definitions in `embeds` - their `sandbox` / `allow` are applied as given.

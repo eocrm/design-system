@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   RichTextEditor,
+  embedProviders,
   createBlock,
   docFromText,
   fromHtml,
@@ -14,6 +15,7 @@ import {
   Cluster,
   Button,
   type RichDoc,
+  type LinkPreviewData,
   type RichRange,
   type RichTextEditKind,
   type RichTextSyncStatus,
@@ -21,6 +23,8 @@ import {
   type RichTextSlashMenuOption,
   type RenderLink,
   type RenderMention,
+  type LinkPreviewConfig,
+  type EmbedsConfig,
 } from '@eocrm/design-system';
 import { DemoLayout } from './DemoLayout';
 import { Example } from './Example';
@@ -30,6 +34,57 @@ import { getComponentFiles } from '../../lib/componentFiles';
 // so it renders as a real preview. (An imported src/assets SVG would be inlined as a
 // data: URL, which safeHref blocks.) BASE_URL keeps it correct on GitHub Pages.
 const sampleEmbedSrc = `${import.meta.env.BASE_URL}sample-embed.svg`;
+
+// Mock link-preview resolver: canned metadata after ~800 ms, never the network. One URL
+// fails (null) to show the failure path. Images are the local playground asset, as an
+// absolute URL because cards keep only absolute http(s) image URLs.
+const CANNED: Record<string, LinkPreviewData> = {
+  'https://example.com/roadmap': {
+    title: 'Product roadmap 2027',
+    description: 'What ships next quarter, and why.',
+    siteName: 'Example',
+    image: new URL(sampleEmbedSrc, window.location.href).href,
+  },
+  'https://example.com/handbook': {
+    title: 'Engineering handbook',
+    description: 'How we build, review and release.',
+    siteName: 'Example',
+  },
+};
+const FAILING_URL = 'https://example.com/broken';
+const mockResolve: LinkPreviewConfig['resolve'] = (url, signal) =>
+  new Promise((resolve, reject) => {
+    const timer = window.setTimeout(
+      () =>
+        resolve(
+          CANNED[url] ??
+            (url === FAILING_URL ? null : { title: url, siteName: new URL(url).hostname }),
+        ),
+      800,
+    );
+    signal.addEventListener('abort', () => {
+      window.clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    });
+  });
+const linkPreview: LinkPreviewConfig = { resolve: mockResolve };
+const allProviders = [
+  embedProviders.youtube,
+  embedProviders.vimeo,
+  embedProviders.loom,
+  embedProviders.figma,
+];
+const embeds: EmbedsConfig = { providers: allProviders };
+const privateEmbeds: EmbedsConfig = { providers: allProviders, privacy: true };
+const CARD_EMBED_URLS = [
+  'https://example.com/roadmap',
+  'https://example.com/handbook',
+  'https://example.com/broken (fails)',
+  'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+  'https://vimeo.com/76979871',
+  'https://www.loom.com/share/0123456789abcdef0123456789abcdef',
+  'https://www.figma.com/design/abc123/Example',
+];
 
 // A consumer-supplied resolver: a link to an in-space task URL renders as a task
 // chip; everything else falls back to a normal <a>. Same resolver works in the
@@ -799,6 +854,72 @@ export function Demo() {
             <Code>https://example.com</Code> (plain link).
           </Text>
         </Stack>
+      </Example>
+
+      <Example
+        title="Link cards and embeds"
+        description="Paste a lone URL into an empty paragraph: it becomes a link, then a chooser (Link, Card, Embed) appears; Alt+F10 moves focus into it and Escape dismisses it. The card resolver here is a mock: canned metadata after about 800 ms, never the network, and example.com/broken fails (the link stays and a failure is announced). Embeds load real third-party iframes (YouTube, Vimeo, Loom, Figma) in this playground."
+        code={`import { useState } from 'react';
+import {
+  RichTextEditor,
+  embedProviders,
+  docFromText,
+  type RichDoc,
+  type LinkPreviewConfig,
+  type EmbedsConfig,
+} from '@eocrm/design-system';
+
+// Your server fetches the page and returns proxied or re-hosted image URLs.
+const linkPreview: LinkPreviewConfig = {
+  resolve: async (url, signal) => {
+    const res = await fetch('/api/link-preview?url=' + encodeURIComponent(url), { signal });
+    return res.ok ? res.json() : null;
+  },
+};
+const embeds: EmbedsConfig = {
+  providers: [embedProviders.youtube, embedProviders.vimeo, embedProviders.loom, embedProviders.figma],
+};
+
+export function Demo() {
+  const [doc, setDoc] = useState<RichDoc>(() => docFromText(''));
+  return (
+    <RichTextEditor value={doc} onChange={setDoc} toolbar linkPreview={linkPreview} embeds={embeds} />
+  );
+}`}
+      >
+        <Stack gap="sm">
+          <DemoEditor
+            init={() => docFromText('')}
+            toolbar
+            linkPreview={linkPreview}
+            embeds={embeds}
+            placeholder="Paste a URL into an empty line…"
+          />
+          <Text size="sm" tone="muted">
+            Try these:
+          </Text>
+          <Stack gap="xs">
+            {CARD_EMBED_URLS.map((u) => (
+              <Code key={u}>{u}</Code>
+            ))}
+          </Stack>
+        </Stack>
+      </Example>
+
+      <Example
+        title="Embeds, privacy mode"
+        description="With privacy, an embed shows a button placeholder and makes no third-party request until it is clicked. Paste a YouTube, Vimeo, Loom or Figma URL (no cards here, so the chooser offers Link and Embed)."
+        code={`<RichTextEditor
+  value={doc}
+  onChange={setDoc}
+  embeds={{ providers: [embedProviders.youtube], privacy: true }}
+/>`}
+      >
+        <DemoEditor
+          init={() => docFromText('')}
+          embeds={privateEmbeds}
+          placeholder="Paste https://www.youtube.com/watch?v=dQw4w9WgXcQ…"
+        />
       </Example>
 
       <Example

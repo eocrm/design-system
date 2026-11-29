@@ -11,3 +11,4 @@ export type { MentionItem, MentionsConfig } from './mentions';
 export type { SlashGroup, SlashItem, SlashApi, RichTextSlashMenuOption } from './slashItems';
 export { UploadError } from './useUpload';
 export type { UploadConfig, UploadResult } from './useUpload';
+export type { LinkPreviewConfig } from './useLinkPreview';

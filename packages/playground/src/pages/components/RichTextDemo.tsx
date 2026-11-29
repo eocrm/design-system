@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import {
   RichText,
+  embedProviders,
   Lightbox,
   createBlock,
   toggleMark,
@@ -14,6 +15,7 @@ import {
   type RenderMention,
   type RichTextImageActivateHandler,
   type RichCalloutTone,
+  type EmbedsConfig,
 } from '@eocrm/design-system';
 import { DemoLayout } from './DemoLayout';
 import { Example } from './Example';
@@ -147,6 +149,48 @@ function ImageLightboxExample({ doc, testId }: { doc: RichDoc; testId?: string }
 
 // A consumer-supplied resolver: links pointing at an in-space task URL render as
 // a task chip; everything else falls back to a normal <a>.
+const cardImage = new URL(sampleSrc, window.location.href).href;
+const CARD_EMBED_DOC: RichDoc = {
+  blocks: [
+    {
+      ...createBlock('linkCard', '', { id: 'lc1' }),
+      href: 'https://example.com/roadmap',
+      title: 'Product roadmap 2027',
+      description: 'What ships next quarter, and why.',
+      siteName: 'Example',
+      image: cardImage,
+    },
+    {
+      ...createBlock('embed', '', { id: 'em1' }),
+      provider: 'youtube',
+      href: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    },
+    {
+      ...createBlock('embed', '', { id: 'em2' }),
+      provider: 'vimeo',
+      href: 'https://vimeo.com/76979871',
+    },
+    {
+      ...createBlock('embed', '', { id: 'em3' }),
+      provider: 'loom',
+      href: 'https://www.loom.com/share/0123456789abcdef0123456789abcdef',
+    },
+    {
+      ...createBlock('embed', '', { id: 'em4' }),
+      provider: 'figma',
+      href: 'https://www.figma.com/design/abc123/Example',
+    },
+  ],
+};
+const allProviders = [
+  embedProviders.youtube,
+  embedProviders.vimeo,
+  embedProviders.loom,
+  embedProviders.figma,
+];
+const embeds: EmbedsConfig = { providers: allProviders };
+const privateEmbeds: EmbedsConfig = { providers: allProviders, privacy: true };
+
 const TASK_RE = /^https?:\/\/app\.eocrm\/task\/(\d+)/i;
 const renderLink: RenderLink = ({ href }, fallback) => {
   const m = TASK_RE.exec(href);
@@ -678,6 +722,17 @@ export function Demo({ doc }) {
         <Stack gap="md">
           <RichText value={ALIGN_DOC} data-testid="rt-images-plain" />
           <ImageLightboxExample doc={ALIGN_DOC} testId="rt-images-trigger" />
+        </Stack>
+      </Example>
+      <Example
+        title="Link cards and embeds"
+        description="A linkCard needs no config. An embed renders as an iframe only with embeds={{ providers }}; the iframe URL is rebuilt from the provider at every render, never read from the document. Without a matching provider it is a plain link. These embeds load real third-party iframes in the playground. The second copy uses privacy mode: a button placeholder, no third-party request until clicked."
+        code={`<RichText value={doc} embeds={{ providers: [embedProviders.youtube, embedProviders.vimeo] }} />
+<RichText value={doc} embeds={{ providers: [embedProviders.youtube], privacy: true }} />`}
+      >
+        <Stack gap="md">
+          <RichText value={CARD_EMBED_DOC} embeds={embeds} />
+          <RichText value={CARD_EMBED_DOC} embeds={privateEmbeds} />
         </Stack>
       </Example>
     </DemoLayout>
