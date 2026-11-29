@@ -647,6 +647,32 @@ describe('RichTextEditor: a document of only void blocks (DS-114)', () => {
     expect(shape(docs[0])).toEqual(['paragraph:one', 'bullet_item:two', 'divider:']);
   });
 
+  it('HTML paste before the 2nd of several voids lands right before it, one undo step', () => {
+    const div = (id: string) => ({ id, type: 'divider' as const, inlines: [] });
+    const { editor, docs } = setup({ blocks: [div('d1'), div('v'), div('d3')] }, { embeds });
+    focusLikeChromium(editor);
+    const r = document.createRange();
+    r.setStart(block('v'), 0);
+    r.collapse(true);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(r);
+    const evt = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(evt, 'clipboardData', {
+      value: {
+        getData: (k: string) => (k === 'text/html' ? '<p>one</p><p>two</p>' : ''),
+        files: [],
+      },
+    });
+    act(() => {
+      editor.dispatchEvent(evt);
+    });
+    expect(docs).toHaveLength(1);
+    const ids = docs[0].blocks.map((b) => (b.type === 'divider' ? b.id : b.inlines[0]?.text));
+    expect(ids).toEqual(['d1', 'one', 'two', 'v', 'd3']);
+    undoKey(editor);
+    expect(docs.at(-1)!.blocks.map((b) => b.id)).toEqual(['d1', 'v', 'd3']);
+  });
+
   it('Ctrl+B then typing with the caret BEFORE a lone void keeps the bold', () => {
     const { editor, docs } = setup({ blocks: [lone.divider] }, { embeds });
     focusLikeChromium(editor);
