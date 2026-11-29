@@ -36,7 +36,12 @@ export interface AttachmentAttrs {
 
 /** True for void blocks (no editable text; caret sits adjacent, never inside). */
 export function isVoidBlock(block: Block): boolean {
-  return block.type === 'attachment' || block.type === 'divider';
+  return (
+    block.type === 'attachment' ||
+    block.type === 'divider' ||
+    block.type === 'linkCard' ||
+    block.type === 'embed'
+  );
 }
 
 /**
