@@ -48,7 +48,8 @@ function youtubeId(url: URL): string | null {
 
 function vimeoId(url: URL): { id: string; hash?: string } | null {
   const seg = url.pathname.split('/').filter(Boolean);
-  const [id, hash] = url.hostname === 'player.vimeo.com' ? (seg[0] === 'video' ? seg.slice(1) : []) : seg;
+  const [id, hash] =
+    url.hostname === 'player.vimeo.com' ? (seg[0] === 'video' ? seg.slice(1) : []) : seg;
   if (!id || !/^\d+$/.test(id)) return null;
   const h = hash ?? url.searchParams.get('h') ?? undefined;
   return { id, ...(h && /^[0-9a-f]+$/i.test(h) ? { hash: h } : {}) };
@@ -164,7 +165,11 @@ export function findProvider(href: string, providers: EmbedProvider[]): EmbedPro
 }
 
 /** Build an `embed` block for `href`. Keeps `id`/`parent`/`cell`/`width`/`align` from `base`. */
-export function createEmbed(href: string, provider: EmbedProvider, base: Partial<Block> = {}): Block {
+export function createEmbed(
+  href: string,
+  provider: EmbedProvider,
+  base: Partial<Block> = {},
+): Block {
   const block: Block = {
     id: base.id ?? nextId(),
     type: 'embed',
@@ -172,7 +177,8 @@ export function createEmbed(href: string, provider: EmbedProvider, base: Partial
     href,
     provider: provider.key,
   };
-  if (provider.aspectRatio !== undefined) block.aspectRatio = clampAspectRatio(provider.aspectRatio);
+  if (provider.aspectRatio !== undefined)
+    block.aspectRatio = clampAspectRatio(provider.aspectRatio);
   if (base.parent !== undefined) block.parent = base.parent;
   if (base.cell !== undefined) block.cell = base.cell;
   if (base.width !== undefined) block.width = base.width;

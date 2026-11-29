@@ -8,7 +8,14 @@ const link = (text: string, href: string) => ({ text, marks: [{ type: 'link' as 
 describe('isHttpUrl', () => {
   it('accepts absolute http(s) only', () => {
     expect(isHttpUrl('https://a.b/x')).toBe(true);
-    for (const s of ['/x', 'mailto:a@b', 'javascript:alert(1)', 'java\tscript:x', '//evil', 'https://']) {
+    for (const s of [
+      '/x',
+      'mailto:a@b',
+      'javascript:alert(1)',
+      'java\tscript:x',
+      '//evil',
+      'https://',
+    ]) {
       expect(isHttpUrl(s)).toBe(false);
     }
   });

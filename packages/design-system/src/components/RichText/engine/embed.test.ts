@@ -26,7 +26,10 @@ describe('shipped providers', () => {
   it.each([
     ['https://vimeo.com/76979871', 'https://player.vimeo.com/video/76979871'],
     ['https://player.vimeo.com/video/76979871', 'https://player.vimeo.com/video/76979871'],
-    ['https://vimeo.com/76979871/abc123def4', 'https://player.vimeo.com/video/76979871?h=abc123def4'],
+    [
+      'https://vimeo.com/76979871/abc123def4',
+      'https://player.vimeo.com/video/76979871?h=abc123def4',
+    ],
   ])('vimeo %s', (href, out) => expect(embedUrlOf(P.vimeo, href)).toBe(out));
 
   const id = '0123456789abcdef0123456789abcdef';
@@ -96,7 +99,9 @@ describe('resolveEmbed', () => {
   });
   it('clamps a hostile aspectRatio', () => {
     expect(resolveEmbed({ ...block, aspectRatio: 99 }, [P.youtube])!.aspectRatio).toBe(4);
-    expect(resolveEmbed({ ...block, aspectRatio: NaN }, [P.youtube])!.aspectRatio).toBeCloseTo(16 / 9);
+    expect(resolveEmbed({ ...block, aspectRatio: NaN }, [P.youtube])!.aspectRatio).toBeCloseTo(
+      16 / 9,
+    );
   });
 });
 
