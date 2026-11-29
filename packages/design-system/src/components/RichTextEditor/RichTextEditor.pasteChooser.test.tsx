@@ -542,6 +542,9 @@ describe('RichTextEditor wave-4 final fixes', () => {
       await waitFor(() => expect(last().blocks[0].type).not.toBe('paragraph'));
       expect(last().blocks).toHaveLength(2);
       expect(last().blocks[1]).toMatchObject({ type: 'paragraph' });
+      // The selection is in that paragraph (the card path commits after an async resolve).
+      const sel = document.getSelection()!;
+      expect(blockEl(editor, last().blocks[1].id).contains(sel.anchorNode)).toBe(true);
       typeChar(editor, 'x');
       expect(
         last()
