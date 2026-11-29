@@ -499,10 +499,11 @@ export interface RichTextEditorProps extends Omit<
    * `'other'`): one ⌘Z gives back the source. Each paragraph line stays its own paragraph;
    * bare URLs autolink unless `autolink={false}`. The parser chunk is fetched on mount (a
    * failed load retries on the next mount or paste); a paste before it arrives converts
-   * later unless the doc or caret moved or the editor unmounted (with `history="external"`, a `value` rebuilt with a new identity counts as
-   * moved). Never converts into a code block, a lone URL, or Shift+⌘/Ctrl+V (the context
-   * menu's "Paste as plain text" still converts). Converted blocks follow the same gating
-   * as other pasted content (`blocks`, `linkPreview`, `embeds`).
+   * later unless the doc or caret moved or the editor unmounted (with
+   * `history="external"`, a `value` rebuilt with a new identity counts as moved). Never
+   * converts into a code block, a lone URL, or Shift+⌘/Ctrl+V (the context menu's "Paste
+   * as plain text" still converts). Converted blocks follow the same gating as other
+   * pasted content (`blocks`, `linkPreview`, `embeds`).
    * @default false
    */
   pasteMarkdown?: boolean | 'auto';

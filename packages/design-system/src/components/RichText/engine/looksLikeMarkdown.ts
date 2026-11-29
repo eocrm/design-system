@@ -28,8 +28,9 @@ const KEY_VALUE = /^\s*[\p{L}\p{N}_"'.-]+:(?:\s|$)/u;
 // Indented `-` / `*` / `N.` items share the exemption once a column-0 list has started.
 const TOP_ITEM = /^(?:[-*]|\d+[.)]) /;
 const ANY_ITEM = /^\s*(?:[-*]|\d+[.)]) /;
-// A `key:` line with no value (`Pros:`), a label, not data, over 2+ column-0 items.
-const EMPTY_VALUE = /:\s*$/;
+// A capitalised `Key:` line with no value (`Pros:`, `Плюсы:`), a label, not data, over
+// 2+ column-0 items. YAML keys (`steps:`) are almost never capitalised.
+const EMPTY_VALUE = /^\s*\p{Lu}[^:]*:\s*$/u;
 // Inline signals: `**bold**`, a `code` span, a `[text](url)` link.
 const INLINE = [/\*\*[^*\s](?:[^*\n]*[^*\s])?\*\*/, /`[^`\n]+`/, /\[[^\]\n]+\]\([^)\s]+\)/];
 

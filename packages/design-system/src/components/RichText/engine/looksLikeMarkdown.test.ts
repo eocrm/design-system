@@ -79,6 +79,7 @@ describe('looksLikeMarkdown', () => {
     expect(looksLikeMarkdown('Pros:\n- a\n- b\nCons:\n- c')).toBe(true);
     expect(looksLikeMarkdown('Summary: x\nSteps:\n1. a\n2. b')).toBe(true);
     expect(looksLikeMarkdown('1. Шаг\n   - пункт;\n   - ещё;')).toBe(true);
+    expect(looksLikeMarkdown('Плюсы:\n- быстро\n- просто\nМинусы:\n- дорого')).toBe(true);
   });
 
   it('accepts a fenced block whose code has code signals', () => {
@@ -117,6 +118,9 @@ describe('looksLikeMarkdown', () => {
     plusItems: '+ install;\n+ import;',
     shellComments: '# install deps\nnpm install\n# build\nnpm run build',
     jsdocSemicolons: '/**\n * @example\n * - foo();\n * - bar();\n */',
+    yamlSequences: 'steps:\n- checkout\n- build\nenv:\n- A\n- B',
+    yamlNameSteps: 'name: x\nsteps:\n- checkout\n- build',
+    yamlItemsKind: 'items:\n- a\n- b\nkind: List',
     js: 'function f() {\n  // - not a list\n  // - really\n  return 1;\n}',
   };
   it.each(Object.entries(literal))('rejects %s', (_name, text) => {
