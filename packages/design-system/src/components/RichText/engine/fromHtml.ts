@@ -3,11 +3,15 @@
 // allowlist — the walk IS the sanitizer, since it only extracts text + known
 // marks + safeHref-checked links and emits a plain model. Requires a DOM
 // environment (browser; jsdom in tests).
+import { isVoidBlock } from './attachment';
 import type { RichDoc, Block, Inline, Mark, BlockType, CalloutTone } from './model';
 import { nextId, emptyDoc } from './model';
 import { normalizeInlines } from './inlines';
 import { safeHref } from './safeHref';
 import { withMark } from './marks';
+import { createLinkCard, isHttpUrl, safeImageSrc } from './linkCard';
+import { clampAspectRatio, createEmbed } from './embed';
+import type { EmbedProvider } from './embed';
 import { normalizeCodeLanguage } from './codeLanguage';
 import { textColorKeyFrom, bgColorKeyFrom } from './colorMarks';
 import {
@@ -350,7 +354,7 @@ function emitBlock(el: HTMLElement, out: Block[], listDepth: number, d: number):
     // Containers and their bodies keep their structure (a `> [!NOTE]` nested in a
     // quote, a pasted <aside> inside a <blockquote>).
     for (const b of inner) {
-      if (b.type === 'attachment' || b.type === 'divider' || isContainer(b) || b.parent) {
+      if (isVoidBlock(b) || isContainer(b) || b.parent) {
         out.push(b);
       } else out.push({ id: nextId(), type: 'blockquote', inlines: b.inlines });
     }
@@ -630,6 +634,46 @@ function collectBlocks(
       continue;
     }
     if (!isElement(child)) continue;
+    // `<a data-link-card>` → linkCard; `<figure data-embed>` → embed (provider key + the link's
+    // href only — an <iframe src> is never read). Invalid → falls through (link/text, or text).
+    if (child.tagName === 'A' && child.hasAttribute('data-link-card')) {
+      const attr = (n: string) => child.getAttribute(`data-${n}`) ?? undefined;
+      const card = createLinkCard(child.getAttribute('href') ?? '', {
+        title: attr('title') ?? '',
+        description: attr('description'),
+        siteName: attr('site-name'),
+        image: safeImageSrc(attr('image')),
+        favicon: safeImageSrc(attr('favicon')),
+      });
+      if (card) {
+        flush();
+        out.push(card);
+        continue;
+      }
+    }
+    if (child.tagName === 'FIGURE' && child.hasAttribute('data-embed')) {
+      flush();
+      const link = child.querySelector('a[href]');
+      const href = link?.getAttribute('href') ?? '';
+      const key = child.getAttribute('data-provider')?.slice(0, 64);
+      if (key && isHttpUrl(href)) {
+        const block = createEmbed(safeHref(href)!, { key } as EmbedProvider);
+        const title = (link?.textContent ?? '').trim();
+        if (title && title !== href) block.title = title.slice(0, 300);
+        const ratio = Number(child.getAttribute('data-aspect-ratio'));
+        if (child.hasAttribute('data-aspect-ratio') && Number.isFinite(ratio))
+          block.aspectRatio = clampAspectRatio(ratio);
+        const w = Number(child.getAttribute('data-width'));
+        if (Number.isFinite(w) && w > 0) block.width = w;
+        const ta = (child as HTMLElement).style.textAlign;
+        if (ta === 'center' || ta === 'right') block.align = ta;
+        out.push(block);
+      } else {
+        const t = flatText(child).trim();
+        if (t) out.push(blockFrom('paragraph', [{ text: t, marks: [] }]));
+      }
+      continue;
+    }
     // A block-level <img> (or a <figure> wrapping one) becomes a ready image
     // attachment. Must run before DROP_TAGS, which drops IMG/FIGURE outright.
     if (child.tagName === 'IMG' || (child.tagName === 'FIGURE' && child.querySelector('img'))) {

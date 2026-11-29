@@ -1807,6 +1807,11 @@ describe('component SCSS uses logical text-align (RTL)', () => {
       selector: "figure[data-attachment][data-align='right']",
       reason: 'the author chose a physical side for the image, as in any editor',
     },
+    {
+      file: 'RichText/RichTextMedia.module.scss',
+      selector: "figure[data-embed][data-align='right']",
+      reason: 'the author chose a physical side for the embed, as for an image',
+    },
   ];
   const physical = /text-align:\s*(-webkit-)?(left|right)\b/i;
   const physicalRules = allFilesUnder(componentsDir)

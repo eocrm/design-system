@@ -6136,6 +6136,13 @@
           "description": "Make inline images keyboard-operable triggers (e.g. to open a `Lightbox`).\nWhen set, each ready image attachment renders inside a native\n`<button type=\"button\">` named \"Open image: <alt or file name>\"; click,\nEnter and Space focus the button, then call this with `{ src, alt }` and\nit — so an overlay that restores focus on close (e.g. `Lightbox`) returns there. Unset: the plain `<img>`, unchanged.\nPass a stable reference (`useCallback`): a new function each render\nrebuilds every attachment block."
         },
         {
+          "name": "embeds",
+          "type": "EmbedsConfig",
+          "required": false,
+          "default": "",
+          "description": "Turns media embeds on: an `embed` block renders as a sandboxed iframe only when its\n`provider` is in `providers` and the provider accepts its URL (the iframe URL is\nrebuilt here, never stored). `privacy` shows a click-to-load button first. Without\nit, or on any mismatch, an embed renders as a plain link. Link cards need no config.\nPass a stable reference: a new object each render rebuilds every embed block."
+        },
+        {
           "name": "onToggleCheck",
           "type": "((blockId: string, checked: boolean) => void)",
           "required": false,
@@ -6221,7 +6228,7 @@
           "type": "boolean",
           "required": false,
           "default": "",
-          "description": "Turn typed and pasted URLs into links automatically. While typing, a URL is\nlinked when you type a space after it; on paste, plain-text URLs are linked\n(a single bare URL pasted over a selection links the selection). Default\n`true`. Set `false` to disable both the type rule and paste autolinking (the\n⌘/Ctrl+K link tool still works). The href is sanitized — only safe schemes\n(http/https/`www.`) become links."
+          "description": "Turn typed and pasted URLs into links automatically. While typing, a URL is\nlinked when you type a space after it; on paste, plain-text URLs are linked\n(a single bare URL pasted over a selection links the selection). Default\n`true`. Set `false` to disable both the type rule and paste autolinking (the\n⌘/Ctrl+K link tool still works). The href is sanitized — only safe schemes\n(http/https/`www.`) become links. With `false`, pasting a lone URL into an empty\nparagraph offers no Link / Card / Embed chooser and runs no `pasteDefault`\nconversion (`linkPreview` / `embeds`): the URL is pasted as plain text."
         },
         {
           "name": "renderLink",
@@ -6257,6 +6264,20 @@
           "required": false,
           "default": "",
           "description": "Enable file upload: a toolbar button (when `toolbar`) and clipboard-file paste.\n`onUpload(file)` resolves with where the file landed; images render inline as a\npreview, other files as a download chip. Reject `onUpload` to show a retry/remove\nerror; reject with `new UploadError(message)` to also show that (user-facing,\nlocalized) reason on the block — any other rejection shows only \"Upload\nfailed\". `onUploadingChange` fires while any upload is in flight — wire it to your\nsubmit button's disabled state. Validation (size/type) belongs in `onUpload`\n(`accept` is only a native-picker hint and is bypassed by paste). Omit to\ndisable. Ignored when `readOnly`.\nWhen `blockControls` is also on, a ready image attachment can be configured\n(alt text, alignment, replace, open/download) via the block menu's\n\"Configure\" item. The width slider appears only for an image that renders as\na preview (a safe, fetchable src — an embed); an uploaded image whose\nobject-URL src renders as a download chip isn't resizable here. Alignment +\nwidth round-trip through HTML but not Markdown."
+        },
+        {
+          "name": "linkPreview",
+          "type": "LinkPreviewConfig",
+          "required": false,
+          "default": "",
+          "description": "Turn link preview cards on (DS-98). A link-only paragraph's block menu gets \"Show as\ncard\"; a card's gets \"Show as link\" and \"Refresh preview\". `resolve(url, signal)` is\nthe ONLY source of card data (the DS never fetches): nothing is written while it runs,\na result replaces the paragraph in one undo step (discarded if the paragraph changed\nmeanwhile), and `null` / a rejection leaves the link and announces the failure. Omit to\nkeep cards unreachable (pasted cards degrade to a link; existing cards still render)."
+        },
+        {
+          "name": "embeds",
+          "type": "EmbedsConfig",
+          "required": false,
+          "default": "",
+          "description": "Turn media embeds on (DS-105): the allowed `providers` (e.g. `embedProviders.youtube`),\n`privacy` (click-to-load placeholder) and `pasteDefault`. A link-only paragraph whose\nURL a provider matches gets \"Embed\" in its block menu; an embed gets \"Show as link\"\nand the image align/width controls. Pass the same value to `<RichText>`. Omit to keep\nembeds unreachable (pasted embeds degrade to a link; existing ones render as a link).\nPass a stable reference: a new object each render rebuilds every embed block."
         },
         {
           "name": "history",
@@ -8446,6 +8467,7 @@
     "RichTextSyncStatus": "\"offline\" | \"synced\" | \"connecting\"",
     "RichTextUploadOwner": "\"mine\" | \"theirs\" | \"orphaned\"",
     "MentionsConfig": "{ onQuery: (query: string) => MentionItem[] | Promise<MentionItem[]>; trigger?: string }",
+    "LinkPreviewConfig": "{ resolve: (url: string, signal: AbortSignal) => Promise<LinkPreviewData | null>; pasteDefault?: \"link\" | \"card\" | \"ask\" }",
     "RichTextSlashMenuOption": "{ items?: ((defaults: SlashItem[]) => SlashItem[]) }",
     "UploadConfig": "{ onUpload: (file: File) => Promise<UploadResult>; accept?: string; onUploadingChange?: ((uploading: boolean) => void) }",
     "FileEntry": "{ id: string; file: File; status: \"error\" | \"done\" | \"pending\" | \"uploading\"; progress?: number; error?: string }",
@@ -8490,6 +8512,7 @@
     "RichTextImageActivateHandler": "(image: { src: string; alt?: string; }, trigger: HTMLElement) => void",
     "RichDoc": "{ blocks: Block[] }",
     "RichRange": "Range",
+    "EmbedsConfig": "{ providers: EmbedProvider[]; privacy?: boolean; pasteDefault?: \"embed\" | \"link\" | \"ask\" }",
     "RenderLink": "(link: RichTextLink, defaultNode: ReactNode) => ReactNode",
     "RenderMention": "(mention: RichTextMention, defaultNode: ReactNode) => ReactNode",
     "TextAs": "\"div\" | \"label\" | \"p\" | \"span\"",

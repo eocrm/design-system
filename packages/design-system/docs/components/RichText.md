@@ -24,6 +24,7 @@ const doc = {
 | `renderMention` | `RenderMention` | no | Substitute how an `@`-mention renders. Called per mention with `{ id, label }` and the default mention span; return your own node (e.g. an interactive member chip / popover trigger) or the `defaultNode` to keep the standard non-interactive span. Render-time only — the document model is unchanged, so serialization still emits the mention mark. Composes with `renderLink`. |
 | `imageMaxHeight` | `number` | no | Maximum DISPLAYED height of image attachments, in px. Default: the `--size-rich-text-image-max-height` token (480px). A taller image shrinks (width follows, aspect preserved) — render-time only; stored `width`/`height` are unchanged, so existing documents need no migration. There is no "off": pass a large value to effectively remove the cap. |
 | `onImageActivate` | `RichTextImageActivateHandler` | no | Make inline images keyboard-operable triggers (e.g. to open a `Lightbox`). When set, each ready image attachment renders inside a native `<button type="button">` named "Open image: <alt or file name>"; click, Enter and Space focus the button, then call this with `{ src, alt }` and it — so an overlay that restores focus on close (e.g. `Lightbox`) returns there. Unset: the plain `<img>`, unchanged. Pass a stable reference (`useCallback`): a new function each render rebuilds every attachment block. |
+| `embeds` | `EmbedsConfig` | no | Turns media embeds on: an `embed` block renders as a sandboxed iframe only when its `provider` is in `providers` and the provider accepts its URL (the iframe URL is rebuilt here, never stored). `privacy` shows a click-to-load button first. Without it, or on any mismatch, an embed renders as a plain link. Link cards need no config. Pass a stable reference: a new object each render rebuilds every embed block. |
 | `onToggleCheck` | `((blockId: string, checked: boolean) => void)` | no | Make checklist checkboxes operable. Called with the item's block id and its NEW checked state; update `value` yourself (RichText stays controlled-by-value, so the box snaps back if you don't). Unset: checkboxes are `disabled` — the state shows but can't be changed. |
 | …native | | | plus native `<div>` attributes |
 
@@ -89,6 +90,15 @@ const doc: RichDoc = {
 <RichText value={doc} />;
 ```
 
+**Link cards** (wave 4) render as one `<a target="_blank" rel="noopener noreferrer">` holding favicon, site, title, description and image; its accessible name is "site — title" (the visible order, WCAG 2.5.3), images are decorative (`alt=""`, `loading="lazy"`, fixed ratio, hidden for that view if they fail to load). Cards need no config, and honour `renderLink`. **Embeds** render only with the `embeds` prop (`{ providers, privacy? }`, e.g. `embeds={{ providers: [embedProviders.youtube] }}`): the iframe URL is rebuilt from the provider at every render (never read from the doc) and shown only if the provider is allowed, `match` passes and `embedUrl` is an absolute `https:` URL on another origin; otherwise the block is a plain link. With `privacy`, a button placeholder loads the iframe on click, so there is no third-party request before it. During SSR (no `window`, so no host origin for the same-origin check) an embed renders as its plain link. Pass the same `embeds` you give the editor.
+
+```tsx
+<RichText
+  value={doc}
+  embeds={{ providers: [embedProviders.youtube, embedProviders.vimeo], privacy: true }}
+/>
+```
+
 Every block type renders whatever the editor's `blocks` flags (they only gate creation). Malformed structure from a shared doc is shown, never repaired: a block whose `parent` doesn't resolve renders at top level, and nesting is capped at 16 containers (see Stored format in `RichTextEditor.md`).
 
 ```tsx
@@ -112,3 +122,5 @@ When NOT to use: plain text → `Text`. For editing → `<RichTextEditor>`. The 
 - ❌ Driving a toggle's open state from app state or writing it into `defaultOpen` on click — it is the viewer's own view state (native `<details>`).
 - ❌ Wrapping `<RichText>` in your own `overflow-x: auto` box to tame wide tables — each table already scrolls in its own region; an outer scroller scrolls the whole document sideways instead.
 - ❌ A delegated `onClick` on the `<RichText>` root to open images — mouse/touch only: the `<img>` isn't focusable, has no button role and leaves nothing to return focus to. Use `onImageActivate`.
+- ❌ Putting an iframe URL in the document or expecting `<RichText>` to embed without `embeds` — an embed block with no matching allowed provider shows as a plain link.
+- ❌ Passing untrusted provider definitions in `embeds` — their `sandbox` / `allow` are applied as given.

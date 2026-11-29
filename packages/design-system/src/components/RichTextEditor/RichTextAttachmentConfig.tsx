@@ -23,7 +23,7 @@ import { useDismissOnOutsidePointerDown } from './useDismissOnOutsidePointerDown
 import styles from './RichTextEditor.module.scss';
 
 export interface RichTextAttachmentConfigProps {
-  /** The attachment block being configured (current values). */
+  /** The attachment (or embed: align + width only) block being configured (current values). */
   block: Block;
   /** Figure rect (viewport coords) to anchor the popover to. */
   anchorRect: Rect;
@@ -85,7 +85,9 @@ export function RichTextAttachmentConfig({
   // us; without registration one press would close the host too).
   useFloatingSurface(true);
   const t = useTranslation();
-  const isImage = attachmentIsImage(block);
+  // An embed (DS-105) shares the image's align + width controls; no alt, no file actions.
+  const isEmbed = block.type === 'embed';
+  const isImage = !isEmbed && attachmentIsImage(block);
   const popRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const seededAlt = block.alt ?? block.name ?? '';
@@ -160,24 +162,26 @@ export function RichTextAttachmentConfig({
       }}
     >
       <Stack gap="sm">
-        {isImage && (
+        {(isImage || isEmbed) && (
           <>
-            <label className={styles.configRow}>
-              <span className={styles.configLabel}>{t('richTextEditor.attachmentAlt')}</span>
-              <Input
-                size="sm"
-                value={alt}
-                aria-label={t('richTextEditor.attachmentAlt')}
-                onChange={(e) => setAlt(e.target.value)}
-                onBlur={commitAlt}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    commitAlt();
-                  }
-                }}
-              />
-            </label>
+            {isImage && (
+              <label className={styles.configRow}>
+                <span className={styles.configLabel}>{t('richTextEditor.attachmentAlt')}</span>
+                <Input
+                  size="sm"
+                  value={alt}
+                  aria-label={t('richTextEditor.attachmentAlt')}
+                  onChange={(e) => setAlt(e.target.value)}
+                  onBlur={commitAlt}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitAlt();
+                    }
+                  }}
+                />
+              </label>
+            )}
             <Cluster gap="xs">
               <span className={styles.configLabel}>{t('richTextEditor.attachmentAlign')}</span>
               {ALIGNS.map((a) => (
@@ -201,7 +205,7 @@ export function RichTextAttachmentConfig({
                 test); resizing such a chip does nothing, so the slider is hidden.
                 Gating on the src (not on `block.width`) keeps it available after a
                 Reset and for embeds that arrived without an explicit width attr. */}
-            {href && (
+            {(href || isEmbed) && (
               <Cluster gap="xs">
                 <span className={styles.configLabel}>{t('richTextEditor.attachmentWidth')}</span>
                 <Slider
@@ -231,32 +235,39 @@ export function RichTextAttachmentConfig({
             )}
           </>
         )}
-        <Cluster gap="xs">
-          <input
-            ref={fileRef}
-            type="file"
-            accept={accept}
-            style={{ display: 'none' }}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) onReplace(f);
-              e.target.value = '';
-            }}
-          />
-          <Button size="sm" variant="ghost" onClick={() => fileRef.current?.click()}>
-            {t('richTextEditor.attachmentReplace')}
-          </Button>
-          {href && (
-            <a className={styles.configLink} href={href} target="_blank" rel="noopener noreferrer">
-              {t('richTextEditor.attachmentOpen')}
-            </a>
-          )}
-          {href && (
-            <a className={styles.configLink} href={href} download rel="noopener noreferrer">
-              {t('richTextEditor.attachmentDownload')}
-            </a>
-          )}
-        </Cluster>
+        {!isEmbed && (
+          <Cluster gap="xs">
+            <input
+              ref={fileRef}
+              type="file"
+              accept={accept}
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) onReplace(f);
+                e.target.value = '';
+              }}
+            />
+            <Button size="sm" variant="ghost" onClick={() => fileRef.current?.click()}>
+              {t('richTextEditor.attachmentReplace')}
+            </Button>
+            {href && (
+              <a
+                className={styles.configLink}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t('richTextEditor.attachmentOpen')}
+              </a>
+            )}
+            {href && (
+              <a className={styles.configLink} href={href} download rel="noopener noreferrer">
+                {t('richTextEditor.attachmentDownload')}
+              </a>
+            )}
+          </Cluster>
+        )}
       </Stack>
     </div>,
     document.body,

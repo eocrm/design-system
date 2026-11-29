@@ -16,7 +16,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 export interface RichTextImageResizerProps {
   /** The editor shell element ref — to locate the image and anchor the handle. */
   rootRef: RefObject<HTMLElement | null>;
-  /** Id of the hovered (ready, previewable) image attachment block. */
+  /** Id of the hovered (ready, previewable) image attachment or rendered embed block. */
   blockId: string;
   /**
    * A signature that changes whenever block order or the image's width shifts, so
@@ -66,12 +66,10 @@ export const RichTextImageResizer = memo(function RichTextImageResizer({
   // never sticks `true`. Mirrors RichTextBlockControls.
   const reportDragging = useDraggingReporter(onDraggingChange);
 
-  const imgEl = useCallback(
-    () =>
-      rootRef.current?.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"] img`) ??
-      null,
-    [rootRef, blockId],
-  );
+  const imgEl = useCallback(() => {
+    const b = `[data-block-id="${CSS.escape(blockId)}"]`;
+    return rootRef.current?.querySelector<HTMLElement>(`${b} img, ${b} [data-embed-box]`) ?? null;
+  }, [rootRef, blockId]);
 
   // Position the handle on the image's bottom-right corner, measured relative to the
   // shell. Re-runs on layoutKey so it tracks the corner as the image resizes.

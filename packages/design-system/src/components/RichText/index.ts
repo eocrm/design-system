@@ -31,3 +31,6 @@ export { fromHtml } from './engine/fromHtml';
 export { fromMarkdown } from './engine/fromMarkdown';
 export { toHtml } from './engine/toHtml';
 export { toMarkdown } from './engine/toMarkdown';
+export type { LinkPreviewData } from './engine/linkCard';
+export type { EmbedProvider, EmbedsConfig } from './engine/embed';
+export { embedProviders } from './engine/embedProviders';

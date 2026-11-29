@@ -19,6 +19,8 @@ export type BlockType =
   | 'code_block'
   | 'attachment'
   | 'divider'
+  | 'linkCard'
+  | 'embed'
   | 'checklist_item'
   | 'callout'
   | 'toggle'
@@ -129,7 +131,23 @@ export interface Block {
    * the filename.
    */
   alt?: string;
-  /** Attachment image alignment within the editor width. Absent = left. */
+  /** Absolute http(s) page URL, only for `type: 'linkCard'` and `type: 'embed'`. */
+  href?: string;
+  /** Snapshot title, only for `type: 'linkCard'`; for `type: 'embed'` an optional iframe title. */
+  title?: string;
+  /** Snapshot description, only for `type: 'linkCard'`. */
+  description?: string;
+  /** Snapshot site name, only for `type: 'linkCard'`. */
+  siteName?: string;
+  /** Snapshot image URL (absolute http(s)), only for `type: 'linkCard'`. */
+  image?: string;
+  /** Snapshot favicon URL (absolute http(s)), only for `type: 'linkCard'`. */
+  favicon?: string;
+  /** Embed provider key (e.g. `'youtube'`), only for `type: 'embed'`. The iframe URL is never stored. */
+  provider?: string;
+  /** Width ÷ height, only for `type: 'embed'`. Clamped to [0.25, 4]; absent = the provider's default. */
+  aspectRatio?: number;
+  /** Attachment / embed alignment within the editor width. Absent = left. */
   align?: 'left' | 'center' | 'right';
   /** Attachment upload state. `ready`/absent = final. */
   status?: 'uploading' | 'ready' | 'error';

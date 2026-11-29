@@ -29,7 +29,13 @@ export function isTextless(block: Pick<Block, 'type'>): boolean {
 
 /** INTERNAL. A block that holds editable text: not a void, not a callout / table. */
 function holdsText(block: Pick<Block, 'type'>): boolean {
-  return block.type !== 'attachment' && block.type !== 'divider' && !isTextless(block);
+  return (
+    block.type !== 'attachment' &&
+    block.type !== 'divider' &&
+    block.type !== 'linkCard' &&
+    block.type !== 'embed' &&
+    !isTextless(block)
+  );
 }
 
 /** INTERNAL. A stored id list read tolerantly: a non-array reads as `[]`, non-strings are skipped. */

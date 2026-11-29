@@ -20,6 +20,9 @@ import { MARK_ORDER, marksSignature } from './marks';
 import type { RenderLink } from './renderLink';
 import type { RenderMention } from './renderMention';
 import { RichTextAttachment, type RichTextImageActivateHandler } from '../RichTextAttachment';
+import { RichTextLinkCard } from '../RichTextLinkCard';
+import { RichTextEmbed } from '../RichTextEmbed';
+import type { EmbedsConfig } from './embed';
 import { RichTextCodeBlock } from '../RichTextCodeBlock';
 import { RichTextCallout } from '../RichTextCallout';
 import { RichTextTable, type RichTextTableCell } from '../RichTextTable';
@@ -51,6 +54,8 @@ export interface RenderDocOptions {
    * activation (read-only viewer). Unset: the plain `<img>`, unchanged.
    */
   onImageActivate?: RichTextImageActivateHandler;
+  /** Providers that let `embed` blocks render as iframes (and privacy mode). Without it, embeds render as plain links. */
+  embeds?: EmbedsConfig;
   /**
    * Make checklist checkboxes operable: called with the item's block id and its
    * NEW checked state. The consumer updates the doc (render stays
@@ -102,6 +107,7 @@ interface ResolvedOptions {
   renderLink?: RenderLink;
   renderMention?: RenderMention;
   onImageActivate?: RichTextImageActivateHandler;
+  embeds?: EmbedsConfig;
   onToggleCheck?: (blockId: string, checked: boolean) => void;
   idPrefix?: string;
   onCodeHighlight?: (blockId: string) => void;
@@ -142,6 +148,7 @@ type BlockCacheEntry = {
   renderLink?: RenderLink;
   renderMention?: RenderMention;
   onImageActivate?: RichTextImageActivateHandler;
+  embeds?: EmbedsConfig;
   onCodeHighlight?: (blockId: string) => void;
   el: ReactElement;
 };
@@ -159,6 +166,7 @@ function cachedBlockEl(
     hit.renderLink === opts.renderLink &&
     hit.renderMention === opts.renderMention &&
     hit.onImageActivate === opts.onImageActivate &&
+    hit.embeds === opts.embeds &&
     hit.onCodeHighlight === opts.onCodeHighlight
   ) {
     return hit.el;
@@ -380,6 +388,30 @@ function buildBlock(block: Block, opts: ResolvedOptions): ReactElement {
           />
         </figure>
       );
+    case 'linkCard':
+      return (
+        <figure key={block.id} {...anchor} contentEditable={false} data-link-card-block="">
+          <RichTextLinkCard block={block} editable={opts.editable} renderLink={opts.renderLink} />
+        </figure>
+      );
+    case 'embed':
+      return (
+        <figure
+          key={block.id}
+          {...anchor}
+          contentEditable={false}
+          data-embed=""
+          data-align={block.align || undefined}
+        >
+          {/* Keyed on provider + href: privacy consent never carries over to a new src. */}
+          <RichTextEmbed
+            key={`${block.provider}\0${block.href}`}
+            block={block}
+            embeds={opts.embeds}
+            editable={opts.editable}
+          />
+        </figure>
+      );
     case 'paragraph':
     default:
       return (
@@ -576,7 +608,12 @@ function renderTable(ctx: RenderCtx, index: number): ReactElement {
     const blocks = pick(ctx.blocks);
     // No text: only text blocks, all empty (an image, callout label or toggle name is content).
     const empty = blocks.every(
-      (b) => b.type !== 'attachment' && !isContainer(b) && runsLength(b.inlines) === 0,
+      (b) =>
+        b.type !== 'attachment' &&
+        b.type !== 'linkCard' &&
+        b.type !== 'embed' &&
+        !isContainer(b) &&
+        runsLength(b.inlines) === 0,
     );
     if (idx.length === 0)
       return {
@@ -763,6 +800,7 @@ export function renderDoc(doc: RichDoc, options: RenderDocOptions = {}): ReactNo
     renderLink: options.renderLink,
     renderMention: options.renderMention,
     onImageActivate: options.onImageActivate,
+    embeds: options.embeds,
     onToggleCheck: options.onToggleCheck,
     idPrefix: options.idPrefix,
     onCodeHighlight: options.onCodeHighlight,

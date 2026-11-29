@@ -22,6 +22,13 @@
   @include focus-ring(var(--ring-accent));
 }
 
+// Links (and renderLink widgets) keep the standard pointer instead of inheriting
+// the editing surface's text cursor.
+.root a[href],
+.root [data-rich-link] {
+  cursor: pointer;
+}
+
 .root[data-empty]::before {
   content: attr(data-placeholder);
   position: absolute;
@@ -334,7 +341,9 @@
 // error/chip bodies. `margin: 0` resets the UA <figure> default (a reset, not
 // component layout). Tokens only.
 .root figure[data-attachment],
-.shell figure[data-attachment] {
+.shell figure[data-attachment],
+.root figure[data-link-card-block],
+.root figure[data-embed] {
   // stylelint-disable-next-line property-disallowed-list -- reset UA <figure> default margin; internal
   margin: 0;
 }
@@ -427,7 +436,8 @@
 // The table toolbar (RichTextTableToolbar), shown above the caret's table.
 // Positioned by Floating UI's inline `floatingStyles` (so `position`/offsets
 // are NOT set here); a compact bordered bar like the main toolbar.
-.tableToolbar {
+.tableToolbar,
+.pasteChooser {
   @include touch-dense-group;
 
   z-index: var(--z-overlay-floating);
@@ -498,4 +508,11 @@
     outline: var(--border-width-emphasis) solid Highlight;
     outline-offset: calc(-1 * var(--border-width-emphasis));
   }
+}
+
+// A link card resolving (local editor state, DS-98): its link paragraph dims while
+// `linkPreview.resolve` runs. Announced through the editor's live region.
+.root [data-link-preview-loading] {
+  opacity: var(--opacity-muted);
+  cursor: progress;
 }

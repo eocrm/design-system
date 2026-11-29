@@ -1182,6 +1182,12 @@ export interface Messages {
     openImage: (params: { name: string }) => string;
     /** Accessible name of a checklist checkbox whose item text is empty. */
     checklistItem: string;
+    /** Function leaf — default `title` of an embed iframe without its own title: "<provider>: <url>". */
+    embedTitle: (params: { provider: string; url: string }) => string;
+    /** Function leaf — privacy-mode placeholder button: loads the third-party embed on click. */
+    embedLoad: (params: { provider: string }) => string;
+    /** Privacy-mode note under the placeholder button. */
+    embedPrivacyNote: string;
     /** Hidden accessible name of a read-only toggle whose summary line is empty. */
     toggleUntitled: string;
     /** "Table": a read-only table's scroll region name, the editor's table toolbar name, and the toolbar dropdown / slash-menu item. */
@@ -1402,6 +1408,28 @@ export interface Messages {
     uploadRetry: string;
     /** Remove action on a failed upload. */
     uploadRemove: string;
+    /** Block-menu item: turn a link-only paragraph into a link preview card. */
+    showAsCard: string;
+    /** Block-menu item: turn a link-only paragraph into a provider embed. */
+    embed: string;
+    /** Block-menu item: turn a link card or embed back into a link paragraph. */
+    showAsLink: string;
+    /** Block-menu item: re-resolve a link card's preview snapshot. */
+    refreshPreview: string;
+    /** Live-region text while a link preview resolves. */
+    previewLoading: string;
+    /** Live-region text when a link preview could not be resolved (the link stays). */
+    previewFailed: string;
+    /** aria-label of the chooser shown after pasting a lone URL into an empty paragraph. */
+    pasteOptions: string;
+    /** Live-region hint when the paste chooser opens (it does not take focus). */
+    pasteOptionsHint: string;
+    /** Paste chooser item: keep the pasted URL as a link. */
+    pasteAsLink: string;
+    /** Paste chooser item: turn the pasted URL into a link preview card. */
+    pasteAsCard: string;
+    /** Paste chooser item: turn the pasted URL into a provider embed. */
+    pasteAsEmbed: string;
     /** "Configure" block-menu item label + config-popover aria-label. */
     attachmentConfigure: string;
     /** Alt-text field label. */
