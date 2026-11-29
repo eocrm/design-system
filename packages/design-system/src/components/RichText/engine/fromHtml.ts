@@ -654,7 +654,7 @@ function collectBlocks(
       flush();
       const link = child.querySelector('a[href]');
       const href = link?.getAttribute('href') ?? '';
-      const key = child.getAttribute('data-provider');
+      const key = child.getAttribute('data-provider')?.slice(0, 64);
       if (key && isHttpUrl(href)) {
         const block = createEmbed(safeHref(href)!, { key } as EmbedProvider);
         const title = (link?.textContent ?? '').trim();
@@ -662,6 +662,8 @@ function collectBlocks(
         const ratio = Number(child.getAttribute('data-aspect-ratio'));
         if (child.hasAttribute('data-aspect-ratio') && Number.isFinite(ratio))
           block.aspectRatio = clampAspectRatio(ratio);
+        const w = Number(child.getAttribute('data-width'));
+        if (Number.isFinite(w) && w > 0) block.width = w;
         const ta = (child as HTMLElement).style.textAlign;
         if (ta === 'center' || ta === 'right') block.align = ta;
         out.push(block);

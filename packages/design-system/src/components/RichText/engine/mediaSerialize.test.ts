@@ -120,3 +120,47 @@ describe('degradeMedia', () => {
     expect(degradeMedia(d, { embed: true, linkCard: true })).toBe(d);
   });
 });
+
+describe('containers and edge cases', () => {
+  const shape = (d: RichDoc) =>
+    d.blocks.map((x) => ({
+      type: x.type,
+      parent: x.parent === undefined ? undefined : d.blocks.findIndex((y) => y.id === x.parent),
+      cell: x.cell === undefined ? undefined : 'cell',
+    }));
+  const media = (parent: string, cell?: string): Block[] => [
+    { ...card(), id: 'c', parent, ...(cell ? { cell } : {}) },
+    { ...createEmbed(yt, embedProviders.youtube), id: 'e', parent, ...(cell ? { cell } : {}) },
+  ];
+
+  it('round-trips in a table cell', () => {
+    const t: Block = { ...createBlock('table', '', { id: 't' }), rowIds: ['r'], colIds: ['k'] };
+    const d: RichDoc = { blocks: [t, ...media('t', 'r:k')] };
+    const back = fromHtml(toHtml(d));
+    expect(shape(back)).toEqual(shape(d));
+    expect(back.blocks[1].cell).toBe(back.blocks[2].cell);
+    expect(back.blocks[1].cell).toBeDefined();
+    expect(back.blocks.map((x) => x.type)).toEqual(['table', 'linkCard', 'embed']);
+  });
+
+  it('round-trips in a callout', () => {
+    const d: RichDoc = { blocks: [createBlock('callout', '', { id: 'k' }), ...media('k')] };
+    const back = fromHtml(toHtml(d));
+    expect(shape(back)).toEqual(shape(d));
+    expect(back.blocks[1].href).toBe(d.blocks[1].href);
+  });
+
+  it('empty output for a non-http card in Markdown and a provider-less embed in HTML', () => {
+    expect(toMarkdown({ blocks: [{ ...card(), href: 'mailto:a@b.c' }] })).toBe('');
+    expect(
+      toHtml({ blocks: [{ ...createEmbed(yt, embedProviders.youtube), provider: undefined }] }),
+    ).toBe('');
+  });
+
+  it('caps an imported provider key at 64 chars', () => {
+    const k = 'x'.repeat(100);
+    const e = fromHtml(`<figure data-embed data-provider="${k}"><a href="${yt}">x</a></figure>`)
+      .blocks[0];
+    expect(e.provider).toHaveLength(64);
+  });
+});

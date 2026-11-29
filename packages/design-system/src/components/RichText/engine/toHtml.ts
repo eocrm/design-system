@@ -155,6 +155,7 @@ function blockHtml(block: Block): string {
         typeof block.aspectRatio === 'number' && Number.isFinite(block.aspectRatio)
           ? ` data-aspect-ratio="${block.aspectRatio}"`
           : '';
+      const width = typeof block.width === 'number' ? ` data-width="${block.width}"` : '';
       const style =
         block.align === 'center' || block.align === 'right'
           ? ` style="text-align:${block.align}"`
@@ -164,7 +165,7 @@ function blockHtml(block: Block): string {
       const iframe = r
         ? `<iframe src="${escapeAttr(r.src)}" sandbox="${escapeAttr(r.sandbox)}"${r.allow ? ` allow="${escapeAttr(r.allow)}"` : ''} referrerpolicy="strict-origin-when-cross-origin" loading="lazy" title="${escapeAttr(r.title || `${r.provider.label}: ${href}`)}"></iframe>`
         : '';
-      return `<figure data-embed data-provider="${escapeAttr(block.provider)}"${ratio}${style}>${iframe}<figcaption><a href="${escapeAttr(href)}" rel="noopener noreferrer">${escapeHtml(block.title || href)}</a></figcaption></figure>`;
+      return `<figure data-embed data-provider="${escapeAttr(block.provider)}"${ratio}${width}${style}>${iframe}<figcaption><a href="${escapeAttr(href)}" rel="noopener noreferrer">${escapeHtml(block.title || href)}</a></figcaption></figure>`;
     }
     case 'paragraph':
     default:
