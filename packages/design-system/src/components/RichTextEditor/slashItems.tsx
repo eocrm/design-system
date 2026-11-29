@@ -14,13 +14,18 @@ import {
 import { blockLength, findBlockIndex } from '../RichText/engine/position';
 import { deleteRange, setBlockType } from '../RichText/engine/transforms';
 import {
+  bodyOf,
   capContainerDepth,
   degradeContainers,
   isContainer,
+  liftTables,
+  outermostTable,
   resolveTree,
   subtreeEnd,
+  withBody,
   withParent,
 } from '../RichText/engine/containers';
+import { createTable } from '../RichText/engine/table';
 import { runWrap } from './commands';
 import {
   AttachFileIcon,
@@ -32,6 +37,7 @@ import {
   ImageIcon,
   OrderedListIcon,
   QuoteIcon,
+  TableIcon,
   ToggleIcon,
 } from './icons';
 import styles from './RichTextEditor.module.scss';
@@ -41,7 +47,7 @@ export type SlashGroup = 'text' | 'lists' | 'media' | 'advanced';
 
 /** One entry in the `slashMenu`. */
 export interface SlashItem {
-  /** Stable, unique id (React key; defaults use `paragraph`, `heading1`…`heading3`, `quote`, `code`, `bullet`, `numbered`, `checklist`, `divider`, `image`, `file`, and `callout` / `toggle` when enabled). */
+  /** Stable, unique id (React key; defaults use `paragraph`, `heading1`…`heading3`, `quote`, `code`, `bullet`, `numbered`, `checklist`, `divider`, `image`, `file`, and `callout` / `toggle` / `table` when enabled). */
   id: string;
   /** Section the item is listed under. */
   group: SlashGroup;
@@ -63,15 +69,18 @@ export interface SlashApi {
   blockId: string;
   /**
    * Convert that block, like the block menu's "Turn into". Void targets (divider,
-   * attachment) are refused; a `callout` / `toggle` target wraps the block (only
-   * when that type is enabled), and a container itself is never converted.
+   * attachment) are refused; a `callout` / `toggle` target wraps the block, and
+   * a `table` target inserts a 3 × 3 table with a header row (replacing the
+   * block when it is empty; inside a table cell, after the table) — each only
+   * when that type is enabled. A container itself is never converted.
    */
   turnInto(change: { type: BlockType; level?: 1 | 2 | 3 }): void;
   /**
    * Insert blocks after it (after its body, for a toggle summary); if it is an
    * empty text block, it is replaced. Ids are reassigned via createBlockId, and
    * `parent` refs between the inserted blocks follow them; the rest join the
-   * block's container, if any. A container type the editor hasn't enabled
+   * block's container (or table cell), if any. Inside a table cell, an inserted
+   * table is flattened to its cells' text (no table in a table). A container type the editor hasn't enabled
    * (`blocks` prop), or one that would nest deeper than 16, degrades to its
    * text, like a paste. A later call inserts after the previous call's blocks
    * (after a container's whole body, never inside it).
@@ -107,7 +116,7 @@ const glyph = (text: string) => (
 
 /**
  * The built-in items; `image`/`file` only when the editor has `upload`,
- * `callout`/`toggle` only when enabled in `containers` (the editor's `blocks`).
+ * `callout`/`toggle`/`table` only when enabled in `containers` (the editor's `blocks`).
  */
 export function defaultSlashItems({
   t,
@@ -116,7 +125,7 @@ export function defaultSlashItems({
 }: {
   t: Translate;
   hasUpload: boolean;
-  containers?: { callout?: boolean; toggle?: boolean };
+  containers?: { callout?: boolean; toggle?: boolean; table?: boolean };
 }): SlashItem[] {
   const turn = (type: BlockType, level?: 1 | 2 | 3) => (api: SlashApi) =>
     api.turnInto({ type, level });
@@ -216,6 +225,16 @@ export function defaultSlashItems({
       keywords: ['collapse', 'details', 'expand'],
       run: turn('toggle'),
     });
+  if (containers.table)
+    items.push({
+      id: 'table',
+      group: 'advanced',
+      label: t('richText.table'),
+      hint: t('richTextEditor.slashTableHint'),
+      icon: <TableIcon />,
+      keywords: ['grid', 'columns', 'rows'],
+      run: turn('table'),
+    });
   if (hasUpload) {
     items.push(
       {
@@ -253,7 +272,7 @@ export function applySlashItem(
     blockId: string;
     from: number;
     to: number;
-    enabled?: { callout?: boolean; toggle?: boolean };
+    enabled?: { callout?: boolean; toggle?: boolean; table?: boolean };
   },
   item: SlashItem,
 ): {
@@ -288,6 +307,10 @@ export function applySlashItem(
         if (ctx.enabled?.[type]) state = runWrap(state.doc, state.selection, type);
         return;
       }
+      if (type === 'table') {
+        if (ctx.enabled?.table) state = createTable(state.doc, state.selection.focus);
+        return;
+      }
       const patch = isListItem({ type })
         ? { type, depth: 0 }
         : type === 'heading'
@@ -304,22 +327,30 @@ export function applySlashItem(
       // A container type the editor can't create degrades to its text first
       // (gating), so its lifted blocks get the same remapping below.
       // Containers that would nest past the cap are flattened the same way.
+      // Inside a table cell, an inserted table is flattened (no table in a table).
       const tree = resolveTree(list);
+      const degraded = degradeContainers({ blocks }, ctx.enabled ?? {});
       const gated = capContainerDepth(
-        degradeContainers({ blocks }, ctx.enabled ?? {}),
+        outermostTable(list, idx) === -1 ? degraded : liftTables(degraded),
         tree.depth[idx],
       ).blocks;
       const ids = new Map(gated.map((b) => [b.id, nextId()]));
-      const level = tree.parent[idx];
-      const fresh = gated.map((b) =>
-        withParent(
-          { ...b, id: ids.get(b.id)! },
-          b.parent !== undefined && ids.has(b.parent) ? ids.get(b.parent) : level,
-        ),
-      );
+      // The anchor's body: its container and, inside a table, its cell.
+      const body = bodyOf(tree, idx);
+      const top = new Set<Block>();
+      const fresh = gated.map((b) => {
+        const next = { ...b, id: ids.get(b.id)! };
+        if (b.parent !== undefined && ids.has(b.parent)) return withParent(next, ids.get(b.parent));
+        const placed = withBody(next, body);
+        top.add(placed);
+        return placed;
+      });
       // A void last block leaves the caret nowhere: follow it with a paragraph.
-      if (isVoidBlock(fresh[fresh.length - 1]))
-        fresh.push(createBlock('paragraph', '', { parent: level }));
+      if (isVoidBlock(fresh[fresh.length - 1])) {
+        const para = withBody(createBlock('paragraph'), body);
+        top.add(para);
+        fresh.push(para);
+      }
       const anchor = list[idx];
       const replace =
         after === blockId &&
@@ -337,7 +368,7 @@ export function applySlashItem(
       };
       // The next call goes after this one's last top-level block (and its subtree).
       // (A template whose `parent` refs leave nothing top-level: its last block.)
-      after = ([...fresh].reverse().find((b) => b.parent === level) ?? last).id;
+      after = ([...fresh].reverse().find((b) => top.has(b)) ?? last).id;
     },
     openUpload(kind) {
       upload = kind;

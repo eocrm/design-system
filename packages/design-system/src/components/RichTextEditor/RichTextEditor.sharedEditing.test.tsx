@@ -71,8 +71,10 @@ function setup(initial: RichDoc, props: Partial<RichTextEditorProps> = {}, label
 describe('RichTextEditor shared editing: defaults', () => {
   it('with none of the props set, the editable is the only root', () => {
     const { container } = render(<RichTextEditor value={doc2('a', 'b')} onChange={() => {}} />);
-    expect(container.childElementCount).toBe(1);
     expect(container.firstElementChild).toHaveAttribute('role', 'textbox');
+    // No table-selection status sibling without tables (DS-97).
+    expect(container.childElementCount).toBe(1);
+    expect(screen.queryByRole('status')).toBeNull();
     expect(container.querySelector('[data-presence]')).toBeNull();
     expect(container.querySelector('[data-sync-status]')).toBeNull();
   });

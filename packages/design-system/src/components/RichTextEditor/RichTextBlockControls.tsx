@@ -22,11 +22,11 @@ import {
 import type { BlockChoice } from './RichTextToolbar';
 import type { BlockType, RichDoc } from '../RichText/engine/model';
 import { blockUnitRange } from '../RichText/engine/blockUnit';
-import { isContainer } from '../RichText/engine/containers';
+import { isContainer, parentIndexes, resolveTree } from '../RichText/engine/containers';
 import { PlusIcon } from './icons';
 import { preventSelectionLoss } from './preventSelectionLoss';
 import { computeReflow, type UnitRange } from './blockReflow';
-import { gapTarget, type DropRow, type DropTarget } from './blockDrop';
+import { cellTarget, gapTarget, type DropCell, type DropRow, type DropTarget } from './blockDrop';
 import { useShellRelativeRect, useDraggingReporter } from './useOverlayRect';
 import { tidy } from '../_internal/dragAnnouncements';
 import styles from './RichTextEditor.module.scss';
@@ -64,6 +64,8 @@ export interface RichTextBlockControlsProps {
   onTurnInto: (blockId: string, choice: BlockChoice) => void;
   /** Insert a divider below the block (the ⠿ menu's "Insert divider below"). */
   onInsertDivider: (blockId: string) => void;
+  /** Insert a table below the block (the ⠿ menu's "Insert table below", with `containerMenu.containers.table`). */
+  onInsertTable?: (blockId: string) => void;
   /**
    * Open the block's configuration affordance (e.g. attachment settings). When
    * set, a "Configure" item is added to the ⠿ block menu and fires with the
@@ -82,10 +84,16 @@ export interface RichTextBlockControlsProps {
   /**
    * Reorder the active block to land at `targetIndex` — a "gap" (0..N) in the
    * CURRENT block array — as a child of container `parentId` (undefined = top
-   * level). Fired when a block drag is dropped. Wired by the editor to the
-   * subtree-aware `moveBlockUnitToIndex` engine transform.
+   * level), in table cell `cell` when `parentId` is a table. Fired when a block
+   * drag is dropped. Wired by the editor to the subtree-aware
+   * `moveBlockUnitToIndex` engine transform.
    */
-  onReorder: (blockId: string, targetIndex: number, parentId: string | undefined) => void;
+  onReorder: (
+    blockId: string,
+    targetIndex: number,
+    parentId: string | undefined,
+    cell: string | undefined,
+  ) => void;
   /**
    * Reports block-drag lifecycle so the editor can suppress hover-driven active-block
    * changes while a drag is in progress (mirrors how `menuOpen` is mirrored into a
@@ -101,7 +109,12 @@ const GUTTER_DRAGGABLE_ID = 'rte-block-gutter';
 
 /** Strip all transient drag styles a reflow applied. */
 function clearReflow(
-  snap: { els: HTMLElement[]; unit: UnitRange; boxes: Map<string, HTMLElement> } | null,
+  snap: {
+    els: HTMLElement[];
+    unit: UnitRange;
+    boxes: Map<string, HTMLElement>;
+    cellEls: Map<string, HTMLElement>;
+  } | null,
   shell: HTMLElement | null,
 ): void {
   if (snap) {
@@ -110,6 +123,7 @@ function clearReflow(
       snap.els[i]?.classList.remove(styles.blockLifted);
     }
     for (const el of snap.boxes.values()) el.classList.remove(styles.dropTarget);
+    for (const el of snap.cellEls.values()) el.classList.remove(styles.dropTarget);
   }
   shell?.classList.remove(styles.reflowing);
 }
@@ -175,6 +189,7 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
   onAction,
   onTurnInto,
   onInsertDivider,
+  onInsertTable,
   onConfigure,
   onColor,
   containerMenu,
@@ -186,8 +201,14 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
   // back on itself). null when not dragging.
   const dragRef = useRef<{
     doc: RichDoc;
+    /** Rows the reflow slides: everything outside tables (a table is one row) + the dragged unit. */
     rows: DropRow[];
     els: HTMLElement[];
+    /** Rows a gap-by-Y drop picks from: everything outside tables. */
+    dropRows: DropRow[];
+    /** Table cells (2-D drop targets) and their elements, keyed `tableId|cell`. */
+    cells: DropCell[];
+    cellEls: Map<string, HTMLElement>;
     unit: UnitRange;
     /** The unit's half-open range in the model. */
     span: { start: number; end: number };
@@ -200,6 +221,13 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     startX: number;
     /** Right-to-left editor: inline start is the right edge. */
     rtl: boolean;
+    /**
+     * The shell's viewport box at drag start. dnd-kit's `delta` already adds
+     * any scroll since then (auto-scroll), so the pointer's shell-relative
+     * position is `activator + delta - start box`; the LIVE box would count
+     * the scroll twice.
+     */
+    shell: { top: number; left: number };
   } | null>(null);
   // Block id captured at drag start — reorder by this, not the live activeBlockId.
   const draggedIdRef = useRef<string | null>(null);
@@ -271,6 +299,18 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
       if (id && !own.has(id)) own.set(id, el);
       if (box && !boxes.has(box)) boxes.set(box, el);
     });
+    // The dragged unit (a list item's deeper run, a container's subtree).
+    const span = blockUnitRange(doc.blocks, head);
+    // Blocks inside a table: they lay out in 2-D, so a gap-by-Y never picks them
+    // (the table is one row); a drop into a cell goes through `cellTarget`.
+    const up = parentIndexes(doc.blocks);
+    const inTable: boolean[] = [];
+    doc.blocks.forEach((_, i) => {
+      const p = up[i];
+      inTable.push(p !== -1 && (doc.blocks[p].type === 'table' || inTable[p]));
+    });
+    const inUnit = (i: number) => i >= span.start && i < span.end;
+    const allRows: DropRow[] = [];
     const rows: DropRow[] = [];
     const els: HTMLElement[] = [];
     let startX = 0;
@@ -279,25 +319,78 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
       if (!geom || geom.closest('[hidden]')) return; // in a closed toggle body
       const r = geom.getBoundingClientRect();
       if (i === head) startX = startEdge(r);
-      rows.push({ index: i, top: r.top - shell.top, height: r.height });
+      const row = { index: i, top: r.top - shell.top, height: r.height };
+      allRows.push(row);
+      if (inTable[i] && !inUnit(i)) return;
+      rows.push(row);
       els.push(boxes.get(b.id) ?? geom);
     });
     rows.forEach((row, k) => {
       const b = doc.blocks[row.index];
       const nextRow = rows[k + 1];
-      if (!own.has(b.id) && nextRow && nextRow.index < blockUnitRange(doc.blocks, row.index).end)
+      // A callout's row is its head strip; a table's is its whole box.
+      if (
+        !own.has(b.id) &&
+        b.type !== 'table' &&
+        nextRow &&
+        nextRow.index < blockUnitRange(doc.blocks, row.index).end
+      )
         row.height = nextRow.top - row.top;
     });
+    const dropRows = rows.filter((r) => !inTable[r.index]);
+    const tree = resolveTree(doc.blocks);
+    const cells: DropCell[] = [];
+    const cellEls = new Map<string, HTMLElement>();
+    // Each cell's own block rows (minus the dragged unit), keyed `tableId|cell`.
+    const cellRows = new Map<string, DropRow[]>();
+    for (const row of allRows) {
+      const c = tree.cell[row.index];
+      if (c === undefined || inUnit(row.index)) continue;
+      const key = `${tree.parent[row.index]}|${c}`;
+      const list = cellRows.get(key);
+      if (list) list.push(row);
+      else cellRows.set(key, [row]);
+    }
+    doc.blocks.forEach((b, i) => {
+      const box = b.type === 'table' ? boxes.get(b.id) : undefined;
+      if (!box || box.closest('[hidden]')) return;
+      const end = blockUnitRange(doc.blocks, i).end;
+      // A wide table scrolls sideways in its region: only the visible part of a
+      // cell is a target (a scrolled-out cell may sit over the gutter).
+      const view = (box.querySelector('[data-table-scroll]') ?? box).getBoundingClientRect();
+      box.querySelectorAll<HTMLElement>('[data-cell]').forEach((td) => {
+        if (td.closest('[data-table]') !== box) return;
+        const key = td.getAttribute('data-cell')!;
+        const r = td.getBoundingClientRect();
+        const left = Math.max(r.left, view.left);
+        const right = Math.min(r.right, view.right);
+        const top = Math.max(r.top, view.top);
+        const bottom = Math.min(r.bottom, view.bottom);
+        if (left >= right || top >= bottom) return;
+        cellEls.set(`${b.id}|${key}`, td);
+        cells.push({
+          tableId: b.id,
+          cell: key,
+          left: left - shell.left,
+          right: right - shell.left,
+          top: top - shell.top,
+          bottom: bottom - shell.top,
+          rows: cellRows.get(`${b.id}|${key}`) ?? [],
+          end,
+        });
+      });
+    });
     const bodyStart = new Map<string, number>();
-    for (const b of doc.blocks) {
+    for (const [i, b] of doc.blocks.entries()) {
+      // Tables and anything inside one are no gap-by-Y level (cells are 2-D targets).
+      if (b.type === 'table' || inTable[i]) continue;
       const box = isContainer(b) ? boxes.get(b.id) : undefined;
       // A container's body is its wrapper's last child (after a callout's icon, a toggle's summary).
       const body = box?.lastElementChild;
       const first = body && !body.closest('[hidden]') ? body.firstElementChild : null;
       if (first) bodyStart.set(b.id, startEdge(first.getBoundingClientRect()));
     }
-    // The dragged unit (a list item's deeper run, a container's subtree), in rows.
-    const span = blockUnitRange(doc.blocks, head);
+    // The dragged unit, in rows.
     const ks = rows.flatMap((r, k) => (r.index >= span.start && r.index < span.end ? [k] : []));
     if (ks.length === 0) return;
     const unit: UnitRange = { u0: ks[0], u1: ks[ks.length - 1] };
@@ -317,7 +410,22 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     dragLabelRef.current = tidy(els[unit.u0].textContent ?? '');
     onMenuOpenChange(false); // a drag should never leave the block menu open
     reportDragging(true);
-    dragRef.current = { doc, rows, els, unit, span, parentIdx, bodyStart, boxes, startX, rtl };
+    dragRef.current = {
+      doc,
+      rows,
+      els,
+      dropRows,
+      cells,
+      cellEls,
+      unit,
+      span,
+      parentIdx,
+      bodyStart,
+      boxes,
+      startX,
+      rtl,
+      shell: { top: shell.top, left: shell.left },
+    };
     root.classList.add(styles.reflowing);
     els[unit.u0].classList.add(styles.blockLifted);
   };
@@ -329,11 +437,25 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     if (!snap || !root) return null;
     const activator = event.activatorEvent as PointerEvent;
     if (typeof activator?.clientY !== 'number') return null;
-    const pointerY = activator.clientY + event.delta.y - root.getBoundingClientRect().top;
+    const pointerY = activator.clientY + event.delta.y - snap.shell.top;
+    // Over a table cell, the cell under the pointer is the target.
+    if (typeof activator.clientX === 'number') {
+      const pointerX = activator.clientX + event.delta.x - snap.shell.left;
+      const inCell = cellTarget(snap.doc.blocks, snap.cells, snap.span, pointerX, pointerY);
+      if (inCell) return inCell;
+    }
     // The pointer grabs the gutter, beside the content: its X TRAVEL, applied to
     // the dragged block's own inline-start edge, picks the nesting level.
     const x = snap.startX + event.delta.x;
-    return gapTarget(snap.doc.blocks, snap.rows, snap.bodyStart, snap.span, pointerY, x, snap.rtl);
+    return gapTarget(
+      snap.doc.blocks,
+      snap.dropRows,
+      snap.bodyStart,
+      snap.span,
+      pointerY,
+      x,
+      snap.rtl,
+    );
   };
 
   const handleDragMove = (event: DragMoveEvent) => {
@@ -343,8 +465,12 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     const activator = event.activatorEvent as PointerEvent;
     const initialY = typeof activator?.clientY === 'number' ? activator.clientY : null;
     if (initialY == null) return;
-    const pointerY = initialY + event.delta.y - root.getBoundingClientRect().top;
+    const pointerY = initialY + event.delta.y - snap.shell.top;
     const reflow = computeReflow(snap.rows, snap.unit, event.delta.y, pointerY);
+    const target = targetAt(event);
+    // A drop into a cell opens no slot in the flow: only the unit lifts.
+    if (target?.cell !== undefined)
+      reflow.shifts = reflow.shifts.map((s, i) => (i >= snap.unit.u0 && i <= snap.unit.u1 ? s : 0));
     // Transforms inherit: set each box's OWN transform to the desired shift minus its
     // ancestor's desired shift, so inheritance composes to exactly shifts[i].
     for (let i = 0; i < snap.els.length; i += 1) {
@@ -354,8 +480,11 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     }
     // Outline the container the drop would land in (the level is otherwise
     // invisible at a container's end, where inside and outside share a row gap).
-    const into = targetAt(event)?.parentId;
+    // A cell target outlines the cell, not its table.
+    const into = target?.cell === undefined ? target?.parentId : undefined;
+    const intoCell = target?.cell === undefined ? undefined : `${target.parentId}|${target.cell}`;
     for (const [id, el] of snap.boxes) el.classList.toggle(styles.dropTarget, id === into);
+    for (const [id, el] of snap.cellEls) el.classList.toggle(styles.dropTarget, id === intoCell);
     // Carry the gutter (＋ / ⠿) along with the lifted row by the same clamped
     // travel, so the controls feel attached to the row being dragged. The gutter is
     // not nested, so it shifts by the unit's net movement (liftDy) directly.
@@ -376,7 +505,7 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
     const id = draggedIdRef.current;
     const target = targetAt(event);
     endDrag(); // clear transforms BEFORE the reorder re-render so no inline styles linger
-    if (id != null && target) onReorder(id, target.index, target.parentId);
+    if (id != null && target) onReorder(id, target.index, target.parentId, target.cell);
   };
 
   const handleDragCancel = () => {
@@ -433,6 +562,7 @@ export const RichTextBlockControls = memo(function RichTextBlockControls({
           onAction={(a) => onAction(activeBlockId, a)}
           onTurnInto={(c) => onTurnInto(activeBlockId, c)}
           onInsertDivider={() => onInsertDivider(activeBlockId)}
+          onInsertTable={onInsertTable ? () => onInsertTable(activeBlockId) : undefined}
           blockType={activeBlockType}
           onConfigure={onConfigure ? () => onConfigure(activeBlockId) : undefined}
           onColor={onColor ? (type, key) => onColor(activeBlockId, type, key) : undefined}

@@ -333,3 +333,88 @@ it('insertBlocks with a cyclic template (no block left top-level) does not throw
   const { result } = applySlashItem(doc, { blockId: 'k', from: 0, to: 2 }, tpl);
   expect(result.doc.blocks.map((b) => b.inlines[0].text)).toEqual(['p', 'q', 'next']);
 });
+
+describe('tables (DS-97)', () => {
+  // 1 × 2 table; the slash block sits in the SECOND cell.
+  const tableDoc = (text: string): RichDoc => ({
+    blocks: [
+      { ...createBlock('table', '', { id: 'T' }), rowIds: ['r'], colIds: ['a', 'b'] },
+      createBlock('paragraph', 'first', { id: 'f', parent: 'T', cell: 'r:a' }),
+      createBlock('paragraph', text, { id: 'k', parent: 'T', cell: 'r:b' }),
+    ],
+  });
+  const cellOf = (doc: RichDoc, id: string) => doc.blocks.find((b) => b.id === id)?.cell;
+
+  it('offers Table (Advanced) only when enabled', () => {
+    expect(ids(defaults)).not.toContain('table');
+    const on = defaultSlashItems({ t, hasUpload: false, containers: { table: true } });
+    expect(on.find((i) => i.id === 'table')?.group).toBe('advanced');
+  });
+
+  it('Table replaces the empty block with a 3 × 3 table, header row on, caret in the first cell', () => {
+    const items = defaultSlashItems({ t, hasUpload: false, containers: { table: true } });
+    const doc: RichDoc = { blocks: [createBlock('paragraph', '/tab', { id: 'k' })] };
+    const { result } = applySlashItem(
+      doc,
+      { blockId: 'k', from: 0, to: 4, enabled: { table: true } },
+      items.find((i) => i.id === 'table')!,
+    );
+    const [tbl, first] = result.doc.blocks;
+    expect(tbl).toMatchObject({ type: 'table', headerRow: true });
+    expect(tbl.rowIds).toHaveLength(3);
+    expect(tbl.colIds).toHaveLength(3);
+    expect(result.doc.blocks.some((b) => b.id === 'k')).toBe(false);
+    expect(result.selection.focus.blockId).toBe(first.id);
+    expect(first.cell).toBe(`${tbl.rowIds![0]}:${tbl.colIds![0]}`);
+  });
+
+  it('turnInto table is refused when tables are disabled', () => {
+    const items = defaultSlashItems({ t, hasUpload: false, containers: { table: true } });
+    const doc: RichDoc = { blocks: [createBlock('paragraph', '/tab', { id: 'k' })] };
+    const { result } = applySlashItem(
+      doc,
+      { blockId: 'k', from: 0, to: 4 },
+      items.find((i) => i.id === 'table')!,
+    );
+    expect(result.doc.blocks.map((b) => b.type)).toEqual(['paragraph']);
+  });
+
+  it('insertBlocks in a non-first cell lands in THAT cell (and so does the trailing paragraph after a void)', () => {
+    const tpl: SlashItem = {
+      id: 'tpl',
+      group: 'advanced',
+      label: 'T',
+      run: (api) =>
+        api.insertBlocks([
+          createBlock('paragraph', 'one', { id: 'o' }),
+          createBlock('divider', '', { id: 'dv' }),
+        ]),
+    };
+    const { result } = applySlashItem(tableDoc('x /t'), { blockId: 'k', from: 1, to: 4 }, tpl);
+    const added = result.doc.blocks.slice(3);
+    expect(added.map((b) => b.type)).toEqual(['paragraph', 'divider', 'paragraph']);
+    for (const b of added) expect(b).toMatchObject({ parent: 'T', cell: 'r:b' });
+    expect(cellOf(result.doc, 'f')).toBe('r:a');
+  });
+
+  it('insertBlocks of a table template inside a cell flattens it (no table in a cell)', () => {
+    const tpl: SlashItem = {
+      id: 'tpl',
+      group: 'advanced',
+      label: 'T',
+      run: (api) =>
+        api.insertBlocks([
+          { ...createBlock('table', '', { id: 'U' }), rowIds: ['x'], colIds: ['y'] },
+          createBlock('paragraph', 'inner', { id: 'i', parent: 'U', cell: 'x:y' }),
+        ]),
+    };
+    const { result } = applySlashItem(
+      tableDoc('/t'),
+      { blockId: 'k', from: 0, to: 2, enabled: { table: true } },
+      tpl,
+    );
+    expect(result.doc.blocks.filter((b) => b.type === 'table')).toHaveLength(1);
+    const inner = result.doc.blocks.find((b) => b.inlines[0]?.text === 'inner')!;
+    expect(inner).toMatchObject({ parent: 'T', cell: 'r:b' });
+  });
+});

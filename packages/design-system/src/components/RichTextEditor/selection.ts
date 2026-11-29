@@ -50,7 +50,7 @@ function figureBlock(node: Node | null | undefined): HTMLElement | null {
  *  descendant (a `<ul>`/`<ol>` wrapper holds `<li>` items; a callout/toggle
  *  wrapper holds its children). Blocks in a closed toggle body (`[hidden]`) are
  *  skipped, so a caret never lands in hidden content. Null for text/absent nodes. */
-function blockWithin(node: Node | undefined, which: 'first' | 'last'): HTMLElement | null {
+export function blockWithin(node: Node | undefined, which: 'first' | 'last'): HTMLElement | null {
   if (!(node instanceof HTMLElement) || node.closest('[hidden]')) return null;
   if (node.hasAttribute('data-block-id')) return node;
   const all = Array.from(node.querySelectorAll<HTMLElement>('[data-block-id]')).filter(
@@ -67,28 +67,78 @@ const isNestedBlock = (blockEl: HTMLElement, el: HTMLElement) =>
 /** The innermost block element containing `el` (itself included), or null. */
 const ownerBlock = (el: Element) => el.closest('[data-block-id]');
 
-/** An empty container element's virtual paragraph (a callout's own `<p>`, or one
- *  in a toggle's body) — a `<p>` with no `data-block-id` — or null. */
+/** An empty container element's virtual paragraph (a callout's own `<p>`, one
+ *  in a toggle's body, or one in a table cell's `[data-cell-body]`) — a `<p>`
+ *  with no `data-block-id` — or null. */
 export function virtualParagraphOf(box: Element): Element | null {
   return box.querySelector(
     ':scope > p:not([data-block-id]), :scope > div > p:not([data-block-id])',
   );
 }
 
+/** An empty container (or, `cell` set, an empty cell of table `id`) holding a virtual paragraph. */
+export interface EmptyBox {
+  id: string;
+  cell?: string;
+}
+
 /**
- * The id of the empty container whose virtual paragraph (`<p>` with no
- * `data-block-id`, rendered only in the editor) holds the DOM point `node`, or
- * null. Such a point has no model position — `pointFromDom` returns null for it —
- * so the editor materialises the container's first child when the user types there.
+ * The empty container — or empty table cell — whose virtual paragraph (`<p>`
+ * with no `data-block-id`, rendered only in the editor) holds the DOM point
+ * `node`, or null. Such a point has no model position — `pointFromDom` returns
+ * null for it — so the editor materialises the first child (of the container,
+ * or in the cell) when the user types there.
  */
-export function emptyContainerAt(root: HTMLElement, node: Node): string | null {
+export function emptyContainerAt(root: HTMLElement, node: Node): EmptyBox | null {
   const el = node instanceof Element ? node : node.parentElement;
-  const box = el?.closest<HTMLElement>('[data-container-id]');
-  if (!box || !root.contains(box) || blockElementFor(root, node)) return null;
-  const virtual = virtualParagraphOf(box);
-  return virtual && virtual.parentNode!.contains(node)
-    ? box.getAttribute('data-container-id')
-    : null;
+  if (!el || blockElementFor(root, node)) return null;
+  // The nearest container or cell: a callout inside a cell is its own box.
+  const near = el.closest<HTMLElement>('[data-container-id], [data-cell]');
+  if (!near || !root.contains(near)) return null;
+  const virtual = virtualParagraphOf(near);
+  if (!virtual || !virtual.parentNode!.contains(node)) return null;
+  const cell = near.getAttribute('data-cell');
+  if (cell === null) return { id: near.getAttribute('data-container-id')! };
+  const table = near.closest('[data-container-id]')?.getAttribute('data-container-id');
+  return table ? { id: table, cell } : null;
+}
+
+/** The table cell element (`[data-cell]`) holding DOM `node`, or null (over-cap blocks are in none). */
+export function cellElementAt(root: HTMLElement, node: Node | null): HTMLElement | null {
+  const el = node instanceof Element ? node : (node?.parentElement ?? null);
+  const cell = el?.closest<HTMLElement>('[data-cell]') ?? null;
+  return cell && root.contains(cell) ? cell : null;
+}
+
+/**
+ * Whether a collapsed caret at DOM `(node, offset)` sits on the first (`up`) /
+ * last (`down`) visual line of `blockEl`, measured from its client rects; when
+ * they can't be measured (no layout, an empty line), the block's text edge
+ * decides: offset 0 for `up`, its end for `down`.
+ */
+export function caretOnEdgeLine(
+  blockEl: HTMLElement,
+  node: Node,
+  offset: number,
+  dir: 'up' | 'down',
+): boolean {
+  const r = blockEl.ownerDocument.createRange();
+  let rect: DOMRect | undefined;
+  try {
+    r.setStart(node, offset);
+    r.collapse(true);
+    rect = r.getClientRects()[0];
+  } catch {
+    // jsdom has no Range layout — fall back to the text edge.
+  }
+  if (!rect || !rect.height) {
+    const at = offsetWithinBlock(blockEl, node, offset);
+    return dir === 'up'
+      ? at === 0
+      : at === offsetWithinBlock(blockEl, blockEl, blockEl.childNodes.length);
+  }
+  const box = blockEl.getBoundingClientRect();
+  return dir === 'up' ? rect.top - box.top < rect.height : box.bottom - rect.bottom < rect.height;
 }
 
 /**

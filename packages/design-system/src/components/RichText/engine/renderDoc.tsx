@@ -7,13 +7,22 @@ import { runsLength } from './inlines';
 import { safeHref } from './safeHref';
 import { textColorVar, bgColorVar } from './colorMarks';
 import { isListItem, effectiveDepths } from './listDepths';
-import { isContainer, resolveTree, calloutTone, calloutIcon } from './containers';
+import {
+  isContainer,
+  resolveTree,
+  calloutTone,
+  calloutIcon,
+  cellUnits,
+  overflowUnits,
+  type Tree,
+} from './containers';
 import { MARK_ORDER, marksSignature } from './marks';
 import type { RenderLink } from './renderLink';
 import type { RenderMention } from './renderMention';
 import { RichTextAttachment, type RichTextImageActivateHandler } from '../RichTextAttachment';
 import { RichTextCodeBlock } from '../RichTextCodeBlock';
 import { RichTextCallout } from '../RichTextCallout';
+import { RichTextTable, type RichTextTableCell } from '../RichTextTable';
 import { VisuallyHidden } from '../../VisuallyHidden';
 import { useTranslation } from '../../../i18n';
 
@@ -78,6 +87,13 @@ export interface RenderDocOptions {
    * Unset (e.g. a read-only editor): chevrons stay Tab stops.
    */
   caretToggles?: boolean;
+  /**
+   * Editable only: tables get column-resize separators (the editor handles
+   * their keys and pointer drags). Unset (e.g. a read-only editor): none.
+   */
+  resizableTables?: boolean;
+  /** Editable only: the table (id) holding the caret — its resize separators are Tab stops. */
+  activeTable?: string;
 }
 
 // Resolved options threaded through the render call chain (never module state).
@@ -92,6 +108,8 @@ interface ResolvedOptions {
   toggleOpen?: (blockId: string) => boolean;
   onToggleOpen?: (blockId: string, open: boolean) => void;
   caretToggles?: boolean;
+  resizableTables?: boolean;
+  activeTable?: string;
   // Read-only toggle summary: links render as styled text, not `<a>` (a
   // `<summary>` must hold no interactive content).
   plainLinks?: boolean;
@@ -505,16 +523,17 @@ function renderListTree(tag: ListTag, items: ListItemNode[], opts: ResolvedOptio
 interface RenderCtx {
   blocks: Block[];
   eff: number[];
-  // Container nesting depth per index (resolveTree): a container's body is the
-  // following run of deeper blocks.
-  depth: number[];
+  // resolveTree: `depth` per index (a container's body is the following run of
+  // deeper blocks) and, inside a table, each child's `cell`.
+  tree: Tree;
   opts: ResolvedOptions;
 }
 
 // Render the sibling run `[start, end)`: lists grouped (bounded by `end`, so a
 // list never merges across a container edge), containers recurse into their body.
 function renderRange(ctx: RenderCtx, start: number, end: number): ReactNode[] {
-  const { blocks, eff, depth, opts } = ctx;
+  const { blocks, eff, opts } = ctx;
+  const { depth } = ctx.tree;
   const out: ReactNode[] = [];
   let i = start;
   while (i < end) {
@@ -526,7 +545,15 @@ function renderRange(ctx: RenderCtx, start: number, end: number): ReactNode[] {
     } else if (isContainer(block)) {
       let bodyEnd = i + 1;
       while (bodyEnd < end && depth[bodyEnd] > depth[i]) bodyEnd += 1;
-      out.push(renderContainer(block, renderRange(ctx, i + 1, bodyEnd), opts));
+      out.push(
+        block.type === 'table'
+          ? renderTable(ctx, i)
+          : renderContainer(block, renderRange(ctx, i + 1, bodyEnd), opts),
+      );
+      // Over-cap table content (past MAX_TABLE_*) shows as blocks after the table.
+      if (block.type === 'table')
+        for (const [s, e] of overflowUnits(blocks, ctx.tree, i))
+          out.push(...renderRange(ctx, s, e));
       i = bodyEnd;
     } else {
       out.push(renderBlock(block, opts));
@@ -534,6 +561,58 @@ function renderRange(ctx: RenderCtx, start: number, end: number): ReactNode[] {
     }
   }
   return out;
+}
+
+// A table: each cell's units (cellUnits; stale cells already dropped) gathered
+// into one sub-list in document order, so a list split by another cell's blocks
+// still groups. An empty cell: a virtual empty paragraph in the editor only.
+function renderTable(ctx: RenderCtx, index: number): ReactElement {
+  const units = cellUnits(ctx.tree, index);
+  const cell = (key: string): RichTextTableCell => {
+    const idx = (units.get(key) ?? []).flatMap(([s, e]) =>
+      Array.from({ length: e - s }, (_, k) => s + k),
+    );
+    const pick = <T,>(v: T[]) => idx.map((k) => v[k]);
+    const blocks = pick(ctx.blocks);
+    // No text: only text blocks, all empty (an image, callout label or toggle name is content).
+    const empty = blocks.every(
+      (b) => b.type !== 'attachment' && !isContainer(b) && runsLength(b.inlines) === 0,
+    );
+    if (idx.length === 0)
+      return {
+        body: ctx.opts.editable ? (
+          <p>
+            <br />
+          </p>
+        ) : null,
+        empty,
+      };
+    const { tree } = ctx;
+    const sub: Tree = {
+      parent: pick(tree.parent),
+      depth: pick(tree.depth),
+      cell: pick(tree.cell),
+      hidden: pick(tree.hidden),
+      overflow: pick(tree.overflow),
+      body: pick(tree.body),
+      bodyCell: pick(tree.bodyCell),
+    };
+    return {
+      body: renderRange({ blocks, eff: pick(ctx.eff), tree: sub, opts: ctx.opts }, 0, idx.length),
+      empty,
+    };
+  };
+  const table = ctx.blocks[index];
+  return (
+    <RichTextTable
+      key={table.id}
+      table={table}
+      cell={cell}
+      editable={ctx.opts.editable}
+      resizable={ctx.opts.resizableTables === true}
+      focusable={ctx.opts.activeTable === table.id}
+    />
+  );
 }
 
 // Not cached: the output depends on the children. An empty body (malformed peer
@@ -667,9 +746,11 @@ function ToggleSummary({ block, opts }: { block: Block; opts: ResolvedOptions })
  * order (`link` outermost … `code` innermost). Block `id` is the React key. An
  * empty document renders nothing. Containers render their body inside: a
  * `callout` as an `<aside>` (tone icon or emoji + hidden tone label), a `toggle`
- * as `<details>`/`<summary>` (`open` from `defaultOpen`); a malformed `parent`
- * reads as top level. `code_block` content renders as plain text,
- * then syntax-highlighted once the lazy highlighter loads when its `language`
+ * as `<details>`/`<summary>` (`open` from `defaultOpen`), a `table` as a
+ * `<table>` (rows × columns; header row in `<thead>` with `<th scope="col">`)
+ * inside a labelled, focusable horizontal-scroll region; a malformed `parent`
+ * reads as top level and a block in a missing row/column is not rendered.
+ * `code_block` content renders as plain text, then syntax-highlighted once the lazy highlighter loads when its `language`
  * is a known one (unknown or absent = plain).
  *
  * Pass `{ editable: true }` to add `data-block-id` anchors on every block element
@@ -688,10 +769,11 @@ export function renderDoc(doc: RichDoc, options: RenderDocOptions = {}): ReactNo
     toggleOpen: options.toggleOpen,
     onToggleOpen: options.onToggleOpen,
     caretToggles: options.caretToggles,
+    resizableTables: options.resizableTables,
+    activeTable: options.activeTable,
   };
-  const { depth } = resolveTree(doc.blocks);
   return renderRange(
-    { blocks: doc.blocks, eff: effectiveDepths(doc.blocks), depth, opts },
+    { blocks: doc.blocks, eff: effectiveDepths(doc.blocks), tree: resolveTree(doc.blocks), opts },
     0,
     doc.blocks.length,
   );

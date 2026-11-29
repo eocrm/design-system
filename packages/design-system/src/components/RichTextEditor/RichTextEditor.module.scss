@@ -35,9 +35,10 @@
 }
 
 // Editable toggle (DS-100/102): the chevron button sits beside the summary line,
-// the body below both. A closed body is `hidden` — the prose body rule sets
-// `display`, which would otherwise override the attribute.
-.root div[data-container-id] {
+// the body below both. Not the table box (`[data-table]`). A closed body is
+// `hidden` — the prose body rule sets `display`, which would otherwise override
+// the attribute.
+.root div[data-container-id]:not([data-table]) {
   display: grid;
   grid-template-areas:
     'chevron summary'
@@ -61,6 +62,11 @@
   > div[hidden] {
     display: none;
   }
+}
+
+// In a table cell, a content-sized summary track (see _prose.scss: tables).
+.root [data-cell-body] div[data-container-id]:not([data-table]) {
+  grid-template-columns: auto 1fr;
 }
 
 // Target ≥ 24×24 (WCAG 2.5.8) around the 16px icon; 44px on touch.
@@ -416,4 +422,80 @@
 // wrapper hugs its trigger button (no sizing here).
 .codeLanguagePicker {
   z-index: var(--z-overlay-floating);
+}
+
+// The table toolbar (RichTextTableToolbar), shown above the caret's table.
+// Positioned by Floating UI's inline `floatingStyles` (so `position`/offsets
+// are NOT set here); a compact bordered bar like the main toolbar.
+.tableToolbar {
+  @include touch-dense-group;
+
+  z-index: var(--z-overlay-floating);
+  display: flex;
+  align-items: center;
+  gap: var(--space-05);
+  padding: var(--space-05);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-md);
+}
+
+// Column-resize handles (RichTextTable `resizable`): thin strips beside the
+// <table> in its scroll wrapper, the table's full height, one per inner column
+// border. The wrapper is their internal anchor (`position: relative`); each
+// handle's `left` is set inline by JS from the measured border (like
+// `.gutter`'s `top`) and `transform` centres it there — the overlay's own
+// anchoring, not in-flow layout. Sized by padding (no `width`, Rule 4); no
+// text, so caret mapping never sees it.
+.root [data-table-scroll] {
+  position: relative;
+}
+
+.root [data-col-resize] {
+  @include touch-hit-area;
+
+  position: absolute;
+
+  // Inset by the ring's reach: the scroll wrapper's `overflow` would otherwise
+  // eat the focus ring's top and bottom bands (focus-ring geometry sweep).
+  inset-block: calc(var(--ring-width) + var(--ring-offset));
+  z-index: 1; // above the table's cells and borders it straddles (local stacking only)
+  padding-inline: var(--space-05);
+  transform: translateX(-50%);
+  cursor: col-resize;
+  touch-action: none; // claim touch drags so the page doesn't scroll instead
+}
+
+.root [data-col-resize]:hover {
+  background: var(--color-accent);
+}
+
+.root [data-col-resize]:focus-visible {
+  @include focus-ring(var(--ring-accent));
+
+  background: var(--color-accent);
+}
+
+// Table cell rectangle (editor state, DS-97): its cells carry `data-selected`
+// and the tint. Meanwhile the parked caret and the browser's own drag selection
+// across the cells are hidden — the rectangle is the selection.
+.root [data-cell][data-selected] {
+  background: var(--rich-text-table-cell-selected-bg);
+}
+
+.root[data-cell-selection] {
+  caret-color: transparent;
+}
+
+.root[data-cell-selection] ::selection {
+  background: transparent;
+}
+
+// Forced colours drop the tint (and the hidden selection): outline the cells instead.
+@media (forced-colors: active) {
+  .root [data-cell][data-selected] {
+    outline: var(--border-width-emphasis) solid Highlight;
+    outline-offset: calc(-1 * var(--border-width-emphasis));
+  }
 }

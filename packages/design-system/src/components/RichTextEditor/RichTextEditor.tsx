@@ -14,6 +14,7 @@ import {
 import { flushSync } from 'react-dom';
 import clsx from 'clsx';
 import type {
+  Block,
   CalloutTone,
   RichDoc,
   Range as RichRange,
@@ -24,7 +25,12 @@ import type {
 import { nextId, createBlock } from '../RichText/engine/model';
 import {
   calloutTone,
+  cellPos,
+  columnFractions,
   degradeContainers,
+  gridIds,
+  idList,
+  isCellOf,
   isContainer,
   parentChain,
 } from '../RichText/engine/containers';
@@ -78,6 +84,10 @@ import {
   blockOwnText,
   emptyContainerAt,
   virtualParagraphOf,
+  cellElementAt,
+  blockWithin,
+  caretOnEdgeLine,
+  type EmptyBox,
 } from './selection';
 import { applyInput, voidDelete } from './input';
 import { matchBlockRule, applyBlockRule } from './inputRules';
@@ -117,6 +127,32 @@ import {
   removeBlockUnit,
   insertEmptyBlockBelow,
 } from '../RichText/engine/blockUnit';
+import {
+  addColumn,
+  addRow,
+  createTable,
+  deleteColumn,
+  deleteRow,
+  deleteTable,
+  resizeColumn,
+  setColumnWidths,
+  toggleHeaderRow,
+} from '../RichText/engine/table';
+import { RichTextTableToolbar, type TableAction } from './RichTextTableToolbar';
+import {
+  clearRect,
+  fillCells,
+  moveCell,
+  parseTsv,
+  rectCells,
+  rectCorners,
+  rectFragment,
+  rectRange,
+  rectTopLeft,
+  tableMatrix,
+  textMatrix,
+  type CellSelection,
+} from './tableSelection';
 import { RichTextBlockControls } from './RichTextBlockControls';
 import { RichTextAttachmentConfig } from './RichTextAttachmentConfig';
 import { RichTextCalloutIconPicker } from './RichTextCalloutIconPicker';
@@ -244,32 +280,86 @@ function placeCaret(root: HTMLElement, pending: { range: RichRange; afterVoid: s
   sel?.addRange(r);
 }
 
-// Give blocks new in `result.doc` (not in `known`) ids from `newId`, moving the caret with them.
+// Give blocks new in `result.doc` (not in any of `before`) ids from `newId`, moving the caret
+// with them. A table's new row / column ids (not in that table in `before`: addRow, createTable
+// — per-session counters that collide between peers) are renamed the same way, and its
+// children's `cell` keys and `colWidths` keys follow.
 function renameNewBlocks(
   result: { doc: RichDoc; selection: RichRange },
-  known: ReadonlySet<string>,
+  before: readonly RichDoc[],
   newId: () => string,
 ): { doc: RichDoc; selection: RichRange; renamed: Map<string, string> | null } {
+  const known = new Set(before.flatMap((d) => d.blocks.map((b) => b.id)));
+  const knownAxis = new Map<string, Set<string>>(); // table id → its row and column ids
+  for (const d of before)
+    for (const b of d.blocks)
+      if (b.type === 'table') {
+        const ids = knownAxis.get(b.id) ?? new Set<string>();
+        for (const x of [...idList(b.rowIds), ...idList(b.colIds)]) ids.add(x);
+        knownAxis.set(b.id, ids);
+      }
   const renamed = new Map<string, string>();
+  // Old table id → its axis renames, and its row / column id sets (to split cell keys).
+  const axes = new Map<
+    string,
+    { map: Map<string, string>; rows: Set<string>; cols: Set<string> }
+  >();
   const blocks = result.doc.blocks.map((b) => {
-    if (known.has(b.id)) return b;
-    const id = newId();
-    renamed.set(b.id, id);
-    return { ...b, id };
+    let out = b;
+    if (!known.has(b.id)) {
+      const id = newId();
+      renamed.set(b.id, id);
+      out = { ...b, id };
+    }
+    if (b.type !== 'table') return out;
+    const had = knownAxis.get(b.id);
+    const map = new Map<string, string>();
+    const rename = (v: unknown) =>
+      Array.isArray(v)
+        ? v.map((x) => {
+            if (typeof x !== 'string' || had?.has(x)) return x;
+            if (!map.has(x)) map.set(x, newId());
+            return map.get(x)!;
+          })
+        : v;
+    const rowIds = rename(b.rowIds) as Block['rowIds'];
+    const colIds = rename(b.colIds) as Block['colIds'];
+    if (!map.size) return out;
+    axes.set(b.id, { map, rows: new Set(idList(b.rowIds)), cols: new Set(idList(b.colIds)) });
+    out = { ...out, rowIds, colIds };
+    if (b.colWidths && typeof b.colWidths === 'object')
+      out.colWidths = Object.fromEntries(
+        Object.entries(b.colWidths).map(([c, w]) => [map.get(c) ?? c, w]),
+      );
+    return out;
   });
-  if (!renamed.size) return { ...result, renamed: null };
+  if (!renamed.size && !axes.size) return { ...result, renamed: null };
+  // `cell` of a child of a table whose axes were renamed: split at the ':' that names a row × column.
+  const recell = (axis: NonNullable<ReturnType<typeof axes.get>>, cell: string): string => {
+    for (let k = cell.indexOf(':'); k !== -1; k = cell.indexOf(':', k + 1)) {
+      const r = cell.slice(0, k);
+      const c = cell.slice(k + 1);
+      if (axis.rows.has(r) && axis.cols.has(c))
+        return `${axis.map.get(r) ?? r}:${axis.map.get(c) ?? c}`;
+    }
+    return cell;
+  };
   const move = (p: Point): Point => ({ ...p, blockId: renamed.get(p.blockId) ?? p.blockId });
   return {
     // A renamed container's children follow it.
     doc: {
-      blocks: blocks.map((b) =>
-        b.parent !== undefined && renamed.has(b.parent)
-          ? { ...b, parent: renamed.get(b.parent) }
-          : b,
-      ),
+      blocks: blocks.map((b) => {
+        if (b.parent === undefined) return b;
+        const axis = axes.get(b.parent);
+        const parent = renamed.get(b.parent);
+        if (!parent && !(axis && b.cell !== undefined)) return b;
+        const next = { ...b, parent: parent ?? b.parent };
+        if (axis && b.cell !== undefined) next.cell = recell(axis, b.cell);
+        return next;
+      }),
     },
     selection: { anchor: move(result.selection.anchor), focus: move(result.selection.focus) },
-    renamed,
+    renamed: renamed.size ? renamed : null,
   };
 }
 
@@ -473,10 +563,13 @@ export interface RichTextEditorProps extends Omit<
    * Which container block types the user can CREATE (toolbar, block menu, slash
    * menu, input rules; pasted content of a disabled type degrades to its text).
    * `callout`: a toned note box holding blocks. `toggle`: a collapsible block —
-   * an editable summary line and a body of blocks. `table`: reserved; currently
-   * has no effect. Callouts and toggles already in `value` always render and
-   * stay editable whatever the flags. Turn a type on only once everything that
-   * stores or syncs the doc handles it (`parent` links, the new block types).
+   * an editable summary line and a body of blocks. `table`: a grid of cells,
+   * each holding blocks (inserted 3 × 3 with a header row; a table toolbar and
+   * column-resize handles appear while editing one). Containers already in
+   * `value` always render and stay editable whatever the flags. Turn a type on
+   * only once everything that stores or syncs the doc handles it (`parent`
+   * links, the new block types; for tables `cell`, `rowIds`, `colIds`,
+   * `headerRow`, `colWidths`).
    * @default {} (all off)
    */
   blocks?: { callout?: boolean; toggle?: boolean; table?: boolean };
@@ -498,13 +591,11 @@ function toggleInList(marks: Mark[], mark: Mark): Mark[] {
  * user's own keystroke / paste — one commit, one undo step. Null when the
  * container is no longer in the model (a stale DOM): nothing to attach a child to.
  */
-function withEmptyChild(
-  doc: RichDoc,
-  containerId: string,
-): { doc: RichDoc; range: RichRange } | null {
-  const at = doc.blocks.findIndex((b) => b.id === containerId);
-  if (at < 0) return null;
-  const child = createBlock('paragraph', '', { parent: containerId });
+function withEmptyChild(doc: RichDoc, box: EmptyBox): { doc: RichDoc; range: RichRange } | null {
+  const at = doc.blocks.findIndex((b) => b.id === box.id);
+  // An empty cell's first block: `parent` + `cell` (the cell must still exist).
+  if (at < 0 || (box.cell !== undefined && !isCellOf(doc.blocks[at], box.cell))) return null;
+  const child = createBlock('paragraph', '', { parent: box.id, cell: box.cell });
   const blocks = doc.blocks.slice();
   blocks.splice(at + 1, 0, child);
   return { doc: { blocks }, range: collapsedRange(child.id) };
@@ -513,10 +604,10 @@ function withEmptyChild(
 /** Typing `text` in an empty container's virtual paragraph (see `withEmptyChild`). */
 function typeIntoEmptyContainer(
   doc: RichDoc,
-  containerId: string,
+  box: EmptyBox,
   text: string,
 ): { doc: RichDoc; selection: RichRange } | null {
-  const m = withEmptyChild(doc, containerId);
+  const m = withEmptyChild(doc, box);
   return m && insertText(m.doc, m.range.anchor, text);
 }
 
@@ -527,11 +618,52 @@ function caretFor(doc: RichDoc, id: string, last: RichRange | null): RichRange {
   return collapsedRange(doc.blocks[i + 1]?.id ?? id);
 }
 
-/** The empty container whose virtual paragraph holds the DOM selection, or null. */
-function emptyContainerAtSelection(root: HTMLElement): string | null {
+/** The empty container (or table cell) whose virtual paragraph holds the DOM selection, or null. */
+function emptyContainerAtSelection(root: HTMLElement): EmptyBox | null {
   const node = root.ownerDocument.getSelection()?.anchorNode;
   return node ? emptyContainerAt(root, node) : null;
 }
+
+/** Whether `el` lays out right-to-left. */
+const isRtl = (el: Element) => getComputedStyle(el).direction === 'rtl';
+
+/** Caret at the start / end (`end`) of table cell element `cell`; an empty one: its virtual paragraph. */
+function caretToCell(root: HTMLElement, doc: RichDoc, cell: Element, end: boolean) {
+  const el = blockWithin(cell, end ? 'last' : 'first');
+  if (el) {
+    const b = doc.blocks.find((x) => x.id === el.getAttribute('data-block-id'));
+    const len = b && el.tagName !== 'FIGURE' ? blockLength(b) : 0;
+    writeSelection(root, collapsedRange(el.getAttribute('data-block-id')!, end ? len : 0));
+    return;
+  }
+  const v = virtualParagraphOf(cell);
+  const sel = root.ownerDocument.getSelection();
+  if (!v || !sel) return;
+  const r = root.ownerDocument.createRange();
+  r.setStart(v, 0);
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+
+/** Cell `key` of table `tableId`'s element. */
+const cellElement = (root: HTMLElement, tableId: string, key: string) =>
+  root.querySelector(
+    `[data-container-id="${CSS.escape(tableId)}"] [data-cell="${CSS.escape(key)}"]`,
+  );
+
+/** The table cell holding the caret, and the table's reading direction. */
+type TableCaret = { tableId: string; cell: string; rtl: boolean };
+
+/** The table and cell holding the DOM selection's anchor (an empty cell's virtual paragraph too), or null. */
+function tableCaretAt(root: HTMLElement): TableCaret | null {
+  const cell = cellElementAt(root, root.ownerDocument.getSelection()?.anchorNode ?? null);
+  const key = cell?.getAttribute('data-cell');
+  const tableId = cell?.closest('[data-table]')?.getAttribute('data-container-id');
+  return cell && key != null && tableId ? { tableId, cell: key, rtl: isRtl(cell) } : null;
+}
+
+const sameTableCaret = (a: TableCaret | null, b: TableCaret | null) =>
+  a === b || (!!a && !!b && a.tableId === b.tableId && a.cell === b.cell && a.rtl === b.rtl);
 
 /**
  * Insert `text` at `point` carrying exactly `marks` (staged pending marks). The
@@ -552,6 +684,9 @@ function insertWithMarks(
   };
   return { doc: applyExactMarks(inserted.doc, span, marks), selection: inserted.selection };
 }
+
+/** Whether any column width changed at the stored 0.01% precision (see commitWidths). */
+const widthsMoved = (a: number[], b: number[]) => b.some((w, i) => Math.abs(w - a[i]) >= 5e-5);
 
 /**
  * Controlled rich-text editor: a contentEditable surface over the in-house engine with marks, lists, links, mentions, uploads and undo/redo.
@@ -734,6 +869,65 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // selection seen in it — restored when a pick commits (the picker holds focus).
     const [codeBlockId, setCodeBlockId] = useState<string | null>(null);
     const codeSelRef = useRef<RichRange | null>(null);
+    // The table cell holding the caret (drives the table toolbar), plus the last
+    // selection seen in a table — the toolbar's actions run against them while it
+    // holds focus (the live selection then reads null).
+    const [tableCaret, setTableCaret] = useState<TableCaret | null>(null);
+    const tableBarRef = useRef<HTMLDivElement | null>(null);
+    const tableSelRef = useRef<RichRange | null>(null);
+    // Column-resize drag preview: the widths shown (not committed) mid-drag.
+    const [tablePreview, setTablePreview] = useState<{
+      tableId: string;
+      widths: Record<string, number>;
+    } | null>(null);
+    // The table cell rectangle (DS-97): editor state, never stored nor a DOM range
+    // (the DOM caret sits collapsed at its focus cell's end — `cellCaretRef`; the
+    // selection moving off it drops the rectangle). Ref for handlers, state to render.
+    const cellSelRef = useRef<CellSelection | null>(null);
+    const [cellSel, setCellSelState] = useState<CellSelection | null>(null);
+    const cellCaretRef = useRef<{ node: Node | null; offset: number } | null>(null);
+    // True while a pointer drag across cells is selecting them.
+    const cellDragRef = useRef(false);
+    // The DOM selection a rectangle started from: shrinking back to one cell restores it.
+    const preRectRef = useRef<{ a: Node; ao: number; f: Node; fo: number } | null>(null);
+    // Dropping a rectangle (any path) forgets its start selection, so a later one
+    // (a drag sets none: it falls back to its anchor cell) never restores a stale one.
+    const setCellSel = useCallback((next: CellSelection | null) => {
+      if (!next) preRectRef.current = null;
+      cellSelRef.current = next;
+      setCellSelState(next);
+    }, []);
+    // Set the rectangle (one cell = none) and park the caret at the end of its focus cell.
+    const selectCells = useCallback(
+      (next: CellSelection | null) => {
+        const root = rootRef.current;
+        const one = next && next.anchor === next.focus;
+        const s0 = root?.ownerDocument.getSelection();
+        if (!cellSelRef.current && next && !one)
+          preRectRef.current = s0?.anchorNode
+            ? { a: s0.anchorNode, ao: s0.anchorOffset, f: s0.focusNode!, fo: s0.focusOffset }
+            : null;
+        const shrunk = one && !!cellSelRef.current;
+        const pre = preRectRef.current;
+        setCellSel(one ? null : next);
+        if (shrunk && root && next) {
+          // Back to one cell: the selection it started from, else the anchor cell's end.
+          if (pre && root.contains(pre.a) && root.contains(pre.f))
+            s0?.setBaseAndExtent(pre.a, pre.ao, pre.f, pre.fo);
+          else {
+            const a = cellElement(root, next.tableId, next.anchor);
+            if (a) caretToCell(root, latest.current.value, a, true);
+          }
+          return;
+        }
+        const el = root && next ? cellElement(root, next.tableId, next.focus) : null;
+        if (!root || !el || one) return;
+        caretToCell(root, latest.current.value, el, true);
+        const s = root.ownerDocument.getSelection();
+        cellCaretRef.current = { node: s?.anchorNode ?? null, offset: s?.anchorOffset ?? 0 };
+      },
+      [setCellSel],
+    );
     // Escape arms this; the next Tab is then left to the browser (focus moves out).
     // Ref for the keydown handler, state for the floating-surface registration below.
     const escapeTabRef = useRef(false);
@@ -748,7 +942,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // captured), the first Escape is the editor's (it arms Tab-out), so register as a
     // floating surface: a host Modal/Drawer yields that press and closes on the next one.
     useFloatingSurface(
-      editableFocused && (codeBlockId != null || caretInList) && !escapeArmed && !readOnly,
+      (editableFocused && (codeBlockId != null || caretInList) && !escapeArmed && !readOnly) ||
+        cellSel != null,
     );
     const [blockMenuOpen, setBlockMenuOpen] = useState(false);
     // Mirror the open state into a ref so the hover listener can read it without
@@ -951,6 +1146,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           keepSelection?: boolean;
           /** Place the DOM caret AFTER this void block's figure on the re-render. */
           caretAfterVoid?: string;
+          /** Its own undo step: never merged into the same-kind step before it. */
+          ownStep?: boolean;
         },
       ) => {
         // No-op transforms (e.g. Backspace at the very start of the document)
@@ -962,10 +1159,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         let afterVoid = options?.caretAfterVoid ?? null;
         renamedRef.current = null;
         if (newId) {
-          const known = new Set(
-            [...latest.current.value.blocks, ...liveDocRef.current.blocks].map((b) => b.id),
-          );
-          const r = renameNewBlocks(edit, known, newId);
+          const r = renameNewBlocks(edit, [latest.current.value, liveDocRef.current], newId);
           result = r;
           renamedRef.current = r.renamed;
           if (afterVoid) afterVoid = r.renamed?.get(afterVoid) ?? afterVoid;
@@ -974,6 +1168,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         reconcile();
         const prevHistory = historyRef.current;
         if (!ext) {
+          if (options?.ownStep) historyRef.current = { ...historyRef.current, lastKind: null };
           historyRef.current = historyRecord(
             historyRef.current,
             { doc: result.doc, selection: result.selection },
@@ -991,6 +1186,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         }
         // Before the caret below is pending: getSelection() there is the pre-edit selection.
         report?.({ kind });
+        // Any edit ends a cell rectangle (after onEdit, which still sees it as the selection).
+        setCellSel(null);
         // Every commit path writes pendingSelectionRef (null = "place no caret on
         // this render"), so a pending selection left by a commit the parent
         // rejected can never fire on a later, unrelated render.
@@ -1002,7 +1199,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           : { range: result.selection, afterVoid };
         emit(result.doc, prevHistory);
       },
-      [syncHistoryFlags, emit, reconcile],
+      [syncHistoryFlags, emit, reconcile, setCellSel],
     );
 
     // Live-resize commit path for attachment width drags (used by
@@ -1053,11 +1250,12 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         // A removal that empties the doc creates its fresh paragraph here.
         const newId = sync.current.createBlockId;
         if (newId) {
-          const known = new Set(
-            [...latest.current.value.blocks, ...liveDocRef.current.blocks].map((b) => b.id),
-          );
           const p = { blockId: doc.blocks[0].id, offset: 0 };
-          doc = renameNewBlocks({ doc, selection: { anchor: p, focus: p } }, known, newId).doc;
+          doc = renameNewBlocks(
+            { doc, selection: { anchor: p, focus: p } },
+            [latest.current.value, liveDocRef.current],
+            newId,
+          ).doc;
         }
         reconcile();
         sync.current.onEdit?.({ kind: 'silent' });
@@ -1158,6 +1356,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     );
 
     const onUndo = useCallback(() => {
+      setCellSel(null);
       if (sync.current.external) {
         clearPendingMarks();
         return sync.current.onUndo?.();
@@ -1174,9 +1373,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         afterVoid: caretAfterVoidDocs.current.get(next.present.doc) ?? null,
       };
       emit(next.present.doc, h);
-    }, [syncHistoryFlags, clearPendingMarks, emit, reconcile]);
+    }, [syncHistoryFlags, clearPendingMarks, emit, reconcile, setCellSel]);
 
     const onRedo = useCallback(() => {
+      setCellSel(null);
       if (sync.current.external) {
         clearPendingMarks();
         return sync.current.onRedo?.();
@@ -1193,7 +1393,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         afterVoid: caretAfterVoidDocs.current.get(next.present.doc) ?? null,
       };
       emit(next.present.doc, h);
-    }, [syncHistoryFlags, clearPendingMarks, emit, reconcile]);
+    }, [syncHistoryFlags, clearPendingMarks, emit, reconcile, setCellSel]);
 
     const insertMentionItem = useCallback(
       (
@@ -1224,12 +1424,12 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       const defaults = defaultSlashItems({
         t,
         hasUpload: !!upload,
-        containers: { callout: enabled.callout, toggle: enabled.toggle },
+        containers: { callout: enabled.callout, toggle: enabled.toggle, table: enabled.table },
       });
       return typeof slashMenu === 'object' && slashMenu.items
         ? slashMenu.items(defaults)
         : defaults;
-    }, [slashMenu, t, upload, enabled.callout, enabled.toggle]);
+    }, [slashMenu, t, upload, enabled.callout, enabled.toggle, enabled.table]);
     // Open the upload picker; `image` narrows the dialog to images unless `upload.accept` is set.
     const openPicker = useCallback((kind?: 'image' | 'file') => {
       const input = uploadInputRef.current;
@@ -1463,12 +1663,27 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             if (typed) commit(typed, e.inputType.startsWith('insertFrom') ? 'other' : 'type');
             return;
           }
+          // In an empty table cell, Enter makes the cell's first two blocks (it
+          // stays in the cell); Backspace does nothing (cells never merge).
+          if (box?.cell !== undefined && /^(insertParagraph|insertLineBreak)$/.test(e.inputType)) {
+            e.preventDefault();
+            const m = withEmptyChild(doc, box);
+            const split = m && applyInput(m.doc, m.range, e.inputType, null);
+            if (split) commit(split, 'other');
+            return;
+          }
           // Enter there leaves the container (a paragraph after it); Backspace
           // removes it (an empty callout leaves an empty paragraph behind).
-          if (box && /^(insertParagraph|delete(Content|Word)Backward)$/.test(e.inputType)) {
+          if (
+            box?.cell === undefined &&
+            box &&
+            /^(insertParagraph|delete(Content|Word)Backward)$/.test(e.inputType)
+          ) {
             e.preventDefault();
             commit(
-              e.inputType === 'insertParagraph' ? runExitContainer(doc, box) : runUnwrap(doc, box),
+              e.inputType === 'insertParagraph'
+                ? runExitContainer(doc, box.id)
+                : runUnwrap(doc, box.id),
               'other',
             );
             return;
@@ -1665,6 +1880,39 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           return box ? withEmptyChild(latest.current.value, box) : null;
         };
         const html = e.clipboardData?.getData('text/html');
+        // Into table cells (tables on): a table-only HTML fragment or TSV text
+        // fills cells from the caret's cell — or the rectangle's top-left — in one
+        // edit, growing the grid (see fillCells). A single cell is a normal paste,
+        // except over a rectangle (its top-left takes it).
+        if (latest.current.enabled.table) {
+          const doc = latest.current.value;
+          const cs = cellSelRef.current;
+          const corner = cs && rectTopLeft(doc, cs);
+          const sel = root.ownerDocument.getSelection();
+          const at = corner ? null : tableCaretAt(root);
+          const oneCell =
+            !!at &&
+            cellElementAt(root, sel?.focusNode ?? null)?.getAttribute('data-cell') === at.cell;
+          const start = corner ? { tableId: cs!.tableId, cell: corner } : oneCell ? at : null;
+          if (start) {
+            const plain = e.clipboardData?.getData('text/plain') ?? '';
+            const rows = parseTsv(plain);
+            // HTML decides when present (IDE code and Word tab stops are not
+            // tables): a table, else TSV only if the raw HTML holds a <table> fromHtml
+            // dropped. TSV alone only without HTML.
+            const hasHtml = !!html?.trim();
+            const matrix =
+              (hasHtml &&
+                tableMatrix(degradeContainers(fromHtml(html!), latest.current.enabled))) ||
+              (rows && (!hasHtml || /<table[\s>]/i.test(html!)) ? textMatrix(rows) : null) ||
+              (corner && plain ? textMatrix([[plain]]) : null);
+            if (matrix && (corner || matrix.length > 1 || matrix[0].length > 1)) {
+              e.preventDefault();
+              commit(fillCells(doc, start.tableId, start.cell, matrix), 'other');
+              return;
+            }
+          }
+        }
         if (html && html.trim()) {
           const at = target();
           if (!at) return;
@@ -1723,6 +1971,17 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       const root = rootRef.current;
       if (!root) return;
       const onCopy = (e: ClipboardEvent) => {
+        // A cell rectangle: TSV + a table of exactly it; cut then clears its cells.
+        const cs = cellSelRef.current;
+        const rect = cs && e.clipboardData ? rectFragment(latest.current.value, cs) : null;
+        if (rect) {
+          e.preventDefault();
+          e.clipboardData!.setData('text/html', toHtml(rect.doc));
+          e.clipboardData!.setData('text/plain', rect.text);
+          if (e.type === 'cut' && !latest.current.readOnly)
+            commit(clearRect(latest.current.value, cs!), 'other');
+          return;
+        }
         const range = readSelection(root);
         if (!range || isCollapsed(range) || !e.clipboardData) return;
         const doc = latest.current.value;
@@ -1746,12 +2005,34 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       if (autoFocus) rootRef.current?.focus();
     }, [autoFocus]);
 
+    // A cell rectangle reports as a text range: anchor cell start → focus cell end.
+    const rectSelection = useCallback(() => {
+      const cs = cellSelRef.current;
+      return cs ? rectRange(latest.current.value, cs) : null;
+    }, []);
+    // The selection moving off the rectangle's parked caret (a click, arrow,
+    // select-all…) drops the rectangle; not mid-drag, where it is the browser's.
+    useEffect(() => {
+      const root = rootRef.current;
+      if (!cellSel || !root) return;
+      const check = () => {
+        const s = root.ownerDocument.getSelection();
+        const at = cellCaretRef.current;
+        if (cellDragRef.current || !s || !at) return;
+        if (s.anchorNode !== at.node || s.anchorOffset !== at.offset || !s.isCollapsed)
+          setCellSel(null);
+      };
+      document.addEventListener('selectionchange', check);
+      return () => document.removeEventListener('selectionchange', check);
+    }, [cellSel, setCellSel]);
+
     // Shared editing: the sync layer's handle, and selection reports.
     useImperativeHandle(
       controller,
       () => ({
         getSelection: () =>
           pendingSelectionRef.current?.range ??
+          rectSelection() ??
           (rootRef.current ? readSelection(rootRef.current) : null),
         setSelection: (range) => {
           // A pending after-void caret only still applies to a range on that same void.
@@ -1761,7 +2042,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         },
         isComposing: () => isComposingRef.current,
       }),
-      [],
+      [rectSelection],
     );
     // A held selection lands when the editable itself gets focus back (a click then moves the
     // caret on as usual).
@@ -1783,7 +2064,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       if (!reportsSelection || !root) return;
       const report = (sel: RichRange | null) => sync.current.onSelectionChange?.(sel);
       const f = () =>
-        report(root.ownerDocument.activeElement === root ? readSelection(root) : null);
+        report(
+          root.ownerDocument.activeElement === root
+            ? (rectSelection() ?? readSelection(root))
+            : null,
+        );
       const out = () => report(null);
       document.addEventListener('selectionchange', f);
       root.addEventListener('focusout', out);
@@ -1791,7 +2076,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         document.removeEventListener('selectionchange', f);
         root.removeEventListener('focusout', out);
       };
-    }, [reportsSelection]);
+    }, [reportsSelection, rectSelection]);
 
     // ONE selectionchange subscription shared by the toolbar, block-controls caret
     // tracking, the mention menu and the code-language picker. A caret move (incl.
@@ -1811,7 +2096,19 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           const inCode = b?.type === 'code_block' && sel.anchor.blockId === sel.focus.blockId;
           if (inCode) codeSelRef.current = sel;
           setCodeBlockId(inCode ? b.id : null);
-          setCaretInList(!!b && isListItem(b));
+          const at = root ? tableCaretAt(root) : null;
+          if (at) tableSelRef.current = sel;
+          setTableCaret((prev) => (sameTableCaret(prev, at) ? prev : at));
+          // A table cell captures Tab too (cell navigation), like a list item.
+          setCaretInList((!!b && isListItem(b)) || !!at);
+        } else if (root) {
+          // No model point: an empty cell's virtual paragraph, else focus is
+          // elsewhere (the table toolbar) — keep the toolbar's cell.
+          const at = tableCaretAt(root);
+          if (at) {
+            setTableCaret((prev) => (sameTableCaret(prev, at) ? prev : at));
+            setCaretInList(true);
+          }
         }
         if (toolbarOn) {
           setSelection(sel);
@@ -1983,9 +2280,385 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       };
     }, [readOnly, usesShell, imageFigureIdAt]);
 
+    // Column resize (DS-97): `[data-col-resize]` separators on the first row's
+    // inner column borders. Keys and drags move the border between that column
+    // and the next (`resizeColumn`), each a single 'other' commit of `colWidths`
+    // that keeps the DOM selection (focus stays on the handle).
+    const resizeTarget = useCallback((handle: Element) => {
+      const box = handle.closest('[data-table]');
+      const tableId = box?.getAttribute('data-container-id');
+      const col = handle.getAttribute('data-col-resize');
+      const tbl = latest.current.value.blocks.find((b) => b.id === tableId && b.type === 'table');
+      if (!box || !tbl || col == null) return null;
+      const { cols } = gridIds(tbl);
+      const k = cols.indexOf(col);
+      return k === -1 ? null : { box, tbl, cols, k, rtl: isRtl(box) };
+    }, []);
+    const commitWidths = useCallback(
+      (tableId: string, cols: string[], widths: number[]) => {
+        const root = rootRef.current;
+        const selection =
+          (root ? readSelection(root) : null) ?? tableSelRef.current ?? collapsedRange(tableId);
+        // Rounded to 0.01% so stored fractions stay readable.
+        const w = Object.fromEntries(cols.map((c, i) => [c, Math.round(widths[i] * 1e4) / 1e4]));
+        commit(setColumnWidths(latest.current.value, tableId, w, selection), 'other', {
+          keepSelection: true,
+        });
+      },
+      [commit],
+    );
+    // ArrowLeft / ArrowRight: 5% per press, the border moving with the arrow
+    // (so in RTL, where the inline-end border is on the left, they flip).
+    const onResizeKey = useCallback(
+      (e: React.KeyboardEvent) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        const r = resizeTarget(e.target as Element);
+        if (!r) return;
+        e.preventDefault();
+        const step = (e.key === 'ArrowRight' ? 0.05 : -0.05) * (r.rtl ? -1 : 1);
+        const cur = columnFractions(r.tbl);
+        const next = resizeColumn(cur, r.k, step);
+        // At the floor nothing moves: no empty undo step.
+        if (!widthsMoved(cur, next)) return;
+        commitWidths(r.tbl.id, r.cols, next);
+      },
+      [resizeTarget, commitWidths],
+    );
+    // Pointer drag: a live preview (rendered, never committed) while moving; one
+    // commit on release, none on cancel.
+    const onResizePointerDown = useCallback(
+      (e: React.PointerEvent) => {
+        const handle = (e.target as Element).closest?.('[data-col-resize]');
+        if (!handle || e.button !== 0) return;
+        // No caret move / focus change under the handle.
+        e.preventDefault();
+        const r = resizeTarget(handle);
+        const width = r?.box.querySelector('table')?.getBoundingClientRect().width;
+        if (!r || !width) return;
+        const start = columnFractions(r.tbl);
+        const x0 = e.clientX;
+        let widths = start;
+        // One preview render per frame, however fast the pointer moves.
+        let raf = 0;
+        const doc = handle.ownerDocument;
+        const keyed = (ws: number[]) => Object.fromEntries(r.cols.map((c, i) => [c, ws[i]]));
+        const move = (ev: PointerEvent) => {
+          widths = resizeColumn(start, r.k, ((ev.clientX - x0) * (r.rtl ? -1 : 1)) / width);
+          if (!raf)
+            raf = requestAnimationFrame(() => {
+              raf = 0;
+              setTablePreview({ tableId: r.tbl.id, widths: keyed(widths) });
+            });
+        };
+        const end = (ev: PointerEvent) => {
+          doc.removeEventListener('pointermove', move);
+          doc.removeEventListener('pointerup', end);
+          doc.removeEventListener('pointercancel', end);
+          cancelAnimationFrame(raf);
+          setTablePreview(null);
+          // A click, or back where it started: nothing to commit.
+          if (ev.type === 'pointerup' && widthsMoved(start, widths))
+            commitWidths(r.tbl.id, r.cols, widths);
+        };
+        doc.addEventListener('pointermove', move);
+        doc.addEventListener('pointerup', end);
+        doc.addEventListener('pointercancel', end);
+      },
+      [resizeTarget, commitWidths],
+    );
+
+    // Cell rectangles by pointer: Shift+click into another cell of the caret's
+    // (or the rectangle's) table selects from that cell; a drag from one cell over
+    // another selects the cells between (back into the start cell: a text
+    // selection again). Any other press drops the rectangle. readOnly too (copy).
+    const onCellPointerDown = useCallback(
+      (e: React.PointerEvent) => {
+        const root = rootRef.current;
+        const el = e.target as Element;
+        if (!root || e.button !== 0 || el.closest?.('[data-col-resize]')) return;
+        const cell = cellElementAt(root, el);
+        const box = cell?.closest('[data-table]');
+        const tableId = box?.getAttribute('data-container-id');
+        const key = cell?.getAttribute('data-cell');
+        if (e.shiftKey && tableId && key) {
+          const cs = cellSelRef.current;
+          const at = tableCaretAt(root);
+          const anchor =
+            cs?.tableId === tableId ? cs.anchor : at?.tableId === tableId ? at.cell : null;
+          if (anchor && anchor !== key) {
+            e.preventDefault();
+            selectCells({ tableId, anchor, focus: key });
+            return;
+          }
+        }
+        if (cellSelRef.current) setCellSel(null);
+        if (!box || !tableId || !key) return;
+        const doc = root.ownerDocument;
+        const move = (ev: PointerEvent) => {
+          // Touch / pen are captured to the pointerdown target: read what is under the pointer.
+          const under = doc.elementFromPoint?.(ev.clientX, ev.clientY) ?? (ev.target as Element);
+          const over = under?.closest?.('[data-cell]');
+          const k = over?.closest('[data-table]') === box ? over!.getAttribute('data-cell') : null;
+          if (k == null || k === cellSelRef.current?.focus) return;
+          cellDragRef.current = k !== key;
+          setCellSel(k === key ? null : { tableId, anchor: key, focus: k });
+        };
+        const end = () => {
+          doc.removeEventListener('pointermove', move);
+          doc.removeEventListener('pointerup', end);
+          doc.removeEventListener('pointercancel', end);
+          if (!cellDragRef.current) return;
+          cellDragRef.current = false;
+          // The browser's drag selection spans the cells: park the caret instead.
+          selectCells(cellSelRef.current);
+        };
+        doc.addEventListener('pointermove', move);
+        doc.addEventListener('pointerup', end);
+        doc.addEventListener('pointercancel', end);
+      },
+      [selectCells, setCellSel],
+    );
+
+    // Table toolbar actions: on the caret's row / column / table, one 'other'
+    // commit each; focus goes back to the editor (the caret in the result).
+    const tableCaretRef = useRef(tableCaret);
+    tableCaretRef.current = tableCaret;
+    const onTableAction = useCallback(
+      (action: TableAction) => {
+        const root = rootRef.current;
+        const at = (root && tableCaretAt(root)) || tableCaretRef.current;
+        if (!root || !at) return;
+        const v = latest.current.value;
+        const tbl = v.blocks.find((b) => b.id === at.tableId && b.type === 'table');
+        const pos = tbl && cellPos(tbl, at.cell);
+        if (!tbl || !pos) return;
+        const { rows, cols } = gridIds(tbl);
+        const row = rows[pos[0]];
+        const col = cols[pos[1]];
+        if (row === undefined || col === undefined) return;
+        const selection = readSelection(root) ?? tableSelRef.current ?? collapsedRange(tbl.id);
+        const id = tbl.id;
+        const edit =
+          action === 'rowAbove' || action === 'rowBelow'
+            ? addRow(v, id, row, action === 'rowAbove' ? 'above' : 'below')
+            : action === 'colBefore' || action === 'colAfter'
+              ? addColumn(v, id, col, action === 'colBefore' ? 'left' : 'right')
+              : action === 'deleteRow'
+                ? deleteRow(v, id, row)
+                : action === 'deleteColumn'
+                  ? deleteColumn(v, id, col)
+                  : action === 'toggleHeader'
+                    ? toggleHeaderRow(v, id, selection)
+                    : deleteTable(v, id);
+        commit(edit, 'other');
+        // After a menu's own close, which refocuses its trigger synchronously.
+        if (!root.contains(root.ownerDocument.activeElement)) queueMicrotask(() => root.focus());
+      },
+      [commit],
+    );
+    // Escape in the table toolbar: back to the editor, at the caret it left.
+    const onTableEscape = useCallback(() => {
+      const root = rootRef.current;
+      if (!root) return;
+      root.focus();
+      const at = tableSelRef.current;
+      if (at) writeSelection(root, at);
+    }, []);
+    // Hide the table toolbar once focus leaves both the editable and the toolbar.
+    const onTableFocusLeave = useCallback((to: Element | null) => {
+      const root = rootRef.current;
+      const kept = to && (root?.contains(to) || to.closest('[data-rte-table-toolbar]'));
+      if (!kept) setTableCaret(null);
+    }, []);
+    const getTableRect = useCallback(() => {
+      const id = tableCaretRef.current?.tableId;
+      const el = id
+        ? rootRef.current?.querySelector<HTMLElement>(`[data-container-id="${CSS.escape(id)}"]`)
+        : null;
+      const r = el?.getBoundingClientRect();
+      return r ? { top: r.top, left: r.left, width: r.width, height: r.height } : null;
+    }, []);
+
+    // Table cell navigation (DS-97), read from the DOM — it IS the visual order:
+    // cells row-major, a cell's blocks top to bottom, over-cap content after the
+    // table outside every [data-cell] (so ordinary blocks, never cells). Tab /
+    // Shift+Tab: next / previous cell (Tab in the last cell adds a row); arrows at
+    // a cell's edge: the neighbouring cell, or out of the table. True = key taken.
+    const tableKey = useCallback(
+      (e: React.KeyboardEvent<HTMLDivElement>, range: RichRange | null): boolean => {
+        const root = rootRef.current;
+        const sel = root?.ownerDocument.getSelection();
+        const node = sel?.anchorNode;
+        // Never mid-composition: the keys belong to the IME's candidate list (Safari
+        // sends them with isComposing), and an edit now would diverge from its DOM.
+        if (e.nativeEvent.isComposing || isComposingRef.current) return false;
+        if (!root || !sel || !node || e.metaKey || e.ctrlKey || e.altKey) return false;
+        const cell = cellElementAt(root, node);
+        const box = cell?.closest<HTMLElement>('[data-table]');
+        const tableId = box?.getAttribute('data-container-id');
+        if (!cell || !box || !tableId) return false;
+        const cells = Array.from(box.querySelectorAll<HTMLElement>('[data-cell]'));
+        const at = cells.indexOf(cell);
+        const lengthOf = (el: Element) => {
+          const b = value.blocks.find((x) => x.id === el.getAttribute('data-block-id'));
+          return b && el.tagName !== 'FIGURE' ? blockLength(b) : 0;
+        };
+        // Caret at the start / end of block element `el`.
+        const toBlock = (el: Element, end: boolean) =>
+          writeSelection(
+            root,
+            collapsedRange(el.getAttribute('data-block-id')!, end ? lengthOf(el) : 0),
+          );
+        // Caret at the start / end of a cell; an empty one: its virtual paragraph.
+        const toCell = (target: Element, end: boolean) => caretToCell(root, value, target, end);
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          const next = cells[at + (e.shiftKey ? -1 : 1)];
+          if (next) toCell(next, false);
+          else if (!e.shiftKey) {
+            const t = value.blocks.find((b) => b.id === tableId);
+            const rows = t ? gridIds(t).rows : [];
+            if (rows.length)
+              commit(addRow(value, tableId, rows[rows.length - 1], 'below'), 'other');
+          }
+          return true;
+        }
+        // "Back" = towards the logical start: in an RTL cell that is ArrowRight.
+        const rtl =
+          getComputedStyle(cell).direction === 'rtl' ||
+          cell.closest('[dir]')?.getAttribute('dir') === 'rtl';
+        const back = e.key === 'ArrowUp' || e.key === (rtl ? 'ArrowRight' : 'ArrowLeft');
+        const vertical = e.key === 'ArrowUp' || e.key === 'ArrowDown';
+        if (!vertical && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return false;
+        // Shift+Arrow extends from the selection's focus, which must still be in
+        // this cell: crossing the edge selects a cell rectangle (DS-97).
+        if (e.shiftKey ? cellElementAt(root, sel.focusNode) !== cell : range && !isCollapsed(range))
+          return false;
+        const pt = e.shiftKey ? range?.focus : range?.anchor;
+        const ptNode = e.shiftKey ? sel.focusNode! : node;
+        const ptOffset = e.shiftKey ? sel.focusOffset : sel.anchorOffset;
+        // Only at the cell's edge in the arrow's direction (a virtual paragraph is both).
+        const blockEl = pt
+          ? root.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(pt.blockId)}"]`)
+          : null;
+        if (blockEl) {
+          if (blockEl !== blockWithin(cell, back ? 'first' : 'last')) return false;
+          const edge = vertical
+            ? blockEl.tagName === 'FIGURE' ||
+              caretOnEdgeLine(blockEl, ptNode, ptOffset, back ? 'up' : 'down')
+            : pt!.offset === (back ? 0 : lengthOf(blockEl));
+          if (!edge) return false;
+        } else if (!virtualParagraphOf(cell)) return false;
+        // Shift: the neighbouring cell in the grid, clamped (never wrapping a row).
+        if (e.shiftKey) {
+          const tbl = value.blocks.find((b) => b.id === tableId && b.type === 'table');
+          const from = cell.getAttribute('data-cell')!;
+          const step = back ? -1 : 1;
+          const to = tbl && moveCell(tbl, from, vertical ? step : 0, vertical ? 0 : step);
+          if (!to || to === from) return false;
+          e.preventDefault();
+          selectCells({ tableId, anchor: from, focus: to });
+          return true;
+        }
+        let target: Element | undefined;
+        if (!vertical) target = cells[at + (back ? -1 : 1)];
+        else {
+          const tr = cell.parentElement!;
+          const trs = Array.from(
+            box.querySelectorAll(':scope > [data-table-scroll] > table > * > tr'),
+          );
+          target =
+            trs[trs.indexOf(tr) + (back ? -1 : 1)]?.children[Array.from(tr.children).indexOf(cell)];
+        }
+        if (target) {
+          e.preventDefault();
+          toCell(target, back);
+          return true;
+        }
+        // Past the first / last cell sideways: the browser's caret move.
+        if (!vertical) return false;
+        // Out of the table: the nearest visible block before / after it.
+        const side = back ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+        const outside = Array.from(root.querySelectorAll<HTMLElement>('[data-block-id]')).filter(
+          (el) =>
+            !box.contains(el) &&
+            !el.contains(box) &&
+            !el.closest('[hidden]') &&
+            (box.compareDocumentPosition(el) & side) !== 0,
+        );
+        const to = back ? outside[outside.length - 1] : outside[0];
+        if (to) toBlock(to, back);
+        else if (back) return false;
+        // Nothing below the table: an empty paragraph after it, the caret in it.
+        else commit(insertEmptyBlockBelow(value, tableId), 'other');
+        e.preventDefault();
+        return true;
+      },
+      [value, commit, selectCells],
+    );
+
+    // Keys while a cell rectangle is up. Shift+Arrow moves its focus cell, Escape
+    // drops it; Delete / Backspace clears its cells and a character replaces them
+    // (the anchor cell holds it) — one commit, not in readOnly. An IME starting
+    // drops it with the caret in the anchor cell (composition is never broken);
+    // shortcuts (copy / cut / paste / undo) keep it; any other key drops it and
+    // acts on the caret. True = key taken.
+    const rectKey = useCallback(
+      (e: React.KeyboardEvent<HTMLDivElement>): boolean => {
+        const cs = cellSelRef.current;
+        const root = rootRef.current;
+        const doc = latest.current.value;
+        if (!cs || !root || ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return false;
+        const tbl = doc.blocks.find((b) => b.id === cs.tableId && b.type === 'table');
+        if (!tbl || rectCells(doc, cs).length === 0) {
+          setCellSel(null);
+          return false;
+        }
+        if (e.nativeEvent.isComposing || e.key === 'Process' || e.keyCode === 229) {
+          const el = cellElement(root, cs.tableId, cs.anchor);
+          setCellSel(null);
+          if (el) caretToCell(root, doc, el, true);
+          return false;
+        }
+        const mod = (e.metaKey || e.ctrlKey) && !(e.ctrlKey && e.altKey); // Ctrl+Alt = AltGr
+        if (mod) return false;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setCellSel(null);
+          return true;
+        }
+        const arrow = {
+          ArrowUp: [-1, 0],
+          ArrowDown: [1, 0],
+          ArrowLeft: [0, -1],
+          ArrowRight: [0, 1],
+        }[e.key];
+        if (arrow && e.shiftKey && !e.altKey) {
+          e.preventDefault();
+          const el = cellElement(root, cs.tableId, cs.focus);
+          const flip = arrow[1] !== 0 && el && isRtl(el) ? -1 : 1;
+          selectCells({ ...cs, focus: moveCell(tbl, cs.focus, arrow[0], arrow[1] * flip) });
+          return true;
+        }
+        if (!latest.current.readOnly && (e.key === 'Backspace' || e.key === 'Delete')) {
+          e.preventDefault();
+          commit(clearRect(doc, cs), 'delete', { ownStep: true });
+          return true;
+        }
+        if (!latest.current.readOnly && [...e.key].length === 1 && !e.metaKey) {
+          e.preventDefault();
+          commit(clearRect(doc, cs, e.key), 'type', { ownStep: true });
+          return true;
+        }
+        setCellSel(null);
+        return false;
+      },
+      [commit, selectCells, setCellSel],
+    );
+
     const onKeyDown = useCallback(
       (e: React.KeyboardEvent<HTMLDivElement>) => {
-        if (readOnly) return;
+        if (rectKey(e) || readOnly) return;
         const root = rootRef.current;
         if (!root) return;
         // Undo/redo don't need a live selection — check them BEFORE the
@@ -2013,8 +2686,27 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         // as does a toggle's chevron button (Enter/Space); never run editor key
         // handling against the text caret behind them.
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return;
+        // A focused column-resize handle owns its keys too.
+        if (e.target instanceof Element && e.target.hasAttribute('data-col-resize')) {
+          onResizeKey(e);
+          return;
+        }
+        // Alt+F10 with the caret in a table: into the table toolbar (first item).
+        if (e.altKey && e.key === 'F10' && tableBarRef.current) {
+          e.preventDefault();
+          tableBarRef.current.querySelector('button')?.focus();
+          return;
+        }
         const range = readSelection(root);
-        if (!range) return;
+        if (!range) {
+          // An empty table cell's virtual paragraph: only cell navigation applies.
+          if (emptyContainerAtSelection(root)?.cell === undefined) return;
+          const escaped = escapeTabRef.current;
+          if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key))
+            setEscapeArmed(e.key === 'Escape');
+          if (!(e.key === 'Tab' && escaped)) tableKey(e, null);
+          return;
+        }
         if (controlsOn) {
           const caretBlock = range.anchor.blockId;
           if (mod && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
@@ -2188,6 +2880,9 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           return;
         }
 
+        // In a table cell: Tab / Shift+Tab and arrows at a cell edge move between cells.
+        if (tableKey(e, range)) return;
+
         // Tab / Shift+Tab indent/outdent — only inside a list, so Tab still
         // moves focus out of the editor everywhere else (keyboard a11y).
         if (e.key === 'Tab' && inList) {
@@ -2230,6 +2925,9 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         applyVoidDelete,
         setEscapeArmed,
         toggleOpenNow,
+        tableKey,
+        onResizeKey,
+        rectKey,
       ],
     );
 
@@ -2238,16 +2936,23 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // In an empty container's virtual paragraph there is no model point: `box`
     // names the container instead, and the composed text becomes its first child.
     const compositionRef = useRef<
-      { range: RichRange; before: string; box?: undefined } | { box: string } | null
+      { range: RichRange; before: string; box?: undefined } | { box: EmptyBox } | null
     >(null);
     const onCompositionStart = useCallback(() => {
       isComposingRef.current = true;
       const root = rootRef.current;
+      // A cell rectangle (no keydown came first): drop it, composing into its anchor cell.
+      const cs = cellSelRef.current;
+      if (cs && root) {
+        setCellSel(null);
+        const el = cellElement(root, cs.tableId, cs.anchor);
+        if (el) caretToCell(root, latest.current.value, el, true);
+      }
       const range = root ? readSelection(root) : null;
       const before = range && root ? blockOwnText(root, range.anchor.blockId) : null;
       const box = !range && root ? emptyContainerAtSelection(root) : null;
       compositionRef.current = range && before != null ? { range, before } : box ? { box } : null;
-    }, []);
+    }, [setCellSel]);
 
     const onCompositionEnd = useCallback(
       (e: React.CompositionEvent<HTMLDivElement>) => {
@@ -2262,7 +2967,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           // The browser composed into the virtual paragraph. Commit its text; the
           // re-render replaces the virtual paragraph (stray text and all) with the
           // real child.
-          const el = root.querySelector(`[data-container-id="${CSS.escape(snap.box)}"]`);
+          const box = `[data-container-id="${CSS.escape(snap.box.id)}"]`;
+          const el = root.querySelector(
+            snap.box.cell === undefined ? box : `${box} [data-cell="${CSS.escape(snap.box.cell)}"]`,
+          );
           const text = (el && virtualParagraphOf(el)?.textContent) || '';
           const typed = text ? typeIntoEmptyContainer(value, snap.box, text) : null;
           if (typed) commit(typed, 'type');
@@ -2383,6 +3091,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       },
       [commit],
     );
+    const onToolbarInsertTable = useCallback(() => {
+      const root = rootRef.current;
+      const range = (root ? readSelection(root) : null) ?? lastSelectionRef.current;
+      if (range) commit(createTable(latest.current.value, range.focus), 'other');
+    }, [commit]);
     const onToolbarInsertDivider = useCallback(() => {
       const root = rootRef.current;
       const range = (root ? readSelection(root) : null) ?? lastSelectionRef.current;
@@ -2409,6 +3122,17 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       (id: string) => {
         const below = insertEmptyBlockBelow(latest.current.value, id);
         commit(runInsertDivider(below.doc, below.selection), 'other');
+        setBlockMenuOpen(false);
+      },
+      [commit],
+    );
+    // "Insert table below": after the block's unit (an empty text block is
+    // replaced; in a table cell, after the table — see createTable).
+    const onBlockInsertTable = useCallback(
+      (id: string) => {
+        const v = latest.current.value;
+        const b = v.blocks.find((x) => x.id === id);
+        commit(createTable(v, { blockId: id, offset: b ? blockLength(b) : 0 }), 'other');
         setBlockMenuOpen(false);
       },
       [commit],
@@ -2515,8 +3239,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     const menuBoxType = menuBox?.type;
     const menuTone = menuBox?.type === 'callout' ? calloutTone(menuBox.tone) : undefined;
     const containerFlags = useMemo(
-      () => ({ callout: enabled.callout, toggle: enabled.toggle }),
-      [enabled.callout, enabled.toggle],
+      () => ({ callout: enabled.callout, toggle: enabled.toggle, table: enabled.table }),
+      [enabled.callout, enabled.toggle, enabled.table],
     );
     const containerMenu = useMemo(() => {
       const callout = menuBoxType === 'callout' ? menuBoxId : undefined;
@@ -2534,8 +3258,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       };
     }, [containerFlags, menuBoxId, menuBoxType, menuTone, onBlockUnwrap, onCalloutTone]);
     const onBlockReorder = useCallback(
-      (id: string, targetIndex: number, parentId: string | undefined) =>
-        commit(moveBlockUnitToIndex(latest.current.value, id, targetIndex, parentId), 'other'),
+      (id: string, targetIndex: number, parentId: string | undefined, cell: string | undefined) =>
+        commit(
+          moveBlockUnitToIndex(latest.current.value, id, targetIndex, parentId, cell),
+          'other',
+        ),
       [commit],
     );
     const getDoc = useCallback(() => latest.current.value, []);
@@ -2683,7 +3410,16 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       }
       // Forget toggles that left the doc: a later one with the same id starts fresh.
       for (const id of defaults.keys()) if (!toggles.has(id)) defaults.delete(id);
-      return renderDoc(value, {
+      // A column-resize drag shows its widths without committing them.
+      const shown = tablePreview
+        ? setColumnWidths(
+            value,
+            tablePreview.tableId,
+            tablePreview.widths,
+            collapsedRange(tablePreview.tableId),
+          ).doc
+        : value;
+      return renderDoc(shown, {
         editable: true,
         idPrefix,
         renderLink,
@@ -2696,8 +3432,13 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         onToggleOpen,
         // readOnly has no caret (no Mod+Enter): chevrons must stay Tab stops.
         caretToggles: !readOnly,
+        resizableTables: !readOnly,
+        // Only the caret's table has its resize separators in the Tab order.
+        activeTable: tableCaret?.tableId,
       });
     }, [
+      tableCaret?.tableId,
+      tablePreview,
       value,
       renderLink,
       renderMention,
@@ -2713,6 +3454,23 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // typing within a block, so the gutter (blockOrderKey) and the image resizer's
     // layoutKey keep their memoized shells stable.
     const blockOrderKey = useMemo(() => value.blocks.map((b) => b.id).join('|'), [value.blocks]);
+
+    // The cell rectangle's cells: `data-selected` (the highlight), set on the
+    // rendered cells (the memoized doc tree never re-renders for it).
+    const selectedCells = useMemo(
+      () => (cellSel ? rectCells(value, cellSel) : []),
+      [cellSel, value],
+    );
+    const hasTable = useMemo(() => value.blocks.some((b) => b.type === 'table'), [value.blocks]);
+    useLayoutEffect(() => {
+      const root = rootRef.current;
+      if (!root) return;
+      for (const el of root.querySelectorAll('[data-cell][data-selected]'))
+        el.removeAttribute('data-selected');
+      if (cellSel)
+        for (const k of selectedCells)
+          cellElement(root, cellSel.tableId, k)?.setAttribute('data-selected', '');
+    }, [cellSel, selectedCells, content]);
 
     const editable = (
       <div
@@ -2750,6 +3508,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           (rest['aria-labelledby'] ? undefined : t('richTextEditor.editorLabel'))
         }
         data-empty={isEmptyDoc(value) ? '' : undefined}
+        data-cell-selection={selectedCells.length ? '' : undefined}
         data-placeholder={placeholder}
         spellCheck
         onKeyDown={onKeyDown}
@@ -2769,11 +3528,17 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           setEditableFocused(false);
           setEscapeArmed(false);
           onCodeFocusLeave(e.relatedTarget as Element | null);
+          onTableFocusLeave(e.relatedTarget as Element | null);
           rest.onBlur?.(e);
         }}
         onMouseDown={(e) => {
           setEscapeArmed(false);
           rest.onMouseDown?.(e);
+        }}
+        onPointerDown={(e) => {
+          onResizePointerDown(e);
+          onCellPointerDown(e);
+          rest.onPointerDown?.(e);
         }}
       >
         {content}
@@ -2810,6 +3575,23 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         layoutKey={value}
         onChange={onCodeLanguage}
         onFocusLeave={onCodeFocusLeave}
+      />
+    ) : null;
+
+    const caretTable =
+      !readOnly && tableCaret
+        ? value.blocks.find((b) => b.id === tableCaret.tableId && b.type === 'table')
+        : undefined;
+    const tableToolbarEl = caretTable ? (
+      <RichTextTableToolbar
+        headerRow={caretTable.headerRow === true}
+        barRef={tableBarRef}
+        rtl={tableCaret!.rtl}
+        getTableRect={getTableRect}
+        layoutKey={value}
+        onAction={onTableAction}
+        onEscape={onTableEscape}
+        onFocusLeave={onTableFocusLeave}
       />
     ) : null;
 
@@ -2866,6 +3648,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         onAction={onBlockAction}
         onTurnInto={onBlockTurnInto}
         onInsertDivider={onBlockInsertDivider}
+        onInsertTable={enabled.table ? onBlockInsertTable : undefined}
         onReorder={onBlockReorder}
         onConfigure={canConfigure ? onConfigOpen : undefined}
         onColor={onBlockColor}
@@ -3020,6 +3803,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         onSetBlock={onToolbarSetBlock}
         containers={containerFlags}
         onWrap={onToolbarWrap}
+        onInsertTable={onToolbarInsertTable}
         onInsertDivider={onToolbarInsertDivider}
         onToggleList={onToolbarToggleList}
         linkActive={toolbarLinkActive}
@@ -3068,12 +3852,26 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       </LiveRegion>
     ) : null;
 
+    // Mounted whenever a cell selection is possible (tables on, or a table in the
+    // doc) — before any can exist — so only its text changes: the selected-cell
+    // count and corners (Hard rule 10; `data-selected` is not ARIA, this is what
+    // assistive tech gets). Table-free editors get no extra status region.
+    const corners = cellSel && selectedCells.length ? rectCorners(value, cellSel) : null;
+    const cellStatus =
+      enabled.table || hasTable ? (
+        <LiveRegion data-table-selection-status="">
+          {corners ? t('richTextEditor.tableCellsSelected', corners) : ''}
+        </LiveRegion>
+      ) : null;
+
     if (!usesShell) {
       return withUploadOwner(
         <>
           {uploadStatus}
           {editable}
+          {cellStatus}
           {codePicker}
+          {tableToolbarEl}
           {uploadInput}
           {linkBubble}
           {mentionMenu}
@@ -3093,8 +3891,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         {toolbarBar}
         {uploadInput}
         {uploadStatus}
+        {cellStatus}
         {editable}
         {codePicker}
+        {tableToolbarEl}
         {presence && <RichTextPresenceOverlay presence={presence} doc={value} />}
         {footer}
         {linkBubble}

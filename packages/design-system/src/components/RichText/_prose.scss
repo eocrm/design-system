@@ -206,18 +206,69 @@
     transform: scaleX(-1);
   }
 
-  :where(div[data-container-id]) {
+  :where(div[data-container-id]:not([data-table])) {
     display: flex;
     flex-direction: column;
     gap: var(--rich-text-toggle-gap);
   }
 
-  :where([data-toggle-body], div[data-container-id] > div) {
+  :where([data-toggle-body], div[data-container-id]:not([data-table]) > div) {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
     padding-block-start: var(--rich-text-toggle-gap);
     padding-inline-start: var(--rich-text-toggle-body-indent);
+  }
+
+  // Table (RichTextTable): Table's look inside a horizontal scroll region, so a
+  // wide table scrolls in place and never widens the page.
+  // `contain: inline-size` zeroes the region's min-content width, so even inside a
+  // flex/grid item with `min-width: auto` the table scrolls instead of stretching it.
+  :where([data-table-scroll]) {
+    max-inline-size: 100%;
+    overflow-x: auto;
+    contain: inline-size;
+    border-radius: var(--radius-sm);
+  }
+
+  :where([data-table-scroll]):focus-visible {
+    @include focus-ring(var(--rich-text-table-ring));
+  }
+
+  :where([data-table-scroll] table) {
+    // At least the parent's width, free to grow wider (then it scrolls) — as Table.
+    min-inline-size: 100%;
+    border-collapse: collapse;
+    color: var(--rich-text-table-fg);
+    background: var(--rich-text-table-bg);
+  }
+
+  :where([data-table-scroll] :is(th, td)) {
+    padding: var(--rich-text-table-cell-padding-y) var(--rich-text-table-cell-padding-x);
+    border: var(--border-width) solid var(--rich-text-table-border-color);
+    text-align: start;
+    vertical-align: top;
+  }
+
+  :where([data-table-scroll] th) {
+    background: var(--rich-text-table-header-bg);
+    color: var(--rich-text-table-header-fg);
+    font-weight: var(--rich-text-table-header-font-weight);
+  }
+
+  // A cell's body (RichTextTable's wrapper): its blocks stack with one gap,
+  // surface blocks (callout, code) included.
+  :where([data-cell-body]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--rich-text-table-cell-gap);
+  }
+
+  // In a table cell a column is as wide as its content's min-content: the
+  // zero-minimum text track of a checklist item or callout would let the auto
+  // table layout crush its words letter by letter (the table scrolls instead).
+  :where([data-cell-body] :is([data-type='checklist'] > li, aside[data-tone])) {
+    grid-template-columns: auto 1fr;
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -118,6 +118,17 @@ WHERE status = 'pending'
 2. Re-run the query above
 3. Escalate anything older than a day to finance
 
+## Plans compared
+
+<table>
+<thead><tr><th>Plan</th><th>Price</th><th>Retries</th><th>Includes</th></tr></thead>
+<tbody>
+<tr><td>Starter</td><td>€0</td><td>1</td><td><ul data-type="checklist"><li data-checked="true">Card payments</li><li data-checked="false">Invoices</li></ul></td></tr>
+<tr><td><strong>Team</strong></td><td>€12 / seat</td><td>3</td><td><ul data-type="checklist"><li data-checked="true">Card payments</li><li data-checked="true">Invoices</li></ul></td></tr>
+<tr><td>Enterprise</td><td><a href="https://app.eocrm/deal/4821">Talk to sales</a></td><td>5</td><td><p>Dedicated retry worker:</p><img src="${sampleEmbedSrc}" alt="Retry worker diagram" width="160" height="90"></td></tr>
+</tbody>
+</table>
+
 ## FAQ
 
 <details>
@@ -169,7 +180,7 @@ function WikiPageExample() {
         toolbar
         blockControls
         slashMenu={slashMenu}
-        blocks={{ callout: true, toggle: true }}
+        blocks={{ callout: true, toggle: true, table: true }}
       />
       <Text size="sm" tone="muted">
         Markdown → <Code>{toMarkdown(doc).replace(/\n/g, '⏎')}</Code>
@@ -364,8 +375,8 @@ export function Demo() {
       </Example>
 
       <Example
-        title="Wiki page (slash menu, callout, toggle, checklist, divider, code)"
-        description='slashMenu turns on the "/" insert menu: type "/" at the start of a line (or after a space) and filter by name — Arrow keys move, Enter picks, Escape closes and keeps the typed text. The last entry is a consumer item that inserts a CRM record link via api.insertBlocks. Markdown shortcuts: "[ ] " or "[x] " start a checklist, "---" + Enter (or space) inserts a divider, a closing backtick after `text turns it into inline code (or ⌘/Ctrl+E). In a code block pick the language from the strip at the top; Tab / Shift+Tab indent, Escape then Tab leaves the editor. The ts fence in the seed is stored as "typescript". blocks={{ callout: true, toggle: true }} turns on the containers: the warning callout holds a checklist and the FAQ toggle a list. Create them from the toolbar block dropdown, Turn into in the block menu, "/callout" or "/toggle", or ">> " for a toggle; Enter on an empty last line leaves one; Unwrap, Tone and Icon… in the block menu edit them; drag or ⌘/Ctrl+⇧↑/↓ moves blocks in and out. Toggle open state is per view and never stored. Callouts round-trip as GitHub alerts, toggles as <details>.'
+        title="Wiki page (slash menu, callout, toggle, table, checklist, divider, code)"
+        description='slashMenu turns on the "/" insert menu: type "/" at the start of a line (or after a space) and filter by name — Arrow keys move, Enter picks, Escape closes and keeps the typed text. The last entry is a consumer item that inserts a CRM record link via api.insertBlocks. Markdown shortcuts: "[ ] " or "[x] " start a checklist, "---" + Enter (or space) inserts a divider, a closing backtick after `text turns it into inline code (or ⌘/Ctrl+E). In a code block pick the language from the strip at the top; Tab / Shift+Tab indent, Escape then Tab leaves the editor. The ts fence in the seed is stored as "typescript". blocks={{ callout: true, toggle: true, table: true }} turns on the containers: the warning callout holds a checklist, the FAQ toggle a list and the plans table a checklist, a link and an image in its cells. In a table: Tab / Shift+Tab move between cells (Tab in the last cell adds a row), Alt+F10 reaches the table toolbar (rows, columns, header row), drag a column border to resize, Shift+Arrow or a drag across cells selects a rectangle (Delete clears it, copy gives TSV), and drag a block onto a cell to move it in. Create them from the toolbar block dropdown, Turn into in the block menu, "/callout" or "/toggle", or ">> " for a toggle; Enter on an empty last line leaves one; Unwrap, Tone and Icon… in the block menu edit them; drag or ⌘/Ctrl+⇧↑/↓ moves blocks in and out. Toggle open state is per view and never stored. Callouts round-trip as GitHub alerts, toggles as <details>, and a table with rich cells as raw <table> HTML.'
         code={`import { useState } from 'react';
 import {
   RichTextEditor,
@@ -408,7 +419,7 @@ const slashMenu: RichTextSlashMenuOption = {
 
 export function Demo() {
   // WIKI_MD: headings, checklists, a warning callout (GitHub alert), a divider, ts + sql fences,
-  // inline code, a numbered list and an FAQ toggle (<details>).
+  // inline code, a numbered list, a plans table (raw <table> HTML) and an FAQ toggle (<details>).
   const [doc, setDoc] = useState<RichDoc>(() => fromMarkdown(WIKI_MD));
   return (
     <Stack gap="sm">
@@ -418,7 +429,7 @@ export function Demo() {
         toolbar
         blockControls
         slashMenu={slashMenu}
-        blocks={{ callout: true, toggle: true }}
+        blocks={{ callout: true, toggle: true, table: true }}
       />
       <Text size="sm" tone="muted">
         Markdown → <Code>{toMarkdown(doc).replace(/\\n/g, '⏎')}</Code>

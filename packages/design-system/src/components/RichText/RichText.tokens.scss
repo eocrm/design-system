@@ -1,5 +1,7 @@
 // RichText.tokens.scss — tokens for the prose containers: callout (Alert's tone
-// surfaces, so a callout reads as the same tone family) and toggle. Shared by
+// surfaces, so a callout reads as the same tone family), toggle and table
+// (Table's primitives — surface, border, header, comfortable-density padding;
+// not Table.tokens, whose whole :root block would ship in the rte CSS). Shared by
 // <RichText> and <RichTextEditor> through `_prose.scss`.
 @use '../Alert/Alert.tokens';
 
@@ -40,4 +42,16 @@
   --rich-text-toggle-chevron-fg: var(--color-fg-muted);
   --rich-text-toggle-body-indent: var(--space-5);
   --rich-text-toggle-ring: var(--ring-accent);
+
+  // Table
+  --rich-text-table-fg: var(--color-table-fg);
+  --rich-text-table-bg: var(--color-table-bg);
+  --rich-text-table-border-color: var(--color-table-border);
+  --rich-text-table-header-bg: var(--color-table-header-bg);
+  --rich-text-table-header-fg: var(--color-table-header-fg);
+  --rich-text-table-header-font-weight: var(--font-weight-semibold);
+  --rich-text-table-cell-padding-y: var(--space-2);
+  --rich-text-table-cell-padding-x: var(--space-3);
+  --rich-text-table-cell-gap: var(--space-2);
+  --rich-text-table-ring: var(--ring-accent);
 }

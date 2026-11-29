@@ -55,10 +55,8 @@ describe('fromHtml — blocks', () => {
     ]);
   });
 
-  it('drops script/style/table', () => {
-    const d = fromHtml(
-      '<p>a</p><script>bad()</script><style>x{}</style><table><tr><td>t</td></tr></table><p>b</p>',
-    );
+  it('drops script/style', () => {
+    const d = fromHtml('<p>a</p><script>bad()</script><style>x{}</style><p>b</p>');
     expect(d.blocks.map(text)).toEqual(['a', 'b']);
   });
 

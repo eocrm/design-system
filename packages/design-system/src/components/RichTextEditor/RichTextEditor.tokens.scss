@@ -1,4 +1,5 @@
-// RichTextEditor.tokens.scss — tokens for the shared-editing chrome (presence and sync status).
+// RichTextEditor.tokens.scss — tokens for the shared-editing chrome (presence and sync status)
+// and the table cell rectangle.
 // Presence colours are app data (`RichTextPresence.color`), set inline as
 // `--rich-text-presence-color`; the default below only applies when none is given.
 :root,
@@ -17,6 +18,9 @@
 
   // How long a caret's name flag stays after the caret last moved.
   --rich-text-presence-flag-idle: 2s;
+
+  // Table cell rectangle (selected cells)
+  --rich-text-table-cell-selected-bg: var(--color-table-row-bg-selected);
 
   // Sync status
   --rich-text-sync-status-gap: var(--space-1);

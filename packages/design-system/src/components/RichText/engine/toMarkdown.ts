@@ -6,8 +6,16 @@ import { runsText } from './inlines';
 import { safeHref } from './safeHref';
 import { isListItem, effectiveDepths } from './listDepths';
 import { attachmentIsImage } from './attachment';
-import { calloutTone, isContainer, resolveTree } from './containers';
-import { inlines as inlinesHtml } from './toHtml';
+import type { Tree } from './containers';
+import {
+  calloutTone,
+  cellUnits,
+  gridIds,
+  isContainer,
+  resolveTree,
+  overflowUnits,
+} from './containers';
+import { inlines as inlinesHtml, toHtml } from './toHtml';
 
 // Callout tone → GitHub alert type.
 const ALERT: Record<string, string> = {
@@ -92,8 +100,9 @@ function blockMd(block: Block, depth: number): string {
  * Markdown syntax — use `toHtml` for full fidelity) and **mentions degrade to plain
  * `@label` text** (the id is not representable in Markdown — `toHtml`/`fromHtml`
  * preserve mentions); a callout becomes a GitHub alert (`> [!NOTE]` …, its icon is
- * dropped) and a toggle a raw `<details>` block; tables aren't modeled; MD-special escaping
- * is best-effort.
+ * dropped) and a toggle a raw `<details>` block; a table a GFM pipe table when its
+ * header row is on and every cell is one plain paragraph (`|` escaped), else a
+ * raw HTML `<table>`; MD-special escaping is best-effort.
  *
  * @example
  * const md = toMarkdown(doc); // '# Title\n\n- one\n- two'
@@ -104,23 +113,61 @@ export function toMarkdown(doc: RichDoc): string {
     0,
     doc.blocks.length,
     effectiveDepths(doc.blocks),
-    resolveTree(doc.blocks).depth,
+    resolveTree(doc.blocks),
   );
 }
 
+/**
+ * Table `index` as a GFM pipe table when the header row is on and every
+ * live cell is empty or one paragraph with no `\` before a `|` (alignment row
+ * `---`; `|` escaped, line breaks become spaces); otherwise as its raw `toHtml`
+ * markup.
+ */
+function tableMd(blocks: Block[], index: number, tree: Tree): string {
+  const t = blocks[index];
+  const { rows, cols } = gridIds(t);
+  if (rows.length === 0 || cols.length === 0) return '';
+  const units = cellUnits(tree, index);
+  const plain = (key: string): string | undefined => {
+    const us = units.get(key);
+    if (!us) return '';
+    const [s, e] = us[0];
+    if (us.length !== 1 || e !== s + 1 || blocks[s].type !== 'paragraph') return undefined;
+    const md = blocks[s].inlines.map(inlineRun).join('').replace(/\n/g, ' ');
+    // A `\` before a `|` (code keeps it verbatim) would turn the escaped pipe
+    // back into a cell split. Plain text's escaped backslash before a pipe
+    // (`\\|`) trips this too: conservative (a raw table) but still correct.
+    if (md.includes('\\|')) return undefined;
+    return md.replace(/\|/g, '\\|');
+  };
+  const grid = rows.map((r) => cols.map((c) => plain(`${r}:${c}`)));
+  if (t.headerRow !== true || grid.some((row) => row.includes(undefined))) {
+    // The table alone (its live cells' units); over-cap content is Markdown after it.
+    const live = [...units.values()].flat().sort((a, b) => a[0] - b[0]);
+    // A line opening with ``` / ~~~ (a cell code block's raw newlines) would read
+    // as a fence to mdToHtml, which skips fenced lines when matching </table>:
+    // entity-encode that leading run (fromHtml decodes it to the same text).
+    return toHtml({ blocks: [t, ...live.flatMap(([s, e]) => blocks.slice(s, e))] }).replace(
+      /^([ \t]*)(`{3,}|~{3,})/gm,
+      (_, sp: string, run: string) =>
+        sp + run.replace(/./g, (c) => (c === '`' ? '&#96;' : '&#126;')),
+    );
+  }
+  return [grid[0], cols.map(() => '---'), ...grid.slice(1)]
+    .map((row) => `| ${row.join(' | ')} |`)
+    .join('\n');
+}
+
 /** Serialize the sibling sequence `[start, end)`; a container recurses into its subtree. */
-function seqMd(
-  blocks: Block[],
-  start: number,
-  end: number,
-  eff: number[],
-  depth: number[],
-): string {
+function seqMd(blocks: Block[], start: number, end: number, eff: number[], tree: Tree): string {
+  const { depth } = tree;
   let out = '';
   let prev: Block | undefined;
   let i = start;
   while (i < end) {
     const b = blocks[i];
+    const mark = out.length;
+    const before = prev;
     if (prev) {
       // Consecutive list items stay in one list (single newline) — a blank line
       // ends the whole list, flattening any deeper item that follows. Only a
@@ -139,7 +186,22 @@ function seqMd(
     }
     let stop = i + 1;
     while (stop < end && depth[stop] > depth[i]) stop += 1;
-    const body = seqMd(blocks, i + 1, stop, eff, depth);
+    if (b.type === 'table') {
+      // Over-cap content follows as Markdown, row-major (export never drops it); stale content is hidden.
+      const parts = [tableMd(blocks, i, tree)];
+      for (const [s, e] of overflowUnits(blocks, tree, i))
+        parts.push(seqMd(blocks, s, e, eff, tree));
+      const md = parts.filter(Boolean).join('\n\n');
+      if (md) out += md;
+      else {
+        // Nothing to write (an empty grid): no separator either.
+        out = out.slice(0, mark);
+        prev = before;
+      }
+      i = stop;
+      continue;
+    }
+    const body = seqMd(blocks, i + 1, stop, eff, tree);
     if (b.type === 'callout') {
       // GitHub alert; the icon has no Markdown form and is not exported.
       const lines = [`[!${ALERT[calloutTone(b.tone)]}]`, ...(body ? body.split('\n') : [])];

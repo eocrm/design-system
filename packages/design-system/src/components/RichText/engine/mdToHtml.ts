@@ -1,11 +1,13 @@
 // mdToHtml.ts — minimal Markdown → HTML-subset converter (INTERNAL). Emits only
 // the tags fromHtml understands (h1-6, p, pre>code, blockquote, ul/ol/li,
 // aside (GitHub `> [!NOTE]` alerts), details/summary (raw `<details>` blocks,
-// summary passed through for fromHtml to sanitize), and inline
+// summary passed through for fromHtml to sanitize), table (GFM pipe tables, and
+// raw `<table>` blocks passed through for fromHtml to sanitize), and inline
 // strong/em/del/code/a), so fromMarkdown = fromHtml(mdToHtml(md)) reuses
 // one mapping. CommonMark + GFM strikethrough subset. Never throws.
 
 import { escapeHtml, escapeAttr } from './escape';
+import { MAX_TABLE_CELLS, MAX_TABLE_COLS, MAX_TABLE_ROWS } from './containers';
 
 const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const HR_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
@@ -59,6 +61,115 @@ function summaryHtml(raw: string): string {
       .join('')
   );
 }
+// Raw `<table>` HTML block opener (0–3 spaces of indent, as for <details>).
+const TABLE_OPEN_RE = /^ {0,3}<table(?=[\s/>]|$)/i;
+// A matched RAW_TABLE_TAG_RE tag that opens / closes a table (not `<table-of-contents>`).
+const TABLE_TAG_RE = /^<\/?table(?=[\s/>])/i;
+// Tags a raw table block passes through to fromHtml (which maps / sanitizes them).
+// Any other `<` is escaped, so a raw-text or comment tag (`<plaintext>`,
+// `<script>`, `<!--`…) can't swallow or restructure what follows the table.
+const RAW_TABLE_TAG_RE =
+  /<\/?(?:table|caption|colgroup|col|thead|tbody|tfoot|tr|td|th|p|h[1-6]|pre|blockquote|ul|ol|li|input|figure|img|aside|details|summary|div|hr|strong|b|em|i|u|s|del|strike|code|a|span|br)(?:\s+[\w-]+(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'<>=`]+))?)*\s*\/?>/gi;
+// GFM delimiter row: `---` cells (alignment colons ignored) with at least one `|`.
+const DELIM_RE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/** Every table tag in a body's lines (original offsets) and each opener's matching close. */
+interface TableTags {
+  line: number[];
+  start: number[];
+  end: number[];
+  close: boolean[];
+  /** Tag index of the close that matches an opener (-1 = unterminated). */
+  match: number[];
+  /** Tag indexes per line, in order. */
+  byLine: number[][];
+}
+
+/**
+ * Index the table tags of `lines` once, matching opens to closes with a stack
+ * (a stray close is ignored), so every raw-table opener finds its close in O(1)
+ * and hostile input with many unclosed tables stays linear.
+ */
+function tableTags(lines: string[]): TableTags {
+  const t: TableTags = { line: [], start: [], end: [], close: [], match: [], byLine: [] };
+  const open: number[] = [];
+  // Fenced lines (delimiters included) hold no tags: a `</table>` in a later
+  // code block must not close an unterminated table above it.
+  let fence: string | null = null;
+  lines.forEach((l, j) => {
+    t.byLine.push([]);
+    if (fence !== null) {
+      if (l.startsWith(fence)) fence = null;
+      return;
+    }
+    const f = /^(```|~~~)/.exec(l);
+    if (f) {
+      fence = f[1];
+      return;
+    }
+    for (const m of l.matchAll(RAW_TABLE_TAG_RE)) {
+      if (!TABLE_TAG_RE.test(m[0])) continue;
+      const k = t.line.length;
+      const close = m[0][1] === '/';
+      t.line.push(j);
+      t.start.push(m.index);
+      t.end.push(m.index + m[0].length);
+      t.close.push(close);
+      t.match.push(-1);
+      t.byLine[j].push(k);
+      if (!close) open.push(k);
+      else if (open.length) t.match[open.pop()!] = k;
+    }
+  });
+  return t;
+}
+
+/** One raw-table line with every `<` that doesn't open a passed-through tag escaped. */
+function rawTableLine(line: string): string {
+  let out = '';
+  let last = 0;
+  for (const m of line.matchAll(RAW_TABLE_TAG_RE)) {
+    out += line.slice(last, m.index).replace(/</g, '&lt;') + m[0];
+    last = m.index + m[0].length;
+  }
+  return out + line.slice(last).replace(/</g, '&lt;');
+}
+
+/** GFM row cells: outer pipes dropped, split at unescaped `|`, `\|` read as `|`. */
+function rowCells(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  const cells: string[] = [];
+  let cur = '';
+  for (let k = 0; k < s.length; k += 1) {
+    if (s[k] === '\\' && s[k + 1] === '|') {
+      cur += '|';
+      k += 1;
+    } else if (s[k] === '\\' && k + 1 < s.length) {
+      cur += s[k] + s[k + 1];
+      k += 1;
+    } else if (s[k] === '|') {
+      cells.push(cur.trim());
+      cur = '';
+    } else cur += s[k];
+  }
+  if (cur.trim() !== '') cells.push(cur.trim());
+  return cells;
+}
+
+/** True when `line` starts a block other than a paragraph (ends a paragraph / table). */
+function startsBlock(line: string): boolean {
+  return (
+    /^(```|~~~)/.test(line) ||
+    HR_RE.test(line) ||
+    /^#{1,6}\s/.test(line) ||
+    /^>\s?/.test(line) ||
+    DETAILS_OPEN_RE.test(line) ||
+    TABLE_OPEN_RE.test(line) ||
+    LIST_RE.test(line)
+  );
+}
+
 const ALERT_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i;
 // GitHub alert type → our callout tone.
 const ALERT_TONE: Record<string, string> = {
@@ -202,6 +313,11 @@ function convert(md: string, d: number): string {
   if (d >= MAX_MD_DEPTH) return md.trim() ? '<p>' + escapeHtml(md.trim()) + '</p>' : '';
   const lines = md.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
+  // Raw-table bookkeeping (see tableTags): the tag index, built on first use;
+  // per line, how much an earlier table cut off its start, and the next tag.
+  let tags: TableTags | undefined;
+  const cutAt: number[] = [];
+  const tagAt: number[] = [];
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
@@ -283,23 +399,96 @@ function convert(md: string, d: number): string {
       out.push(`<details${open}><summary>${summary}</summary>${convert(body, d + 1)}</details>`);
       continue;
     }
+    if (TABLE_OPEN_RE.test(line)) {
+      // Raw <table> block: passed through (see RAW_TABLE_TAG_RE; a tag split
+      // over lines is escaped to text) up to its matching </table>, blank lines
+      // included. Text after the close on that line goes back to the loop.
+      // Unterminated → it ends at the first blank line (CommonMark type 6). A
+      // </table> in a fenced block never matches (tableTags skips fenced lines).
+      tags ??= tableTags(lines);
+      // This opener: the first table tag left on line i (an earlier table may
+      // have cut the line's start off).
+      const on = tags.byLine[i];
+      while ((tagAt[i] ?? 0) < on.length && tags.start[on[tagAt[i] ?? 0]] < (cutAt[i] ?? 0))
+        tagAt[i] = (tagAt[i] ?? 0) + 1;
+      const k = on[tagAt[i] ?? 0];
+      const close = k !== undefined && !tags.close[k] ? tags.match[k] : -1;
+      let end = i;
+      let cut: number;
+      if (close !== -1) {
+        end = tags.line[close];
+        cut = tags.end[close] - (cutAt[end] ?? 0);
+      } else {
+        while (end + 1 < lines.length && lines[end + 1].trim() !== '') end += 1;
+        cut = lines[end].length;
+      }
+      const chunk = lines.slice(i, end).map(rawTableLine);
+      chunk.push(rawTableLine(lines[end].slice(0, cut)));
+      lines[end] = lines[end].slice(cut);
+      cutAt[end] = (cutAt[end] ?? 0) + cut;
+      i = end;
+      let html = chunk.join('\n');
+      if (close === -1) {
+        // Close what the chunk opened, so the HTML parser doesn't keep the
+        // table open over the blocks that follow.
+        let open = 0;
+        for (const m of html.matchAll(RAW_TABLE_TAG_RE))
+          if (TABLE_TAG_RE.test(m[0])) open = Math.max(0, open + (m[0][1] === '/' ? -1 : 1));
+        html += '</table>'.repeat(open);
+      }
+      out.push(html);
+      continue;
+    }
     if (LIST_RE.test(line)) {
       const [html, consumed] = parseList(lines, i, LIST_RE.exec(line)![1].length, d);
       out.push(html);
       i = consumed;
       continue;
     }
-    const buf: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() !== '' &&
-      !/^(```|~~~)/.test(lines[i]) &&
-      !HR_RE.test(lines[i]) &&
-      !/^#{1,6}\s/.test(lines[i]) &&
-      !/^>\s?/.test(lines[i]) &&
-      !DETAILS_OPEN_RE.test(lines[i]) &&
-      !LIST_RE.test(lines[i])
+    // GFM table: a header row and a delimiter row with the same cell count, both
+    // with a `|`; body rows run to a blank line or another block, each padded /
+    // truncated to the header's width. Bounded like fromHtml's import: cells
+    // past MAX_TABLE_COLS join the row's last cell, rows past the row / cell
+    // caps become paragraphs after the table.
+    const header = line.includes('|') ? rowCells(line) : [];
+    const next = lines[i + 1] ?? '';
+    if (
+      header.length > 0 &&
+      next.includes('|') &&
+      DELIM_RE.test(next) &&
+      rowCells(next).length === header.length
     ) {
+      const width = Math.min(header.length, MAX_TABLE_COLS);
+      const maxRows = Math.min(MAX_TABLE_ROWS, Math.floor(MAX_TABLE_CELLS / width));
+      // Cells' inline HTML, space-joined (each parsed on its own, so a marker
+      // never pairs across cells).
+      const joined = (cells: string[]) => cells.filter(Boolean).map(inline).join(' ');
+      const row = (all: string[], tag: string) => {
+        // Cells past the header are dropped (GFM); past the column cap, joined
+        // into the last cell.
+        let html = '<tr>';
+        for (let k = 0; k < width; k += 1) {
+          const cell = k === width - 1 ? joined(all.slice(k, header.length)) : inline(all[k] ?? '');
+          html += `<${tag}>${cell}</${tag}>`;
+        }
+        return html + '</tr>';
+      };
+      let html = `<table><thead>${row(header, 'th')}</thead><tbody>`;
+      const after: string[] = [];
+      let rows = 1;
+      i += 2;
+      while (i < lines.length && lines[i].trim() !== '' && !startsBlock(lines[i])) {
+        const cells = rowCells(lines[i]);
+        if (rows < maxRows) html += row(cells, 'td');
+        else if (cells.some(Boolean)) after.push(`<p>${joined(cells.slice(0, header.length))}</p>`);
+        rows += 1;
+        i += 1;
+      }
+      out.push(html + '</tbody></table>', ...after);
+      continue;
+    }
+    const buf: string[] = [];
+    while (i < lines.length && lines[i].trim() !== '' && !startsBlock(lines[i])) {
       buf.push(lines[i].trim());
       i += 1;
     }

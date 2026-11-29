@@ -1,4 +1,4 @@
-import { gapIndexFromY, gapTarget } from './blockDrop';
+import { cellTarget, gapIndexFromY, gapTarget, type DropCell } from './blockDrop';
 import { createBlock } from '../RichText/engine/model';
 
 describe('gapIndexFromY', () => {
@@ -109,6 +109,100 @@ describe('gapTarget', () => {
     ];
     expect(gapTarget(tb, tr, new Map(), unitOf(2), 15, 99)).toEqual({
       index: 2,
+      parentId: undefined,
+    });
+  });
+});
+
+describe('cellTarget', () => {
+  const p = (id: string, parent?: string, cell?: string) =>
+    createBlock('paragraph', id, { id, parent, cell });
+  const table = {
+    ...createBlock('table', '', { id: 't' }),
+    rowIds: ['r1', 'r2'],
+    colIds: ['c1', 'c2'],
+  };
+  // [y, table t, a (r1:c1), b1 (r2:c2), b2 (r2:c2), x]; B2 = r2:c2 spans x 100..200, y 50..100.
+  const blocks = [
+    p('y'),
+    table,
+    p('a', 't', 'r1:c1'),
+    p('b1', 't', 'r2:c2'),
+    p('b2', 't', 'r2:c2'),
+    p('x'),
+  ];
+  const cell = (key: string, left: number, top: number, rows: DropCell['rows']): DropCell => ({
+    tableId: 't',
+    cell: key,
+    left,
+    top,
+    right: left + 100,
+    bottom: top + 50,
+    rows,
+    end: 5,
+  });
+  const cells = [
+    cell('r1:c1', 0, 0, [{ index: 2, top: 5, height: 20 }]),
+    cell('r1:c2', 100, 0, []),
+    cell('r2:c1', 0, 50, []),
+    cell('r2:c2', 100, 50, [
+      { index: 3, top: 55, height: 20 },
+      { index: 4, top: 75, height: 20 },
+    ]),
+  ];
+  const unitOf = (i: number, end = i + 1) => ({ start: i, end });
+
+  it('outside every cell is no cell target', () => {
+    expect(cellTarget(blocks, cells, unitOf(0), 250, 60)).toBeNull();
+  });
+  it('into cell B2 before its first block, between its blocks, and after its last', () => {
+    expect(cellTarget(blocks, cells, unitOf(0), 150, 58)).toEqual({
+      index: 3,
+      parentId: 't',
+      cell: 'r2:c2',
+    });
+    expect(cellTarget(blocks, cells, unitOf(0), 150, 80)).toEqual({
+      index: 4,
+      parentId: 't',
+      cell: 'r2:c2',
+    });
+    expect(cellTarget(blocks, cells, unitOf(0), 150, 99)).toEqual({
+      index: 5,
+      parentId: 't',
+      cell: 'r2:c2',
+    });
+  });
+  it('into an empty cell lands at the table end with that cell', () => {
+    expect(cellTarget(blocks, cells, unitOf(5), 150, 20)).toEqual({
+      index: 5,
+      parentId: 't',
+      cell: 'r1:c2',
+    });
+  });
+  it('a block dropped back next to itself in its own cell is its own slot (no-op)', () => {
+    // b1 dragged within B2: below b2 / past the end, and back before b2 (its own place).
+    const own = [cell('r2:c2', 100, 50, [{ index: 4, top: 75, height: 20 }])];
+    expect(cellTarget(blocks, own, unitOf(3), 150, 60)).toEqual({
+      index: 3,
+      parentId: 't',
+      cell: 'r2:c2',
+    });
+    expect(cellTarget(blocks, own, unitOf(3), 150, 99)).toEqual({
+      index: 5,
+      parentId: 't',
+      cell: 'r2:c2',
+    });
+    // b2 past B2's end: already last there, so its own slot rather than the table end.
+    const own2 = [cell('r2:c2', 100, 50, [{ index: 3, top: 55, height: 20 }])];
+    expect(cellTarget(blocks, own2, unitOf(4), 150, 99)).toEqual({
+      index: 4,
+      parentId: 't',
+      cell: 'r2:c2',
+    });
+  });
+  it('a table dragged over a cell is refused: its own slot, no cell', () => {
+    expect(cellTarget(blocks, cells, unitOf(1, 5), 150, 60)).toEqual({
+      index: 1,
       parentId: undefined,
     });
   });
