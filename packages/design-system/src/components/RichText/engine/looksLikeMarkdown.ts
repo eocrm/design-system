@@ -22,8 +22,10 @@ const CODE_LINE = [
 // A `key: value` line (YAML, headers, logs; any script), never a list item. A majority
 // (2+) of the lines that are not column-0 list items reads as data.
 const KEY_VALUE = /^\s*[\p{L}\p{N}_"'.-]+:(?:\s|$)/u;
-// A Markdown list item at column 0: never a code signal (`1. Установить пакет;`).
-const TOP_ITEM = /^(?:[-*+]|\d+[.)]) /;
+// A `-` / `*` / `N.` list item at column 0: never a code signal (`1. Установить пакет;`).
+// `+ ` items (rare in LLM answers) are always checked, and the exemption lapses when the
+// paste has both `- ` and `+ ` lines (a headerless diff).
+const TOP_ITEM = /^(?:[-*]|\d+[.)]) /;
 // Inline signals: `**bold**`, a `code` span, a `[text](url)` link.
 const INLINE = [/\*\*[^*\s](?:[^*\n]*[^*\s])?\*\*/, /`[^`\n]+`/, /\[[^\]\n]+\]\([^)\s]+\)/];
 
@@ -52,7 +54,8 @@ export function looksLikeMarkdown(text: string): boolean {
     }
     outside.push(lines[i]);
   }
-  const prose = outside.filter((l) => !TOP_ITEM.test(l));
+  const diff = outside.some((l) => l.startsWith('- ')) && outside.some((l) => l.startsWith('+ '));
+  const prose = diff ? outside : outside.filter((l) => !TOP_ITEM.test(l));
   if (prose.some((l) => CODE_LINE.some((re) => re.test(l)))) return false;
   const filled = prose.filter((l) => l.trim());
   const keyValues = filled.filter((l) => KEY_VALUE.test(l)).length;

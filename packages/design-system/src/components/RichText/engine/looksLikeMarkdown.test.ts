@@ -100,6 +100,9 @@ describe('looksLikeMarkdown', () => {
     yamlListSemicolons: 'name: deploy\non: push\nsteps:\n- run: npm ci;\n- run: npm test;',
     yamlListKeyValues: 'name: ci\nenv: prod\njobs:\n- name: build\n- name: test',
     yamlCyrillic: 'имя: сервис\nсреда: прод\nшаги:\n- запуск: тест\n- проверка: да',
+    headerlessDiff: '- const x = 1;\n+ const x = 2;',
+    headerlessDiffCalls: '- foo(bar);\n- baz = 3;\n+ qux();',
+    plusItems: '+ install;\n+ import;',
     js: 'function f() {\n  // - not a list\n  // - really\n  return 1;\n}',
   };
   it.each(Object.entries(literal))('rejects %s', (_name, text) => {
