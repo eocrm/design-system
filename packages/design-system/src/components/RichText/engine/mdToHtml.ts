@@ -9,11 +9,11 @@
 import { escapeHtml, escapeAttr } from './escape';
 import { MAX_TABLE_CELLS, MAX_TABLE_COLS, MAX_TABLE_ROWS } from './containers';
 
-const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+([^\n]*)$/;
 const HR_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
-const TASK_RE = /^\[([ xX])\](?:\s+(.*))?$/;
+const TASK_RE = /^\[([ xX])\](?:\s+([^\n]*))?$/;
 // HTML block lines: up to 3 spaces of indent (4+ is an indented code line).
-const DETAILS_OPEN_RE = /^ {0,3}<details\b([^>]*)>(.*)$/i;
+const DETAILS_OPEN_RE = /^ {0,3}<details\b([^>]*)>([^\n]*)$/i;
 const DETAILS_CLOSE_RE = /^ {0,3}<\/details>\s*$/i;
 // Tags that could close or open structure from inside a raw <summary>.
 const SUMMARY_STRIP_RE = /<\/?(?:details|summary|aside)\b[^>]*>?/gi;
@@ -180,8 +180,40 @@ const ALERT_TONE: Record<string, string> = {
   CAUTION: 'danger',
 };
 
+/** `src.indexOf(ch, from)` for a non-decreasing `from`, reusing the last hit (linear overall). */
+function forwardIndexOf(src: string, ch: string): (from: number) => number {
+  let at = -2;
+  return (from) => {
+    if (at === -2 || (at !== -1 && at < from)) at = src.indexOf(ch, from);
+    return at;
+  };
+}
+
 /** Convert inline Markdown to HTML. Unbalanced markers degrade to literal text. */
 function inline(src: string): string {
+  // Each `[` / `![` probe looks ahead for its `]` and `)`. Probes only move
+  // forward, so each scan is cached and reused: every character is scanned a
+  // bounded number of times, keeping `'['.repeat(n)` linear (DS-109).
+  const imgClose = forwardIndexOf(src, ']');
+  const imgParen = forwardIndexOf(src, ')');
+  const linkParen = forwardIndexOf(src, ')');
+  let stop = -1;
+  // First unescaped `]` at or after `from` (`\x` pairs skipped; a `\` before a
+  // line break or the end ends the text, as the regex `(?:[^\]\\]|\\.)*\]` did),
+  // or -1. `from` is always just past a `[`, a pair boundary in any earlier scan,
+  // so a cached stop at or after it is still the answer.
+  const linkClose = (from: number): number => {
+    if (stop < from) {
+      let k = from;
+      while (k < src.length && src[k] !== ']') {
+        if (src[k] !== '\\') k += 1;
+        else if (k + 1 < src.length && !/[\n\r\u2028\u2029]/.test(src[k + 1])) k += 2;
+        else break;
+      }
+      stop = k;
+    }
+    return src[stop] === ']' ? stop : -1;
+  };
   let out = '';
   let i = 0;
   while (i < src.length) {
@@ -200,20 +232,24 @@ function inline(src: string): string {
       }
     }
     if (c === '!' && src[i + 1] === '[') {
-      const m = /^!\[([^\]]*)\]\(([^)]*)\)/.exec(src.slice(i));
-      if (m) {
-        out += inline(m[1]); // image → its alt text (not a link, not an <img>)
-        i += m[0].length;
+      // `![alt](src)`: alt runs to the first `]`.
+      const j = imgClose(i + 2);
+      const e = j !== -1 && src[j + 1] === '(' ? imgParen(j + 2) : -1;
+      if (e !== -1) {
+        out += inline(src.slice(i + 2, j)); // image → its alt text (not a link, not an <img>)
+        i = e + 1;
         continue;
       }
     }
     if (c === '[') {
-      // Allow backslash-escaped `]` inside the link text (toMarkdown escapes a
-      // literal `]` to `\]`); a plain `[^\]]*` would stop at it and lose the link.
-      const m = /^\[((?:[^\]\\]|\\.)*)\]\(([^)]*)\)/.exec(src.slice(i));
-      if (m) {
-        out += '<a href="' + escapeAttr(m[2].trim()) + '">' + inline(m[1]) + '</a>';
-        i += m[0].length;
+      // `[text](href)`. Allow backslash-escaped `]` inside the link text (toMarkdown
+      // escapes a literal `]` to `\]`); a plain first-`]` scan would stop at it and lose the link.
+      const j = linkClose(i + 1);
+      const e = j !== -1 && src[j + 1] === '(' ? linkParen(j + 2) : -1;
+      if (e !== -1) {
+        out += '<a href="' + escapeAttr(src.slice(j + 2, e).trim()) + '">';
+        out += inline(src.slice(i + 1, j)) + '</a>';
+        i = e + 1;
         continue;
       }
     }
@@ -343,7 +379,7 @@ function convert(md: string, d: number): string {
       out.push(`<pre><code${lang}>` + escapeHtml(code.join('\n')) + '</code></pre>');
       continue;
     }
-    const h = /^(#{1,6})\s+(.*)$/.exec(line);
+    const h = /^(#{1,6})\s+([^\n]*)$/.exec(line); // `[^\n]`, not `.`: U+2028/9 must not reject a line startsBlock accepts
     if (h) {
       const level = h[1].length;
       out.push(`<h${level}>` + inline(h[2].trim()) + `</h${level}>`);
@@ -372,7 +408,7 @@ function convert(md: string, d: number): string {
       // skipping fenced code — same fence rule as below, so the body parses the
       // way it was scanned), pass <summary> through for fromHtml to sanitize
       // (inline formatting tags only, see summaryHtml), convert the rest.
-      const oneLine = /^(.*)<\/details>\s*$/i.exec(details[2]);
+      const oneLine = /^([^\n]*)<\/details>\s*$/i.exec(details[2]);
       const inner = [oneLine ? oneLine[1] : details[2]];
       let nest = oneLine ? 0 : 1;
       i += 1;
@@ -492,6 +528,9 @@ function convert(md: string, d: number): string {
       buf.push(lines[i].trim());
       i += 1;
     }
+    // Safety net: a line startsBlock claims but no block parser took is a
+    // paragraph line, so the loop always advances.
+    if (buf.length === 0) buf.push(lines[i++].trim());
     out.push('<p>' + inline(buf.join(' ')) + '</p>');
   }
   return out.join('');

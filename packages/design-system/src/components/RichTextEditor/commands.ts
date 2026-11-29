@@ -4,6 +4,7 @@ import type {
   RichDoc,
   Block,
   CalloutTone,
+  Inline,
   Mark,
   MarkType,
   BlockType,
@@ -920,6 +921,38 @@ export function toLink(doc: RichDoc, blockId: string): RichDoc {
       ? linkParagraph(b.href, b.title, b)
       : null,
   );
+}
+
+/**
+ * Typing / Enter with the caret BEFORE a void block: a new paragraph holding `text` (with `marks`, e.g. pending ones) opens
+ * before it (same parent / cell), caret at its end. (After the void, insertText /
+ * splitBlock already open one after it.)
+ */
+export function paragraphBeforeVoid(
+  doc: RichDoc,
+  blockId: string,
+  text: string,
+  marks: Mark[] = [],
+): { doc: RichDoc; selection: Range } {
+  return paragraphsBeforeVoid(doc, blockId, [[{ text, marks }]]);
+}
+
+/** Plain-text paste before a void block: one paragraph per `lines` entry, caret at the last one's end. */
+export function paragraphsBeforeVoid(
+  doc: RichDoc,
+  blockId: string,
+  lines: Inline[][],
+): { doc: RichDoc; selection: Range } {
+  const i = findBlockIndex(doc, blockId);
+  if (i === -1 || lines.length === 0) return { doc, selection: collapsedRange(blockId) };
+  const b = doc.blocks[i];
+  const ps = lines.map((inlines) => ({
+    ...createBlock('paragraph', '', { parent: b.parent, cell: b.cell }),
+    inlines,
+  }));
+  const blocks = [...doc.blocks.slice(0, i), ...ps, ...doc.blocks.slice(i)];
+  const last = ps[ps.length - 1];
+  return { doc: { ...doc, blocks }, selection: collapsedRange(last.id, blockLength(last)) };
 }
 
 /**

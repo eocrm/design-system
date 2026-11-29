@@ -495,9 +495,9 @@ function collectList(
       i = sub.next;
       continue;
     }
-    // A switch to/from checklist at the base depth closes this list (GFM: an
-    // interrupted ordered run restarts at 1). Bullet/ordered mixing is unchanged.
-    if (isChecklist(blocks[i]) !== checklist) break;
+    // Any list-type switch (bullet / ordered / checklist) at the base depth closes
+    // this list (GFM: an interrupted ordered run restarts at 1).
+    if (blocks[i].type !== blocks[start].type) break;
     items.push({
       key: blocks[i].id,
       block: blocks[i],

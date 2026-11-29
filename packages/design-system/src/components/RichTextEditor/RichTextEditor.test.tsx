@@ -73,6 +73,60 @@ describe('RichTextEditor', () => {
     expect(onBlur).toHaveBeenCalledTimes(1);
   });
 
+  it('forwards consumer onKeyDown / onClick / onCompositionStart after the editor handles them', () => {
+    const onKeyDown = vi.fn();
+    const onClick = vi.fn();
+    const onCompositionStart = vi.fn();
+    renderEditor(
+      <RichTextEditor
+        value={emptyDoc()}
+        onChange={() => {}}
+        onKeyDown={onKeyDown}
+        onClick={onClick}
+        onCompositionStart={onCompositionStart}
+      />,
+    );
+    const box = screen.getByRole('textbox');
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    fireEvent.click(box);
+    fireEvent.compositionStart(box);
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    expect(onKeyDown.mock.calls[0][0].key).toBe('Enter');
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onCompositionStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('Ctrl+Enter with the caret in a text paragraph reaches the consumer onKeyDown (DS-106)', () => {
+    const onKeyDown = vi.fn();
+    const doc: RichDoc = {
+      blocks: [{ id: 'p', type: 'paragraph', inlines: [{ text: 'send me', marks: [] }] }],
+    };
+    renderEditor(<RichTextEditor value={doc} onChange={() => {}} onKeyDown={onKeyDown} />);
+    mockReadSelection.mockReturnValue({
+      anchor: { blockId: 'p', offset: 7 },
+      focus: { blockId: 'p', offset: 7 },
+    });
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', ctrlKey: true });
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    expect(onKeyDown.mock.calls[0][0]).toMatchObject({ key: 'Enter', ctrlKey: true });
+  });
+
+  it('Mod+Enter in a checklist item is the editor’s and is NOT forwarded (DS-106)', () => {
+    const onKeyDown = vi.fn();
+    const onChange = vi.fn();
+    const doc: RichDoc = {
+      blocks: [{ id: 'k', type: 'checklist_item', depth: 0, inlines: [{ text: 'do', marks: [] }] }],
+    };
+    renderEditor(<RichTextEditor value={doc} onChange={onChange} onKeyDown={onKeyDown} />);
+    mockReadSelection.mockReturnValue({
+      anchor: { blockId: 'k', offset: 1 },
+      focus: { blockId: 'k', offset: 1 },
+    });
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', ctrlKey: true });
+    expect(onChange.mock.calls.at(-1)![0].blocks[0].checked).toBe(true);
+    expect(onKeyDown).not.toHaveBeenCalled();
+  });
+
   it('forwards ref and merges className', () => {
     const ref = { current: null as HTMLDivElement | null };
     const { container } = renderEditor(
@@ -2893,6 +2947,219 @@ describe('RichTextEditor divider', () => {
     expect(screen.queryByRole('menuitem', { name: 'Configure' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /turn into/i })).toBeNull();
     expect(document.querySelector('[data-rte-resize-handle]')).toBeNull();
+  });
+});
+
+describe('RichTextEditor Escape-then-Tab exit (DS-112)', () => {
+  beforeEach(() => {
+    mockReadSelection.mockReset();
+  });
+  const doc: RichDoc = {
+    blocks: [
+      { id: 'a', type: 'checklist_item', depth: 0, inlines: [{ text: 'one', marks: [] }] },
+      { id: 'b', type: 'checklist_item', depth: 0, inlines: [{ text: 'two', marks: [] }] },
+      { id: 'c', type: 'code_block', inlines: [{ text: 'x', marks: [] }] },
+      { id: 'p', type: 'paragraph', inlines: [{ text: 'end', marks: [] }] },
+    ],
+  };
+  function setup(between?: React.ReactNode) {
+    renderEditor(
+      <>
+        <button type="button">before</button>
+        <RichTextEditor value={doc} onChange={() => {}} />
+        {between}
+        <button type="button">after</button>
+      </>,
+    );
+    const editor = screen.getAllByRole('textbox')[0];
+    // A browser makes an overflowing code block's <pre> a Tab stop; jsdom has no layout.
+    editor.querySelector('pre')!.tabIndex = 0;
+    expect(editor.querySelectorAll('input[type="checkbox"]')).toHaveLength(2);
+    mockReadSelection.mockReturnValue({
+      anchor: { blockId: 'p', offset: 1 },
+      focus: { blockId: 'p', offset: 1 },
+    });
+    act(() => editor.focus());
+    return editor;
+  }
+
+  it('Escape, Tab skips the checkboxes and code scroll region to the next control', async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.keyboard('{Escape}{Tab}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'after' }));
+  });
+
+  it('Escape, Shift+Tab moves to the control before the editor', async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.keyboard('{Escape}{Shift>}{Tab}{/Shift}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'before' }));
+  });
+
+  it('a stop that refuses focus (hidden by style) is skipped, not a dead end', async () => {
+    const user = userEvent.setup();
+    setup(
+      <button type="button" style={{ display: 'none' }}>
+        hidden
+      </button>,
+    );
+    await user.keyboard('{Escape}{Tab}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'after' }));
+  });
+
+  it('lands on a second editor after this one', async () => {
+    const user = userEvent.setup();
+    setup(<RichTextEditor value={doc} onChange={() => {}} aria-label="Second" />);
+    await user.keyboard('{Escape}{Tab}');
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Second' }));
+  });
+
+  it('lands on a <summary> after the editor, and the Tab is not prevented', async () => {
+    const user = userEvent.setup();
+    setup(
+      <details>
+        {/* user-event's Tab order omits a bare <summary>; browsers include it. */}
+        <summary tabIndex={0}>More</summary>
+      </details>,
+    );
+    let prevented: boolean | null = null;
+    const spy = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') prevented = e.defaultPrevented;
+    };
+    document.addEventListener('keydown', spy); // after React's handlers
+    await user.keyboard('{Escape}{Tab}');
+    document.removeEventListener('keydown', spy);
+    expect(prevented).toBe(false);
+    expect(document.activeElement).toBe(screen.getByText('More'));
+  });
+
+  it('a non-modal dialog around the editor does not trap: it exits to the control after', async () => {
+    const user = userEvent.setup();
+    renderEditor(
+      <>
+        <div role="dialog" aria-modal="false" aria-label="Popover">
+          <button type="button">first</button>
+          <RichTextEditor value={doc} onChange={() => {}} />
+        </div>
+        <button type="button">after</button>
+      </>,
+    );
+    const editor = screen.getByRole('textbox');
+    mockReadSelection.mockReturnValue({
+      anchor: { blockId: 'p', offset: 1 },
+      focus: { blockId: 'p', offset: 1 },
+    });
+    act(() => editor.focus());
+    await user.keyboard('{Escape}{Tab}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'after' }));
+  });
+
+  it('restores every skipped stop’s tabindex exactly afterwards', async () => {
+    const user = userEvent.setup();
+    const editor = setup();
+    const boxes = Array.from(editor.querySelectorAll('input[type="checkbox"]'));
+    const before = boxes.map((b) => b.getAttribute('tabindex'));
+    let during: (string | null)[] = [];
+    const spy = (e: KeyboardEvent) => {
+      if (e.key === 'Tab')
+        during = [...boxes, editor.querySelector('pre')!].map((b) => b.getAttribute('tabindex'));
+    };
+    document.addEventListener('keydown', spy); // after React's handlers
+    await user.keyboard('{Escape}{Tab}');
+    document.removeEventListener('keydown', spy);
+    expect(during.every((v) => v === '-1')).toBe(true);
+    expect(boxes.map((b) => b.getAttribute('tabindex'))).toEqual(before);
+    expect(editor.querySelector('pre')!.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('inside a Modal the dialog’s own trap keeps focus in it (wraps at its end)', async () => {
+    const user = userEvent.setup();
+    renderEditor(
+      <Modal open onOpenChange={() => {}} aria-label="Dialog">
+        <Modal.Body>
+          <button type="button">inside</button>
+          <RichTextEditor value={doc} onChange={() => {}} />
+        </Modal.Body>
+      </Modal>,
+    );
+    const background = document.body.appendChild(document.createElement('button'));
+    try {
+      const editor = screen.getByRole('textbox');
+      mockReadSelection.mockReturnValue({
+        anchor: { blockId: 'p', offset: 1 },
+        focus: { blockId: 'p', offset: 1 },
+      });
+      await act(async () => {}); // the Modal's initial-focus microtask
+      act(() => editor.focus());
+      await user.keyboard('{Escape}{Tab}');
+      // The skipped checkboxes are no longer the trap's "last" stop, so it wraps from
+      // the editor to the dialog's first control, never the background button.
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'inside' }));
+    } finally {
+      background.remove();
+    }
+  });
+
+  describe('inside a Modal, a Tab the editor handles never also wraps the trap', () => {
+    const bullets: RichDoc = {
+      blocks: [
+        { id: 'x', type: 'bullet_item', depth: 0, inlines: [{ text: 'one', marks: [] }] },
+        { id: 'y', type: 'bullet_item', depth: 0, inlines: [{ text: 'two', marks: [] }] },
+      ],
+    };
+    async function inModal(editorFirst: boolean, initial: RichDoc) {
+      const docs: RichDoc[] = [];
+      function Harness() {
+        const [d, setD] = useState(initial);
+        return (
+          <RichTextEditor
+            value={d}
+            onChange={(n) => {
+              docs.push(n);
+              setD(n);
+            }}
+          />
+        );
+      }
+      const button = <button type="button">inside</button>;
+      renderEditor(
+        <Modal open onOpenChange={() => {}} aria-label="Dialog">
+          <Modal.Body>
+            {editorFirst ? null : button}
+            <Harness />
+            {editorFirst ? button : null}
+          </Modal.Body>
+        </Modal>,
+      );
+      const editor = screen.getByRole('textbox');
+      mockReadSelection.mockReturnValue({
+        anchor: { blockId: 'y', offset: 1 },
+        focus: { blockId: 'y', offset: 1 },
+      });
+      await act(async () => {}); // the Modal's initial-focus microtask
+      act(() => editor.focus());
+      return { editor, docs };
+    }
+
+    it('plain Tab in a list, editor last: indents and focus stays in the editor', async () => {
+      const user = userEvent.setup();
+      const { editor, docs } = await inModal(false, bullets);
+      await user.keyboard('{Tab}');
+      expect(docs.at(-1)!.blocks[1]).toMatchObject({ id: 'y', depth: 1 });
+      expect(document.activeElement).toBe(editor);
+    });
+
+    it('Shift+Tab in a list, editor first: outdents and focus stays in the editor', async () => {
+      const user = userEvent.setup();
+      const nested: RichDoc = {
+        blocks: [bullets.blocks[0]!, { ...bullets.blocks[1]!, depth: 1 }],
+      };
+      const { editor, docs } = await inModal(true, nested);
+      await user.keyboard('{Shift>}{Tab}{/Shift}');
+      expect(docs.at(-1)!.blocks[1]).toMatchObject({ id: 'y', depth: 0 });
+      expect(document.activeElement).toBe(editor);
+    });
   });
 });
 

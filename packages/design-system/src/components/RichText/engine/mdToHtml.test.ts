@@ -127,3 +127,43 @@ describe('pre-push r1: raw <summary> passthrough', () => {
     );
   });
 });
+
+describe('inline markers are linear (DS-109)', () => {
+  const timed = <T>(f: () => T): T => {
+    const t0 = performance.now();
+    const r = f();
+    expect(performance.now() - t0).toBeLessThan(500);
+    return r;
+  };
+  it('100000 unclosed `[`', () => {
+    expect(timed(() => mdToHtml('['.repeat(100000)))).toBe('<p>' + '['.repeat(100000) + '</p>');
+  });
+  it('50000 unclosed `![`', () => {
+    expect(timed(() => mdToHtml('!['.repeat(50000)))).toBe('<p>' + '!['.repeat(50000) + '</p>');
+  });
+  it('links and images still parse mid-string', () => {
+    expect(mdToHtml('x [a](u) ![b](v) [c]')).toBe('<p>x <a href="u">a</a> b [c]</p>');
+  });
+});
+
+describe('mdToHtml — line and paragraph separators never hang a block', () => {
+  // U+2028 / U+2029 match `\s` but not `.`: a block test that accepts a line
+  // its parser then rejects used to loop forever.
+  it.each([
+    ['heading', '# ( \n\n]', '<h1>'],
+    ['heading (U+2029)', '## a b', '<h2>'],
+    ['list', '- a b', '<ul>'],
+    ['quote', '> a b', '<blockquote>'],
+    ['details', '<details>a b', '<details>'],
+    ['fence', '``` x\n```', '<pre>'],
+  ])('%s', (_name, md, open) => {
+    expect(mdToHtml(md)).toContain(open);
+  });
+  // CommonMark: only \n and \r end a line, so U+2028 is content inside the block.
+  it('- a<U+2028>b is ONE list item holding the separator', () => {
+    expect(mdToHtml('- a\u2028b')).toBe('<ul><li>a\u2028b</li></ul>');
+  });
+  it('# a<U+2028>b is ONE heading holding the separator', () => {
+    expect(mdToHtml('# a\u2028b')).toBe('<h1>a\u2028b</h1>');
+  });
+});

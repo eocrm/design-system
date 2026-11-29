@@ -155,6 +155,13 @@ export interface UseDataTableOptions<T> {
   columns: ColumnDef<T>[];
   /** Required. Stable id per row — used by selection, expansion, and `getRowId`. */
   getRowId: (row: T) => string;
+  /**
+   * Human-readable row name for the selection checkbox and expand button
+   * accessible names ("Select {label}" / "Expand {label}"). Without it, or when it
+   * returns a blank string, they fall back to the `getRowId` value ("Select row {id}" /
+   * "Expand row {id}").
+   */
+  getRowLabel?: (row: T) => string;
   /** Total server-side row count. Surfaced as `aria-rowcount` for screen readers. */
   rowCount?: number;
   /** Opt-in to the selection auto-column. Defaults false. */
@@ -236,6 +243,7 @@ export interface DataTableInstance<T> {
   pinnedRows: T[];
   columns: ColumnDef<T>[];
   getRowId: (row: T) => string;
+  getRowLabel?: (row: T) => string;
   rowCount?: number;
   enableRowSelection: boolean;
   hasExpansion: boolean;

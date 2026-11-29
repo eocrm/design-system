@@ -189,7 +189,9 @@ export const en: Messages = {
   dataTable: {
     selectAll: 'Select all rows on page',
     selectRow: (params) => `Select row ${params.row}`,
+    selectRowNamed: (params) => `Select ${params.label}`,
     expandRow: (params) => `Expand row ${params.row}`,
+    expandRowNamed: (params) => `Expand ${params.label}`,
     dragReorder: (params) => `Drag to reorder ${params.name}`,
     dragReorderUnnamed: 'Drag to reorder this column',
     rowExpansion: 'Row expansion',

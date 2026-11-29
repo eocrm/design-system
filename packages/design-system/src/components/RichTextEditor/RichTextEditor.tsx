@@ -160,13 +160,20 @@ import { RichTextCalloutIconPicker } from './RichTextCalloutIconPicker';
 import { useAttachmentConfig } from './useAttachmentConfig';
 import { RichTextImageResizer } from './RichTextImageResizer';
 import { LiveRegion } from '../LiveRegion';
+import { FOCUSABLE_SELECTOR } from '../_internal/overlay/useFocusTrap';
 import { capWidthToHeight } from './imageSize';
 import { imageMaxHeightStyle } from '../RichText/imageMaxHeightStyle';
 import { attachmentIsImage, isAttachmentSettled, isVoidBlock } from '../RichText/engine/attachment';
 import { safeHref } from '../RichText/engine/safeHref';
 import type { BlockAction, MediaAction } from './RichTextBlockMenu';
 import { useLinkPreview, type LinkPreviewConfig } from './useLinkPreview';
-import { caretAfterConversion, toEmbed, toLink } from './commands';
+import {
+  caretAfterConversion,
+  paragraphBeforeVoid,
+  paragraphsBeforeVoid,
+  toEmbed,
+  toLink,
+} from './commands';
 import { degradeMedia } from '../RichText/engine/media';
 import { findProvider, resolveEmbed, type EmbedsConfig } from '../RichText/engine/embed';
 import { isHttpUrl, linkOnlyHref } from '../RichText/engine/linkCard';
@@ -284,6 +291,39 @@ function placeCaret(root: HTMLElement, pending: { range: RichRange; afterVoid: s
   const sel = fig.ownerDocument.getSelection();
   sel?.removeAllRanges();
   sel?.addRange(r);
+}
+
+// A document of only void blocks (DS-114) has no text position, so Chromium gives a
+// focused editor no selection at all and fires no beforeinput beside a figure: the editor
+// parks the caret after the last figure (like placeCaret's afterVoid) and handles typing,
+// Enter and Backspace in keydown. Only the DOM selection moves; nothing is committed.
+function allVoid(doc: RichDoc): boolean {
+  return doc.blocks.length > 0 && doc.blocks.every(isVoidBlock);
+}
+/**
+ * In a doc of only voids with the caret before `range`'s void, move the blocks
+ * insertFragment spliced after it to before it (the DOM side picks, as for typing).
+ */
+function landBeforeVoid<R extends { doc: RichDoc }>(
+  root: HTMLElement,
+  base: RichDoc,
+  range: RichRange,
+  r: R,
+): R {
+  if (!isCollapsed(range) || !allVoid(base)) return r;
+  if (voidCaretSide(root, range.anchor.blockId)?.side !== 'before') return r;
+  const i = base.blocks.findIndex((b) => b.id === range.anchor.blockId);
+  const k = r.doc.blocks.length - base.blocks.length;
+  if (i === -1 || k <= 0) return r;
+  const b = r.doc.blocks;
+  const blocks = [...b.slice(0, i), ...b.slice(i + 1, i + 1 + k), b[i], ...b.slice(i + 1 + k)];
+  return { ...r, doc: { ...r.doc, blocks } };
+}
+function parkVoidCaret(root: HTMLElement, doc: RichDoc): void {
+  const sel = root.ownerDocument.getSelection();
+  if (!allVoid(doc) || (sel?.anchorNode && root.contains(sel.anchorNode))) return;
+  const last = doc.blocks[doc.blocks.length - 1].id;
+  placeCaret(root, { range: collapsedRange(last), afterVoid: last });
 }
 
 // Give blocks new in `result.doc` (not in any of `before`) ids from `newId`, moving the caret
@@ -661,6 +701,43 @@ function emptyContainerAtSelection(root: HTMLElement): EmptyBox | null {
 
 /** Whether `el` lays out right-to-left. */
 const isRtl = (el: Element) => getComputedStyle(el).direction === 'rtl';
+
+// DS-112: the Escape-armed Tab (and Tab from a separator) leaves the editor by the
+// browser's own Tab order, so summaries, other editors, iframes, hidden controls
+// and focus traps all behave natively. Only for that keypress, the editor's own
+// stops are taken out of the order — checklist checkboxes, code / table scroll
+// regions and embeds (browsers make scrollers and iframes Tab stops without a
+// tabindex), links, toggle chevrons — but not the caret table's separators (the
+// documented route out of a table). Each element's tabindex attribute is restored
+// exactly on the next focusin, keyup or task, whichever comes first.
+const INNER_STOPS = `${FOCUSABLE_SELECTOR},[contenteditable="true"],pre,iframe,summary,[data-table-scroll]`;
+const pendingRestore = new WeakMap<HTMLElement, () => void>();
+function skipInnerStops(root: HTMLElement) {
+  pendingRestore.get(root)?.(); // a repeat keydown before the restore: never save our own -1
+  const saved = Array.from(root.querySelectorAll<HTMLElement>(INNER_STOPS))
+    .filter((el) => !el.hasAttribute('data-col-resize'))
+    .map((el) => {
+      const prev = el.getAttribute('tabindex');
+      el.setAttribute('tabindex', '-1');
+      return [el, prev] as const;
+    });
+  const doc = root.ownerDocument;
+  const win = doc.defaultView!;
+  const restore = () => {
+    pendingRestore.delete(root);
+    win.clearTimeout(timer);
+    doc.removeEventListener('focusin', restore, true);
+    doc.removeEventListener('keyup', restore, true);
+    for (const [el, prev] of saved) {
+      if (prev == null) el.removeAttribute('tabindex');
+      else el.setAttribute('tabindex', prev);
+    }
+  };
+  const timer = win.setTimeout(restore, 0);
+  doc.addEventListener('focusin', restore, true);
+  doc.addEventListener('keyup', restore, true);
+  pendingRestore.set(root, restore);
+}
 // What the paste chooser watches: any change to it (text, marks, type) closes it.
 const pasteShape = (b: Block) => JSON.stringify([b.type, b.inlines]);
 
@@ -1920,6 +1997,9 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       if (!root) return;
       const onPaste = (e: ClipboardEvent) => {
         if (latest.current.readOnly) return;
+        // An all-void doc may hold no DOM selection (DS-114): park the caret first so every
+        // path below (upload, chooser URL, HTML, plain text) has a model point.
+        parkVoidCaret(root, latest.current.value);
         // File paste (images/files from the clipboard) → upload. Takes priority
         // over HTML/URL paste. Gated on `upload` being configured.
         if (latest.current.upload && !latest.current.readOnly) {
@@ -2016,6 +2096,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
               { id: nextId(), type: 'paragraph', inlines: [{ text: linkText, marks: [link] }] },
             ],
           };
+          // Always after the void, even from a caret before it: Chromium leaves the caret
+          // there after a card / embed conversion (landBeforeVoid is HTML paste only).
           commit(insertFragment(at.doc, at.range, fragment));
           // The pasted paragraph (renamed under `createBlockId`): the recorded caret's block.
           const id = historyRef.current.present.selection?.anchor.blockId;
@@ -2031,7 +2113,12 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           const fragment = degradePasted(raw, latest.current.enabled);
           if (isEmptyDoc(fragment)) return;
           e.preventDefault();
-          const inserted = insertFragment(at.doc, at.range, fragment);
+          const inserted = landBeforeVoid(
+            root,
+            at.doc,
+            at.range,
+            insertFragment(at.doc, at.range, fragment),
+          );
           commit(inserted);
           // Each pasted card landed as a link paragraph (same id in `fragment`): rebuild it
           // via `resolve` (a no-op without linkPreview), as "Show as card" would. Followed by
@@ -2055,6 +2142,41 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             commit(typed);
             return;
           }
+        }
+        // Plain text beside a void (a caret parked in an all-void doc, or inside a doc-final
+        // figure): there is no editable position, so the native path inserts nothing.
+        // One paragraph per line after the void (one trailing line break dropped), URLs
+        // linkified as below; one commit. In a doc of only voids the DOM side picks where
+        // the paragraphs open, as for typing.
+        const onVoid = readSelection(root);
+        const voidBlock =
+          onVoid && isCollapsed(onVoid)
+            ? latest.current.value.blocks.find((b) => b.id === onVoid.anchor.blockId)
+            : undefined;
+        if (plainText && voidBlock && isVoidBlock(voidBlock)) {
+          const link = latest.current.autolink !== false;
+          const fragment: RichDoc = {
+            blocks: plainText
+              .replace(/(\r\n?|\n)$/, '')
+              .split(/\r\n?|\n/)
+              .map((line) => ({
+                ...createBlock('paragraph', line),
+                ...(link && line ? { inlines: linkifyRuns(line) } : {}),
+              })),
+          };
+          e.preventDefault();
+          const doc = latest.current.value;
+          const before = allVoid(doc) && voidCaretSide(root, voidBlock.id)?.side === 'before';
+          commit(
+            before
+              ? paragraphsBeforeVoid(
+                  doc,
+                  voidBlock.id,
+                  fragment.blocks.map((b) => b.inlines),
+                )
+              : insertFragment(doc, onVoid!, fragment),
+          );
+          return;
         }
         // No usable HTML — autolink plain-text URLs.
         if (latest.current.autolink === false) return;
@@ -2822,6 +2944,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return;
         // A focused column-resize handle owns its keys too.
         if (e.target instanceof Element && e.target.hasAttribute('data-col-resize')) {
+          // Forward Tab: the next separator, then out (DS-112, onKeyDownCapture). Shift+Tab stays native.
+          if (e.key === 'Tab' && !e.shiftKey) return;
           onResizeKey(e);
           return;
         }
@@ -2837,6 +2961,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           tableBarRef.current.querySelector('button')?.focus();
           return;
         }
+        if (e.target === root) parkVoidCaret(root, value);
         const range = readSelection(root);
         if (!range) {
           // An empty table cell's virtual paragraph: only cell navigation applies.
@@ -2844,6 +2969,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           const escaped = escapeTabRef.current;
           if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key))
             setEscapeArmed(e.key === 'Escape');
+          // An Escape-armed Tab leaves natively (onKeyDownCapture).
           if (!(e.key === 'Tab' && escaped)) tableKey(e, null);
           return;
         }
@@ -2878,24 +3004,36 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           e.target === root && isCollapsed(range) && !e.nativeEvent.isComposing
             ? voidCaretSide(root, range.anchor.blockId)
             : null;
-        if (vcaret?.inside) {
+        // A root-level caret beside a figure fires no beforeinput either when the doc
+        // is only voids (DS-114): no text position anywhere, so Chromium edits nothing.
+        if (vcaret && (vcaret.inside || allVoid(value))) {
           // A single character, not a shortcut. Ctrl+Alt is AltGr on Windows
           // (e.g. "@" on a German layout), so that still counts as typing.
           const printable = [...e.key].length === 1 && !e.metaKey && (!e.ctrlKey || e.altKey);
+          // In a doc of only voids the DOM side picks where the paragraph opens; elsewhere
+          // it opens after the void (insertText's one-position-per-void rule, documented).
+          const before = vcaret.side === 'before' && allVoid(value);
           if (printable) {
             e.preventDefault();
             const pend = takePendingAt(range.anchor);
             commit(
-              pend
-                ? insertWithMarks(value, range.anchor, e.key, pend)
-                : insertText(value, range.anchor, e.key),
+              before
+                ? paragraphBeforeVoid(value, range.anchor.blockId, e.key, pend ?? [])
+                : pend
+                  ? insertWithMarks(value, range.anchor, e.key, pend)
+                  : insertText(value, range.anchor, e.key),
               'type',
             );
             return;
           }
           if (!mod && e.key === 'Enter') {
             e.preventDefault();
-            commit(applyInput(value, range, 'insertParagraph', null)!, 'other');
+            commit(
+              before
+                ? paragraphBeforeVoid(value, range.anchor.blockId, '')
+                : applyInput(value, range, 'insertParagraph', null)!,
+              'other',
+            );
             return;
           }
           if (!mod && (e.key === 'Backspace' || e.key === 'Delete')) {
@@ -2958,6 +3096,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) {
           setEscapeArmed(e.key === 'Escape');
         }
+        // The browser moves focus; onKeyDownCapture took the inner stops out of its order.
         if (e.key === 'Tab' && escaped) return;
         // ⌘/Ctrl+K opens the link editor (create or edit a link). Stop
         // propagation so the shortcut doesn't ALSO trigger a host app's global
@@ -3839,9 +3978,28 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         data-cell-selection={selectedCells.length ? '' : undefined}
         data-placeholder={placeholder}
         spellCheck
-        onKeyDown={onKeyDown}
-        onClick={onEditableClick}
-        onCompositionStart={onCompositionStart}
+        // Editor first, then the consumer's own handler (it can read `e.defaultPrevented`);
+        // skipped only when the editor stopped propagation.
+        onKeyDown={(e) => {
+          onKeyDown(e);
+          if (!e.isPropagationStopped()) rest.onKeyDown?.(e);
+        }}
+        // DS-112: in the capture phase, so the inner stops are out of the Tab order
+        // before any ancestor focus trap's keydown listener reads it.
+        onKeyDownCapture={(e) => {
+          const sep = e.target instanceof Element && e.target.hasAttribute('data-col-resize');
+          if (e.key === 'Tab' && !readOnly && (escapeTabRef.current || (sep && !e.shiftKey)))
+            skipInnerStops(e.currentTarget);
+          rest.onKeyDownCapture?.(e);
+        }}
+        onClick={(e) => {
+          onEditableClick(e);
+          if (!e.isPropagationStopped()) rest.onClick?.(e);
+        }}
+        onCompositionStart={(e) => {
+          onCompositionStart();
+          if (!e.isPropagationStopped()) rest.onCompositionStart?.(e);
+        }}
         onCompositionEnd={onCompositionEnd}
         // `focused` is only tracked for `toolbar="auto"` (gates the bar's visibility).
         // `editableFocused` gates the code-block Escape surface; blur also hides the
@@ -3849,6 +4007,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         onFocus={(e) => {
           if (autoToolbar) setFocused(true);
           setEditableFocused(true);
+          if (!readOnly && e.target === e.currentTarget) parkVoidCaret(e.currentTarget, value);
           rest.onFocus?.(e);
         }}
         onBlur={(e) => {
@@ -3862,6 +4021,19 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         }}
         onMouseDown={(e) => {
           setEscapeArmed(false);
+          // A card's / plain embed's link (tabIndex=-1) or a file chip's would take click focus,
+          // leaving typed keys nowhere (DS-114): keep focus on the editable and put the
+          // caret after that figure instead, as placeCaret does after a void commit.
+          const fig =
+            !readOnly && e.button === 0 && e.target instanceof Element
+              ? e.target.closest('figure[data-block-id] a')?.closest('figure[data-block-id]')
+              : null;
+          if (fig && e.currentTarget.contains(fig)) {
+            e.preventDefault();
+            e.currentTarget.focus({ preventScroll: true });
+            const id = fig.getAttribute('data-block-id')!;
+            placeCaret(e.currentTarget, { range: collapsedRange(id), afterVoid: id });
+          }
           rest.onMouseDown?.(e);
         }}
         onPointerDown={(e) => {

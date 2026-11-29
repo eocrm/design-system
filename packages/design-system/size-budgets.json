@@ -16,7 +16,7 @@
   },
   "rte": {
     "code": "import { RichTextEditor } from '@eocrm/design-system'; console.log(RichTextEditor);",
-    "jsGzip": 136000,
+    "jsGzip": 137000,
     "cssGzip": 13300
   },
   "i18n-en": {
@@ -27,7 +27,7 @@
   },
   "all": {
     "code": "import * as DS from '@eocrm/design-system'; console.log(DS);",
-    "jsGzip": 406000,
+    "jsGzip": 407000,
     "cssGzip": 88700
   },
   "global-css": {

@@ -362,9 +362,8 @@ function emitBlock(el: HTMLElement, out: Block[], listDepth: number, d: number):
   }
   if (tag === 'UL' || tag === 'OL') {
     const itemType: BlockType = tag === 'OL' ? 'ordered_item' : 'bullet_item';
-    for (const child of Array.from(el.children)) {
-      if (child.tagName === 'LI') emitListItem(child as HTMLElement, itemType, out, listDepth, d);
-    }
+    for (const li of childrenTagged(el, ['LI']))
+      emitListItem(li as HTMLElement, itemType, out, listDepth, d);
     return;
   }
   if (tag === 'LI') {

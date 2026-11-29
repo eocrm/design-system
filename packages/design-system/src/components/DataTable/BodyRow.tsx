@@ -49,6 +49,8 @@ export function BodyRow<T>({
   const rowId = instance.getRowId(row);
   const selected = instance.rowSelection[rowId] === true;
   const expanded = instance.expandedRows[rowId] === true;
+  // A blank label would name the control just "Select": fall back to the id wording.
+  const rowLabel = instance.getRowLabel?.(row)?.trim() || undefined;
   const detailRowId = `${rowId}-detail`;
 
   const onRowClick = (e: MouseEvent<HTMLTableRowElement>) => {
@@ -108,7 +110,11 @@ export function BodyRow<T>({
             <Checkbox
               checked={selected}
               onChange={() => instance.toggleRowSelection(rowId)}
-              aria-label={t('dataTable.selectRow', { row: String(rowId) })}
+              aria-label={
+                rowLabel === undefined
+                  ? t('dataTable.selectRow', { row: String(rowId) })
+                  : t('dataTable.selectRowNamed', { label: rowLabel })
+              }
             />
           </Table.Cell>
         )}
@@ -124,7 +130,11 @@ export function BodyRow<T>({
               className={styles.expandButton}
               aria-expanded={expanded}
               aria-controls={detailRowId}
-              aria-label={t('dataTable.expandRow', { row: String(rowId) })}
+              aria-label={
+                rowLabel === undefined
+                  ? t('dataTable.expandRow', { row: String(rowId) })
+                  : t('dataTable.expandRowNamed', { label: rowLabel })
+              }
               onClick={() => instance.toggleRowExpanded(rowId)}
             >
               {expanded ? (

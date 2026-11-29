@@ -280,3 +280,33 @@ describe('toHtml — wave-2 blocks', () => {
     );
   });
 });
+
+describe('toHtml — list type boundaries (DS-107)', () => {
+  const mk = (spec: [string, number][]): RichDoc => ({
+    blocks: spec.map(([t, depth], i) =>
+      createBlock(t as Block['type'], `i${i}`, { id: `b${i}`, depth }),
+    ),
+  });
+  it('closes the list on a bullet/ordered switch at the same depth', () => {
+    expect(
+      toHtml(
+        mk([
+          ['ordered_item', 0],
+          ['ordered_item', 0],
+          ['bullet_item', 0],
+        ]),
+      ),
+    ).toBe('<ol><li>i0</li><li>i1</li></ol><ul><li>i2</li></ul>');
+  });
+  it('keeps nested lists of a different type nested', () => {
+    expect(
+      toHtml(
+        mk([
+          ['ordered_item', 0],
+          ['bullet_item', 1],
+          ['ordered_item', 0],
+        ]),
+      ),
+    ).toBe('<ol><li>i0<ul><li>i1</li></ul></li><li>i2</li></ol>');
+  });
+});

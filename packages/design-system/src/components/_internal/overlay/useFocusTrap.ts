@@ -7,6 +7,8 @@ export const FOCUSABLE_SELECTOR = [
   'select:not([disabled])',
   'textarea:not([disabled])',
   '[tabindex]:not([tabindex="-1"])',
+  // An editable host (e.g. RichTextEditor's root) is a native Tab stop without a tabindex.
+  '[contenteditable="true"]',
 ].join(',');
 
 // Floating UI surfaces whose portals are direct body-siblings of our modal
@@ -29,14 +31,22 @@ const FLOATING_BYPASS_SELECTOR = [
 ].join(',');
 
 function getFocusables(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+  // An explicit tabindex="-1" (even on a button / input) is not a Tab stop: never wrap from or to it.
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => el.getAttribute('tabindex') !== '-1',
+  );
 }
 
 /**
  * Focus trap: keeps Tab focus cycling inside `containerRef`. Attaches a
- * `keydown` listener to detect Tab at the first/last focusable and wrap, plus
+ * document-level `keydown` listener (bubble phase, skipping already-prevented
+ * Tabs) to detect Tab at the first/last focusable and wrap, plus
  * a `focusin` listener at document level to redirect any focus that escapes
  * the container back to it.
+ *
+ * A child that handles Tab itself (an editor indenting a list item) must call
+ * `preventDefault`, not `stopPropagation`: a stopped Tab never reaches the
+ * document listener, so it skips the wrap and focus can escape the container.
  *
  * `active = false` no-ops the trap (used by Modal when not top of stack — the
  * inner modal mounts but only the topmost modal owns focus).
@@ -56,6 +66,7 @@ export function useFocusTrap(
     if (!active) return;
     const container = containerRef.current;
     if (!container) return;
+    const doc = container.ownerDocument;
 
     // Tour's interactive target joins the cycle AFTER the container's
     // focusables. Its DOM position is arbitrary, so with `extra` the cycle is
@@ -66,7 +77,9 @@ export function useFocusTrap(
     }
 
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key !== 'Tab') return;
+      if (e.key !== 'Tab' || e.defaultPrevented) return;
+      const target = e.target as Node | null;
+      if (!target || !(container!.contains(target) || extra?.contains(target))) return;
       const focusables = [...getFocusables(container!), ...extraFocusables()];
       if (focusables.length === 0) {
         // Zero focusables: prevent Tab from escaping the container.
@@ -76,7 +89,7 @@ export function useFocusTrap(
       }
       if (extra) {
         const n = focusables.length;
-        const i = focusables.indexOf(document.activeElement as HTMLElement);
+        const i = focusables.indexOf(doc.activeElement as HTMLElement);
         const next = i === -1 ? (e.shiftKey ? n - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + n) % n;
         e.preventDefault();
         focusables[next]!.focus();
@@ -84,10 +97,10 @@ export function useFocusTrap(
       }
       const first = focusables[0]!;
       const last = focusables[focusables.length - 1]!;
-      if (!e.shiftKey && document.activeElement === last) {
+      if (!e.shiftKey && doc.activeElement === last) {
         e.preventDefault();
         first.focus();
-      } else if (e.shiftKey && document.activeElement === first) {
+      } else if (e.shiftKey && doc.activeElement === first) {
         e.preventDefault();
         last.focus();
       }
@@ -108,13 +121,14 @@ export function useFocusTrap(
       container.focus();
     }
 
-    container.addEventListener('keydown', onKeyDown);
-    extra?.addEventListener('keydown', onKeyDown);
-    document.addEventListener('focusin', onFocusIn);
+    // Bubble phase on the document, so it runs AFTER React's delegated handlers:
+    // a Tab a child already handled (an editor indenting a list item calls
+    // preventDefault) must not also wrap.
+    doc.addEventListener('keydown', onKeyDown);
+    doc.addEventListener('focusin', onFocusIn);
     return () => {
-      container.removeEventListener('keydown', onKeyDown);
-      extra?.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('focusin', onFocusIn);
+      doc.removeEventListener('keydown', onKeyDown);
+      doc.removeEventListener('focusin', onFocusIn);
     };
   }, [containerRef, active, extra]);
 }

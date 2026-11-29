@@ -430,3 +430,102 @@ describe('pre-push r3: <b/> in a Markdown summary', () => {
     expect(marks('after')).toEqual([]);
   });
 });
+
+describe('list type round trip (DS-107)', () => {
+  it.each([
+    [
+      [
+        ['ordered_item', 0],
+        ['ordered_item', 1],
+        ['ordered_item', 2],
+        ['bullet_item', 0],
+      ],
+    ],
+    [
+      [
+        ['ordered_item', 0],
+        ['bullet_item', 1],
+        ['ordered_item', 1],
+      ],
+    ],
+  ] as const)('keeps every item type: %j', (spec) => {
+    const blocks = spec.map(([t, depth], i) => ({
+      id: `b${i}`,
+      type: t,
+      depth,
+      inlines: [{ text: `i${i}`, marks: [] }],
+    })) as import('./model').Block[];
+    const back = fromHtml(toHtml({ blocks })).blocks;
+    expect(back.map((b) => [b.type, b.depth])).toEqual(spec.map((s) => [s[0], s[1]]));
+  });
+});
+
+describe('large imports are linear (DS-109)', () => {
+  // Wall-clock bounds flake on slow CI runners, so the size-scaling cases assert
+  // GROWTH instead: 4× the input must cost well under 16× (quadratic) the time.
+  // Linear is ~4×; the bound of 8× leaves room for noise. Best of 3 per size.
+  // Up to 7 imports per case (warm-up + 3 × 5000 + 3 × 20000): allow a slow runner.
+  const SLOW_RUNNER_MS = 30_000;
+  const best = <T>(f: () => T): { ms: number; result: T } => {
+    let ms = Infinity;
+    let result!: T;
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now();
+      result = f();
+      ms = Math.min(ms, performance.now() - t0);
+    }
+    return { ms, result };
+  };
+  /** Asserts linear growth and returns the n = 20000 result for correctness checks. */
+  const scalesLinearly = <T>(make: (n: number) => () => T): T => {
+    make(2000)(); // warm-up (JIT)
+    const small = best(make(5000));
+    const large = best(make(20000));
+    expect(large.ms / Math.max(small.ms, 1)).toBeLessThan(8);
+    return large.result;
+  };
+  // Deep nesting is dominated by jsdom's own parser, so it keeps a generous
+  // absolute bound instead of a growth ratio.
+  const timed = <T>(f: () => T): T => {
+    const t0 = performance.now();
+    const r = f();
+    expect(performance.now() - t0).toBeLessThan(5000);
+    return r;
+  };
+  it(
+    'an HTML list scales linearly',
+    () => {
+      const d = scalesLinearly((n) => () => fromHtml('<ul>' + '<li>a</li>'.repeat(n) + '</ul>'));
+      expect(d.blocks.length).toBe(20000);
+      expect(d.blocks[19999]).toMatchObject({ type: 'bullet_item', inlines: [{ text: 'a' }] });
+    },
+    SLOW_RUNNER_MS,
+  );
+  it(
+    'a Markdown list scales linearly',
+    () => {
+      expect(scalesLinearly((n) => () => fromMarkdown('- a\n'.repeat(n))).blocks.length).toBe(
+        20000,
+      );
+    },
+    SLOW_RUNNER_MS,
+  );
+  it(
+    'a paragraph body scales linearly',
+    () => {
+      expect(scalesLinearly((n) => () => fromHtml('<p>a</p>'.repeat(n))).blocks.length).toBe(20000);
+    },
+    SLOW_RUNNER_MS,
+  );
+  // Deep nesting: jsdom's parse5 is itself quadratic here (5000 <b><i> take ~6 s,
+  // 3000 <table><tr><td> ~10 s, all of it in DOMParser; our walk is capped at
+  // MAX_HTML_DEPTH). Sized so the parse stays well inside the bound.
+  it('1000 nested <b><i> wrappers', () => {
+    const d = timed(() => fromHtml('<p>' + '<b><i>'.repeat(1000) + 'x</p>'));
+    expect(d.blocks[0].inlines.map((r) => r.text).join('')).toBe('x');
+  });
+  it('500 nested <table><tr><td>', () => {
+    const d = timed(() => fromHtml('<table><tr><td>'.repeat(500) + 'x'));
+    expect(d.blocks.some((b) => b.inlines.some((r) => r.text.includes('x')))).toBe(true);
+  });
+});
