@@ -3995,7 +3995,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         }}
         onMouseDown={(e) => {
           setEscapeArmed(false);
-          // A card's / plain embed's link (tabIndex=-1) would still take click focus,
+          // A card's / plain embed's link (tabIndex=-1) or a file chip's would take click focus,
           // leaving typed keys nowhere (DS-114): keep focus on the editable and put the
           // caret after that figure instead, as placeCaret does after a void commit.
           const fig =
@@ -4004,7 +4004,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
               : null;
           if (fig && e.currentTarget.contains(fig)) {
             e.preventDefault();
-            e.currentTarget.focus();
+            e.currentTarget.focus({ preventScroll: true });
             const id = fig.getAttribute('data-block-id')!;
             placeCaret(e.currentTarget, { range: collapsedRange(id), afterVoid: id });
           }

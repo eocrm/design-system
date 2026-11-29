@@ -666,7 +666,9 @@ describe('RichTextEditor: a document of only void blocks (DS-114)', () => {
   it('a mousedown on a lone card does not focus its link; the editor gets the caret', () => {
     const { editor, docs } = setup({ blocks: [lone.linkCard] }, { embeds });
     const a = block('v').querySelector('a')!;
+    const focus = vi.spyOn(editor, 'focus');
     expect(fireEvent.mouseDown(a)).toBe(false);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true }); // the click never scrolls
     expect(document.activeElement).toBe(editor);
     expect(realReadSelection(editor)?.anchor).toEqual({ blockId: 'v', offset: 0 });
     expect(fireEvent.keyDown(editor, { key: 'a' })).toBe(false);
