@@ -180,8 +180,14 @@ describe('fillCells', () => {
     );
     const inner = [table('I', ['x'], ['y']), p('iy', 'nested', 'I', 'x:y')];
     const r = fillCells(d, 'T', 'r:c', [[[...deep, p('leaf', 'deep', 'n9'), ...inner]]]);
-    const { depth } = resolveTree(r.doc.blocks);
-    expect(Math.max(...depth)).toBeLessThanOrEqual(MAX_CONTAINER_DEPTH);
+    // The raw parent chain (resolveTree clamps its depths, so it can't show an overflow).
+    const byId = new Map(r.doc.blocks.map((x) => [x.id, x]));
+    const chain = (x: Block): number => {
+      let n = 0;
+      for (let q = x.parent; q !== undefined; q = byId.get(q)?.parent) n += 1;
+      return n;
+    };
+    expect(Math.max(...r.doc.blocks.map(chain))).toBeLessThanOrEqual(MAX_CONTAINER_DEPTH);
     expect(r.doc.blocks.filter((b) => b.type === 'table').map((b) => b.id)).toEqual(['T']);
     const texts = r.doc.blocks.map((b) => runsText(b.inlines));
     expect(texts).toContain('deep');
