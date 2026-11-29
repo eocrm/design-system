@@ -1966,6 +1966,9 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       if (!root) return;
       const onPaste = (e: ClipboardEvent) => {
         if (latest.current.readOnly) return;
+        // An all-void doc may hold no DOM selection (DS-114): park the caret first so every
+        // path below (upload, chooser URL, HTML, plain text) has a model point.
+        parkVoidCaret(root, latest.current.value);
         // File paste (images/files from the clipboard) → upload. Takes priority
         // over HTML/URL paste. Gated on `upload` being configured.
         if (latest.current.upload && !latest.current.readOnly) {
@@ -2104,8 +2107,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         }
         // Plain text beside a void (a caret parked in an all-void doc, or inside a doc-final
         // figure): there is no editable position, so the native path inserts nothing.
-        // One paragraph per line after the void, URLs linkified as below; one commit.
-        parkVoidCaret(root, latest.current.value);
+        // One paragraph per line after the void (one trailing line break dropped), URLs
+        // linkified as below; one commit.
         const onVoid = readSelection(root);
         const voidBlock =
           onVoid && isCollapsed(onVoid)
@@ -2114,10 +2117,13 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         if (plainText && voidBlock && isVoidBlock(voidBlock)) {
           const link = latest.current.autolink !== false;
           const fragment: RichDoc = {
-            blocks: plainText.split(/\r\n?|\n/).map((line) => ({
-              ...createBlock('paragraph', line),
-              ...(link && line ? { inlines: linkifyRuns(line) } : {}),
-            })),
+            blocks: plainText
+              .replace(/(\r\n?|\n)$/, '')
+              .split(/\r\n?|\n/)
+              .map((line) => ({
+                ...createBlock('paragraph', line),
+                ...(link && line ? { inlines: linkifyRuns(line) } : {}),
+              })),
           };
           e.preventDefault();
           commit(insertFragment(latest.current.value, onVoid!, fragment));

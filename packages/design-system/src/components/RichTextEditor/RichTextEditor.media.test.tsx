@@ -630,6 +630,26 @@ describe('RichTextEditor: a document of only void blocks (DS-114)', () => {
     expect(shape(docs[0])).toEqual(['paragraph:top', 'attachment:', 'paragraph:a', 'paragraph:b']);
   });
 
+  it('a lone URL pasted into [image] with no DOM selection still opens the paste chooser', () => {
+    const { editor, docs } = setup({ blocks: [lone.image] }, { embeds });
+    document.getSelection()!.removeAllRanges();
+    expect(pastePlain(editor, YT)).toBe(true);
+    expect(docs).toHaveLength(1);
+    expect(docs[0].blocks.map((b) => b.type)).toEqual(['attachment', 'paragraph']);
+    const bar = screen.getByRole('toolbar', { name: 'Paste as' });
+    expect(Array.from(bar.querySelectorAll('button')).map((b) => b.textContent)).toEqual([
+      'Link',
+      'Embed',
+    ]);
+  });
+
+  it('one trailing line break in a plain-text paste adds no empty paragraph', () => {
+    const { editor, docs } = setup({ blocks: [lone.divider] }, { embeds });
+    focusLikeChromium(editor);
+    expect(pastePlain(editor, 'one\ntwo\r\n')).toBe(true);
+    expect(shape(docs[0])).toEqual(['divider:', 'paragraph:one', 'paragraph:two']);
+  });
+
   it('a mousedown on a lone card does not focus its link; the editor gets the caret', () => {
     const { editor, docs } = setup({ blocks: [lone.linkCard] }, { embeds });
     const a = block('v').querySelector('a')!;
