@@ -13,7 +13,7 @@ const MD = '## Plan\n\n- **one**\n- two';
 const p = (id: string, text = '', extra: Partial<Block> = {}): Block =>
   createBlock('paragraph', text, { id, ...extra });
 
-function setup(initial: RichDoc, props: Partial<RichTextEditorProps> = {}) {
+function setup(initial: RichDoc, props: Partial<RichTextEditorProps> = {}, refuse = false) {
   const docs: RichDoc[] = [];
   const edits: string[] = [];
   function Harness() {
@@ -23,7 +23,7 @@ function setup(initial: RichDoc, props: Partial<RichTextEditorProps> = {}) {
         value={doc}
         onChange={(d) => {
           docs.push(d);
-          set(d);
+          if (!refuse) set(d);
         }}
         onEdit={({ kind }) => edits.push(kind)}
         pasteMarkdown="auto"
@@ -105,12 +105,21 @@ describe('RichTextEditor pasteMarkdown', async () => {
     expect(types(last())).toEqual(['heading']);
   });
 
-  it('true with plain prose (nothing to convert) lands only the literal step', async () => {
+  it('true: plain prose keeps its line breaks on the native path (one step)', async () => {
+    const { editor, docs } = setup({ blocks: [p('a')] }, { pasteMarkdown: true });
+    caretIn(editor, 'a');
+    expect(await paste(editor, 'Hi Bob,\nThanks for the notes.\n\nRegards,\nAlice')).toBe(false);
+    expect(docs).toHaveLength(0);
+  });
+
+  it('true: prose with a URL takes the one-step autolink paste', async () => {
     const { editor, edits, last } = setup({ blocks: [p('a')] }, { pasteMarkdown: true });
     caretIn(editor, 'a');
-    expect(await paste(editor, 'just words')).toBe(true);
+    expect(await paste(editor, 'See https://example.com/a\nthanks')).toBe(true);
     expect(edits).toEqual(['other']);
-    expect(text(last())).toEqual(['just words']);
+    expect(last().blocks[0].inlines.some((r) => r.marks.some((m) => m.type === 'link'))).toBe(true);
+    undo(editor);
+    expect(text(last())).toEqual(['']);
   });
 
   it('autolinks bare URLs in converted Markdown, unless autolink is off', async () => {
@@ -195,5 +204,41 @@ describe('RichTextEditor pasteMarkdown', async () => {
     await paste(editor, '- x\n- y\n\n| a | b |\n|---|---|\n| 1 | 2 |');
     expect(types(last()).filter((x) => x === 'table')).toHaveLength(1);
     expect(types(last())).toContain('bullet_item');
+  });
+
+  it('a parent refusing the literal step in an empty container gets no conversion', async () => {
+    const callout: Block = { id: 'c', type: 'callout', inlines: [] };
+    const { editor, docs } = setup(
+      { blocks: [callout, p('x', 'after')] },
+      { blocks: { callout: true } },
+      true,
+    );
+    editor.focus();
+    const r = document.createRange();
+    r.setStart(editor.querySelector('aside > div > p:not([data-block-id])')!, 0);
+    act(() => {
+      document.getSelection()!.removeAllRanges();
+      document.getSelection()!.addRange(r);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    expect(await paste(editor, MD)).toBe(true);
+    expect(docs).toHaveLength(1); // the refused literal step only
+  });
+
+  it('a caret before the void in an all-void doc lands both steps before it', async () => {
+    const { editor, docs, last } = setup({ blocks: [createBlock('divider', '', { id: 'd' })] });
+    editor.focus();
+    const fig = editor.querySelector('[data-block-id="d"]')!;
+    const r = document.createRange();
+    r.setStart(fig.parentNode!, Array.prototype.indexOf.call(fig.parentNode!.childNodes, fig));
+    act(() => {
+      document.getSelection()!.removeAllRanges();
+      document.getSelection()!.addRange(r);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    expect(await paste(editor, MD)).toBe(true);
+    expect(docs).toHaveLength(2);
+    expect(types(docs[0]).at(-1)).toBe('divider');
+    expect(types(last())).toEqual(['heading', 'bullet_item', 'bullet_item', 'divider']);
   });
 });

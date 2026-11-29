@@ -27,6 +27,18 @@ describe('markdownFragment', () => {
     expect(code.inlines.every((r) => r.marks.length === 0)).toBe(true);
   });
 
+  it('keeps each pasted paragraph line apart', () => {
+    const doc = markdownFragment('Hi Bob,\nThanks for the **notes**.\n\nRegards,\nAlice', {
+      autolink: true,
+    });
+    expect(doc.blocks.map((b) => b.inlines.map((r) => r.text).join(''))).toEqual([
+      'Hi Bob,',
+      'Thanks for the notes.',
+      'Regards,',
+      'Alice',
+    ]);
+  });
+
   it('leaves URLs as text with autolink off', () => {
     const doc = markdownFragment('see https://example.com/a', { autolink: false });
     expect(doc.blocks[0].inlines).toEqual([{ text: 'see https://example.com/a', marks: [] }]);

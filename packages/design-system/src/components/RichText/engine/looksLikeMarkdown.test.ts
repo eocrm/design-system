@@ -26,6 +26,7 @@ describe('looksLikeMarkdown', () => {
     expect(looksLikeMarkdown('* one\n+ two')).toBe(true);
     expect(looksLikeMarkdown('1) one\n2) two')).toBe(true);
     expect(looksLikeMarkdown('> quoted\n> more')).toBe(true);
+    expect(looksLikeMarkdown('- one\n  - nested')).toBe(true);
     expect(looksLikeMarkdown('- [ ] todo\n- [x] done')).toBe(true);
     expect(looksLikeMarkdown('| a | b |\n|---|---|\n| 1 | 2 |')).toBe(true);
     expect(looksLikeMarkdown('# Title\nbody\n###### Small')).toBe(true);
@@ -55,5 +56,39 @@ describe('looksLikeMarkdown', () => {
     expect(looksLikeMarkdown('2.5 kg\n3.0 kg')).toBe(false);
     expect(looksLikeMarkdown('```js\nconst a = 1;')).toBe(false);
     expect(looksLikeMarkdown('####### seven\n####### hashes')).toBe(false);
+  });
+
+  it('accepts a fenced block whose code has code signals', () => {
+    expect(looksLikeMarkdown('Try:\n```js\nconst a = 1;\nif (a) {\n}\n```')).toBe(true);
+  });
+
+  it('accepts inline-only Markdown with two different inline signals', () => {
+    expect(looksLikeMarkdown('Use **bold** for emphasis\nand `npm test` to check.')).toBe(true);
+    expect(looksLikeMarkdown('See [the docs](https://ex.com/d)\nfor **more**.')).toBe(true);
+  });
+
+  it('rejects one inline signal, or inline signals in code', () => {
+    expect(looksLikeMarkdown('This is **bold**\nand **also bold**.')).toBe(false);
+    expect(looksLikeMarkdown('const s = `a ${b}`;\nconst n = 2 ** 3; // **x**')).toBe(false);
+  });
+
+  it('rejects headings, quotes and first list markers off column 0, and `>` without a space', () => {
+    expect(looksLikeMarkdown('  # not a heading\n  # nor this')).toBe(false);
+    expect(looksLikeMarkdown('  > indented\n  > quote')).toBe(false);
+    expect(looksLikeMarkdown('>no space\n>again')).toBe(false);
+    expect(looksLikeMarkdown('  - indented\n  - list')).toBe(false);
+  });
+
+  const literal: Record<string, string> = {
+    yaml: 'name: deploy\non: push\njobs:\n  build:\n    runs-on: ubuntu\n    steps:\n      - uses: actions/checkout\n      - run: npm test',
+    diff: 'diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1,2 +1,2 @@\n- old line\n+ new line',
+    jsdoc: '/**\n * Add two numbers.\n * @param a first\n * @param b second\n */',
+    pythonRepl: '>>> x = 1\n>>> print(x)\n1\n>>> # done',
+    pythonComments: '# compute the total\ntotal = sum(items)\n# show it\nprint(total)',
+    shell: '$ npm test\n\n> app@1.0.0 test\n> vitest run\n\n ✓ src/a.test.ts (3 tests)',
+    js: 'function f() {\n  // - not a list\n  // - really\n  return 1;\n}',
+  };
+  it.each(Object.entries(literal))('rejects %s', (_name, text) => {
+    expect(looksLikeMarkdown(text)).toBe(false);
   });
 });

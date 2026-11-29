@@ -1,27 +1,68 @@
 // looksLikeMarkdown.ts — the `pasteMarkdown="auto"` heuristic: does pasted plain
-// text clearly read as Markdown source? Pure, no DOM.
+// text clearly read as Markdown source? Pure, no DOM. Errs towards literal.
 
-// A heading (`#`–`######` + space), list item (`-`/`*`/`+` or `N.`/`N)` + space;
-// task items included), quote (`>`) or pipe-table row (`|…|`) at a line's start.
-const BLOCK_MARKER = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |>|\|.*\|\s*$)/;
+// Block markers: a heading (`#`–`######` + space) or quote (`> `) at column 0; a list
+// item (`-`/`*`/`+` or `N.`/`N)` + space; task items included), which counts indented
+// only once a list has started at column 0; a pipe-table row (`|…|`).
+const HEADING_OR_QUOTE = /^(?:#{1,6} |> )/;
+const LIST_ITEM = /^(\s*)(?:[-*+]|\d+[.)]) /;
+const TABLE_ROW = /^\s*\|.*\|\s*$/;
 const FENCE = /^\s*(`{3,}|~{3,})/;
 
+// Strong code / data signals outside fences: a line ending in `;` `{` `}`, a REPL
+// (`>>>`) or shell (`$ `) prompt, a diff header or hunk, an assignment, a bare call.
+const CODE_LINE = [
+  /[;{}]\s*$/,
+  /^>>>/,
+  /^\$ /,
+  /^(?:diff --git |--- |\+\+\+ |@@ )/,
+  /^\s*[A-Za-z_][\w.]*(?:\[[^\]]*\])?\s*[-+*/%]?=(?!=)\s*\S/,
+  /^\s*[A-Za-z_][\w.]*\([^)]*\)\s*$/,
+];
+// A `key: value` line (YAML, headers, logs); a majority of them (2+) reads as data.
+const KEY_VALUE = /^\s*(?:- )?[\w"'.-]+:(?:\s|$)/;
+// Inline signals: `**bold**`, a `code` span, a `[text](url)` link.
+const INLINE = [/\*\*[^*\s](?:[^*\n]*[^*\s])?\*\*/, /`[^`\n]+`/, /\[[^\]\n]+\]\([^)\s]+\)/];
+
 /**
- * Whether `text` clearly is Markdown: at least 2 lines AND either a complete
- * fenced code block (an opening and a closing ``` / ~~~ fence) or at least 2
- * lines starting with a block marker. One line, or prose with a stray `*`, is not.
+ * Whether `text` clearly is Markdown: at least 2 lines, no strong code signal outside
+ * fences, AND a complete fenced code block, at least 2 block-marker lines, or at least
+ * 2 different inline signals. One line, prose with a stray `*`, code, YAML, a diff or
+ * shell output is not.
  */
 export function looksLikeMarkdown(text: string): boolean {
   const lines = text.split(/\r\n?|\n/);
   if (lines.length < 2) return false;
-  let markers = 0;
+  // Lines outside complete fences; `fenced` once one closes.
+  const outside: string[] = [];
+  let fenced = false;
   for (let i = 0; i < lines.length; i++) {
     const open = FENCE.exec(lines[i]);
     if (open) {
       const close = new RegExp(`^\\s*${open[1][0] === '`' ? '`' : '~'}{${open[1].length},}\\s*$`);
-      if (lines.slice(i + 1).some((l) => close.test(l))) return true;
+      const end = lines.findIndex((l, k) => k > i && close.test(l));
+      if (end !== -1) {
+        fenced = true;
+        i = end;
+        continue;
+      }
     }
-    if (BLOCK_MARKER.test(lines[i]) && ++markers >= 2) return true;
+    outside.push(lines[i]);
   }
-  return false;
+  if (outside.some((l) => CODE_LINE.some((re) => re.test(l)))) return false;
+  const filled = outside.filter((l) => l.trim());
+  const keyValues = filled.filter((l) => KEY_VALUE.test(l)).length;
+  if (keyValues >= 2 && keyValues * 2 > filled.length) return false;
+  if (fenced) return true;
+  let markers = 0;
+  let inList = false;
+  for (const l of outside) {
+    const item = LIST_ITEM.exec(l);
+    if (item && (item[1] === '' || inList)) inList = true;
+    else if (!item && !l.trim()) continue;
+    else if (!item) inList = false;
+    const counts = HEADING_OR_QUOTE.test(l) || TABLE_ROW.test(l) || (!!item && inList);
+    if (counts && ++markers >= 2) return true;
+  }
+  return INLINE.filter((re) => re.test(text)).length >= 2;
 }

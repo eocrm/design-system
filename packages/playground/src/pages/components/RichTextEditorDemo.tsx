@@ -716,7 +716,7 @@ export function Demo() {
 
       <Example
         title='Paste Markdown (pasteMarkdown="auto")'
-        description="Copy the sample (an answer as ChatGPT or Claude would give it) and paste it into the editor: it lands formatted. 'auto' converts only text that clearly is Markdown (2+ lines with a complete code fence or 2+ block-marker lines); one line or prose with a stray * stays literal. ⌘/Ctrl+Z once gives back the literal source, twice removes it. Shift+⌘/Ctrl+V pastes literally; pastes into a code block never convert."
+        description="Copy the sample (an answer as ChatGPT or Claude would give it) and paste it into the editor: it lands formatted. 'auto' converts only text that clearly is Markdown (2+ lines with a complete code fence, 2+ block-marker lines or 2+ kinds of inline markup); one line, prose with a stray *, code, YAML or shell output stays literal. ⌘/Ctrl+Z once gives back the literal source, twice removes it. Shift+⌘/Ctrl+V pastes literally (the context menu's Paste as plain text still converts); pastes into a code block never convert."
         code={`import { useState } from 'react';
 import { RichTextEditor, docFromText, type RichDoc } from '@eocrm/design-system';
 

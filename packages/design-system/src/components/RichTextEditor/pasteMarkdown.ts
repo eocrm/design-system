@@ -2,15 +2,17 @@
 // editor's dynamic import(), so the Markdown parser stays out of every RichTextEditor
 // bundle until a paste needs it; pasteMarkdown.test.ts guards against a static import.
 import type { RichDoc } from '../RichText/engine/model';
-import { fromMarkdown } from '../RichText/engine/fromMarkdown';
+import { fromHtml } from '../RichText/engine/fromHtml';
+import { mdToHtml } from '../RichText/engine/mdToHtml';
 import { linkifyRuns } from '../RichText/engine/autolink';
 
 /**
- * `md` parsed into a fragment. With `autolink`, bare URLs in text runs (not code, not
+ * `md` parsed into a fragment, each paragraph line its own paragraph (the model has no
+ * hard breaks; a literal paste keeps the lines apart too). With `autolink`, bare URLs in text runs (not code, not
  * already links, not code blocks) become links, as on a plain-text paste.
  */
 export function markdownFragment(md: string, { autolink }: { autolink: boolean }): RichDoc {
-  const doc = fromMarkdown(md);
+  const doc = fromHtml(mdToHtml(md, { breaks: true }));
   if (!autolink) return doc;
   return {
     blocks: doc.blocks.map((b) =>

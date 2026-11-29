@@ -55,16 +55,21 @@ function pasteInto(editor: HTMLElement, id: string) {
   });
 }
 
-it('skips the conversion when the doc changed or the editor unmounted before the chunk loaded', async () => {
+it('skips the conversion when the doc or caret moved, or the editor unmounted, before the chunk loaded', async () => {
   const moved: RichDoc[] = [];
   const gone: RichDoc[] = [];
+  const clicked: RichDoc[] = [];
   const { rerender } = render(
     <I18nProvider locale="en">
       <Harness id="m" docs={moved} />
       <Harness id="g" docs={gone} />
+      <Harness id="c" docs={clicked} />
     </I18nProvider>,
   );
-  const [m, g] = [screen.getByLabelText('m'), screen.getByLabelText('g')];
+  const [m, g, c] = ['m', 'g', 'c'].map((id) => screen.getByLabelText(id));
+  pasteInto(c, 'c');
+  // `c`'s caret moves (offset 0 of the pasted text) with the doc unchanged.
+  caretIn(c, 'c');
   pasteInto(m, 'm');
   pasteInto(g, 'g');
   // Both literal steps landed synchronously.
@@ -82,6 +87,7 @@ it('skips the conversion when the doc changed or the editor unmounted before the
   rerender(
     <I18nProvider locale="en">
       <Harness id="m" docs={moved} />
+      <Harness id="c" docs={clicked} />
     </I18nProvider>,
   );
   gate.open();
@@ -89,4 +95,5 @@ it('skips the conversion when the doc changed or the editor unmounted before the
   expect(moved).toHaveLength(2);
   expect(moved[1].blocks.map((b) => b.type)).toEqual(['paragraph']);
   expect(gone).toHaveLength(1);
+  expect(clicked).toHaveLength(1);
 });
