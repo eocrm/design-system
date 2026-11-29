@@ -2683,3 +2683,25 @@ describe('DropdownMenu — tour hold (#684)', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 });
+
+describe('DropdownMenu — anchorPoint', () => {
+  afterEach(() => vi.restoreAllMocks());
+  it('opens at a viewport point instead of under the trigger', async () => {
+    // jsdom has no layout: give Floating UI a viewport so shift/flip leave the point alone.
+    const html = document.documentElement;
+    vi.spyOn(html, 'clientWidth', 'get').mockReturnValue(1000);
+    vi.spyOn(html, 'clientHeight', 'get').mockReturnValue(800);
+    render(
+      <DropdownMenu open onOpenChange={() => {}} anchorPoint={{ x: 120, y: 240 }}>
+        <DropdownMenu.Trigger>
+          <button type="button">Open</button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content>
+          <DropdownMenu.Item onSelect={() => {}}>Edit</DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu>,
+    );
+    await waitFor(() => expect(screen.getByRole('menu').style.top).toBe('244px'));
+    expect(screen.getByRole('menu').style.left).toBe('120px');
+  });
+});

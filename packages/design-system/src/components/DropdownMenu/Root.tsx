@@ -16,6 +16,11 @@ export interface DropdownMenuProps {
   onOpenChange?: (open: boolean) => void;
   /** Default open state for uncontrolled usage. Defaults to `false`. */
   defaultOpen?: boolean;
+  /**
+   * Viewport point (`clientX` / `clientY`) to open the menu at instead of under the trigger — a context
+   * menu at the pointer. The Trigger still owns ARIA and receives focus on close. Default: the trigger.
+   */
+  anchorPoint?: { x: number; y: number } | null;
 }
 
 /**
@@ -27,6 +32,7 @@ export function DropdownMenuRoot({
   open: controlledOpen,
   onOpenChange,
   defaultOpen = false,
+  anchorPoint = null,
 }: DropdownMenuProps) {
   const isControlled = controlledOpen !== undefined;
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
@@ -94,6 +100,7 @@ export function DropdownMenuRoot({
     depth: 0,
     inOverlay,
     floatingId,
+    anchorPoint,
   };
 
   return <DropdownMenuContext.Provider value={value}>{children}</DropdownMenuContext.Provider>;

@@ -28,6 +28,8 @@ export interface DropdownMenuContextValue {
   inOverlay: boolean;
   /** The menu tree's floating-surface id (registered once at the root). Content panels gate their Escape on `overlayStack.isTopFloating(floatingId)` so the whole menu defers to a DEEPER surface — e.g. a ConfirmationPopover opened from an item (#280). Inherited by submenus. */
   floatingId: string;
+  /** Root's `anchorPoint`: position the root panel at this viewport point instead of the trigger. */
+  anchorPoint?: { x: number; y: number } | null;
 }
 
 export const DropdownMenuContext = createContext<DropdownMenuContextValue | null>(null);

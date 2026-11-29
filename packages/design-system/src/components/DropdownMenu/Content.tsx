@@ -2,6 +2,7 @@ import {
   forwardRef,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   type HTMLAttributes,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -74,6 +75,16 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
   const ctx = useDropdownMenuContext('Content');
   const inOverlay = ctx.inOverlay;
 
+  const ax = ctx.anchorPoint?.x;
+  const ay = ctx.anchorPoint?.y;
+  // A zero-size virtual element at the anchor point (context menus); stable per point for Floating UI.
+  const point = useMemo(
+    () =>
+      ax === undefined || ay === undefined
+        ? null
+        : { getBoundingClientRect: () => new DOMRect(ax, ay, 0, 0) },
+    [ax, ay],
+  );
   const placement: Placement = (align === 'center' ? side : `${side}-${align}`) as Placement;
 
   const {
@@ -106,7 +117,7 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
       }),
     ],
     whileElementsMounted: autoUpdate,
-    elements: { reference: ctx.triggerRef.current },
+    elements: { reference: point ?? ctx.triggerRef.current },
   });
 
   const [resolvedSide, resolvedAlign = 'center'] = resolvedPlacement.split('-') as [

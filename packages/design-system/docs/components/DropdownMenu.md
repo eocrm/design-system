@@ -31,6 +31,7 @@
 | `open` | `boolean` | no | Controlled open state. Provide alongside `onOpenChange` to drive open externally. Omit both to let DropdownMenu own its own state (the common case). |
 | `onOpenChange` | `((open: boolean) => void)` | no | Fired whenever DropdownMenu wants to change open state. Required when `open` is provided. |
 | `defaultOpen` | `boolean` | no | Default open state for uncontrolled usage. Defaults to `false`. |
+| `anchorPoint` | `{ x: number; y: number; } \| null` | no | Viewport point (`clientX` / `clientY`) to open the menu at instead of under the trigger — a context menu at the pointer. The Trigger still owns ARIA and receives focus on close. Default: the trigger. |
 
 ### `DropdownMenuCheckboxItemProps`
 
