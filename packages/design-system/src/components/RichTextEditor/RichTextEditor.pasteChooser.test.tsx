@@ -614,6 +614,32 @@ describe('RichTextEditor pasted cards are never trusted', () => {
     expect(chooser()).toBeNull();
   });
 
+  it('a plain link pasted beside a forged card on the same href stays a link', async () => {
+    const resolve = vi.fn(async () => ({ title: 'Real' }));
+    const { editor, docs } = setup({ blocks: [p('a')] }, { linkPreview: { resolve } });
+    caretIn(editor, 'a');
+    paste(editor, 'plain Pay', `<p><a href="${SITE}">plain</a></p>${forged}`);
+    await waitFor(() => expect(docs.at(-1)!.blocks.some((b) => b.type === 'linkCard')).toBe(true));
+    expect(resolve).toHaveBeenCalledTimes(1);
+    const [first, second] = docs.at(-1)!.blocks;
+    expect(first.type).toBe('paragraph');
+    expect(first.inlines.map((r) => r.text).join('')).toBe('plain');
+    expect(second).toMatchObject({ type: 'linkCard', title: 'Real' });
+  });
+
+  it('follows the card through createBlockId renames', async () => {
+    const resolve = vi.fn(async () => ({ title: 'Real' }));
+    let n = 0;
+    const { editor, docs } = setup(
+      { blocks: [p('a', 'x')] },
+      { linkPreview: { resolve }, createBlockId: () => `peer-${++n}` },
+    );
+    caretIn(editor, 'a', 1);
+    paste(editor, 'x Pay', `<p>x</p>${forged}<p>y</p>`);
+    await waitFor(() => expect(docs.at(-1)!.blocks.some((b) => b.type === 'linkCard')).toBe(true));
+    expect(docs.at(-1)!.blocks.find((b) => b.type === 'linkCard')!.id).toMatch(/^peer-/);
+  });
+
   it('without linkPreview: stays a link paragraph', () => {
     const { editor, last } = setup({ blocks: [p('a')] }, { embeds });
     caretIn(editor, 'a');
@@ -649,5 +675,36 @@ describe('RichTextEditor paste chooser unmounting with focus inside', () => {
     const sel = document.getSelection()!;
     expect(blockEl(editor, 'b').contains(sel.anchorNode)).toBe(true);
     expect(sel.anchorOffset).toBe(2);
+  });
+});
+
+describe('RichTextEditor paste chooser and readOnly', () => {
+  it('readOnly turning on: the root takes focus (tabIndex -1), and the chooser stays closed after', () => {
+    let setRo: (v: boolean) => void = () => {};
+    function Harness() {
+      const [doc, set] = useState<RichDoc>({ blocks: [p('a')] });
+      const [ro, setR] = useState(false);
+      setRo = setR;
+      return <RichTextEditor value={doc} onChange={set} readOnly={ro} {...both} />;
+    }
+    render(
+      <I18nProvider locale="en">
+        <Harness />
+      </I18nProvider>,
+    );
+    const editor = screen.getByRole('textbox');
+    expect(editor).not.toHaveAttribute('tabindex');
+    caretIn(editor, 'a');
+    paste(editor, YT);
+    act(() => {
+      fireEvent.keyDown(editor, { key: 'F10', altKey: true });
+    });
+    expect(chooser()!.contains(document.activeElement)).toBe(true);
+    act(() => setRo(true));
+    expect(chooser()).toBeNull();
+    expect(editor).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(editor);
+    act(() => setRo(false));
+    expect(chooser()).toBeNull();
   });
 });

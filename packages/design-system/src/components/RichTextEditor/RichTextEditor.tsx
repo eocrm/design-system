@@ -2031,19 +2031,16 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           const fragment = degradePasted(raw, latest.current.enabled);
           if (isEmptyDoc(fragment)) return;
           e.preventDefault();
-          commit(insertFragment(at.doc, at.range, fragment));
-          // Each pasted card landed as a link paragraph: rebuild it via `resolve` (a no-op
-          // without linkPreview), as "Show as card" would. A card merged into text stays a link.
-          const cards = new Set(
-            raw.blocks.flatMap((b) => (b.type === 'linkCard' && b.href ? [b.href] : [])),
-          );
-          if (cards.size) {
-            const was = new Map(at.doc.blocks.map((b) => [b.id, linkOnlyHref(b)]));
-            for (const b of latest.current.value.blocks) {
-              const href = linkOnlyHref(b);
-              if (href && cards.has(href) && was.get(b.id) !== href)
-                requestPreviewRef.current(b.id, href);
-            }
+          const inserted = insertFragment(at.doc, at.range, fragment);
+          commit(inserted);
+          // Each pasted card landed as a link paragraph (same id in `fragment`): rebuild it
+          // via `resolve` (a no-op without linkPreview), as "Show as card" would. Followed by
+          // id, through insertFragment and the `createBlockId` rename; one merged into text
+          // is no longer link-only, so `request` skips it.
+          for (const b of raw.blocks) {
+            const landed = b.type === 'linkCard' && b.href ? inserted.ids.get(b.id) : undefined;
+            if (landed)
+              requestPreviewRef.current(renamedRef.current?.get(landed) ?? landed, b.href!);
           }
           return;
         }
@@ -3378,9 +3375,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // Any edit to the chooser's paragraph (local or remote) closes it; edits elsewhere don't.
     const pasteBlock = pasteChooser && value.blocks.find((b) => b.id === pasteChooser.blockId);
     const pasteIntact = !!pasteBlock && pasteShape(pasteBlock) === pasteChooser!.shape;
+    // readOnly closes it for good: turning readOnly off again must not bring it back.
     useEffect(() => {
-      if (pasteChooser && !pasteIntact) setPasteChooser(null);
-    }, [pasteChooser, pasteIntact]);
+      if (pasteChooser && (!pasteIntact || readOnly)) setPasteChooser(null);
+    }, [pasteChooser, pasteIntact, readOnly]);
     // Focus back on the pasted paragraph, caret after the link.
     const focusPasted = useCallback((blockId: string) => {
       const root = rootRef.current;
@@ -3404,8 +3402,9 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     const pasteChooserIdRef = useRef<string | null>(null);
     pasteChooserIdRef.current = pasteChooser?.blockId ?? null;
     // The chooser unmounted (a remote edit, a value replace, readOnly) with focus inside:
-    // after this commit, focus the editor with the caret at the paragraph, or at the doc
-    // end when the paragraph is gone, so focus never drops to <body>.
+    // after this commit, focus the editor root (focusable while readOnly via tabIndex -1)
+    // with the caret at the paragraph, or at the doc end when the paragraph is gone, so
+    // focus never drops to <body>.
     const refocusPastedRef = useRef<string | null>(null);
     const onPasteRemovedWithFocus = useCallback(() => {
       refocusPastedRef.current = pasteChooserIdRef.current;
@@ -3812,6 +3811,9 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           className,
         )}
         contentEditable={!readOnly}
+        // readOnly drops contentEditable, so -1 keeps the root programmatically focusable
+        // (focus returns here when an overlay closes) without adding a Tab stop.
+        tabIndex={rest.tabIndex ?? (readOnly ? -1 : undefined)}
         suppressContentEditableWarning
         role="textbox"
         aria-multiline="true"

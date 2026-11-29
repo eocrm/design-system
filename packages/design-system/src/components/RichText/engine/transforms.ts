@@ -602,7 +602,8 @@ export function insertFragment(
   doc: RichDoc,
   range: Range,
   fragment: RichDoc,
-): { doc: RichDoc; selection: Range } {
+): { doc: RichDoc; selection: Range; ids: ReadonlyMap<string, string> } {
+  const none = new Map<string, string>();
   const fragEmpty =
     fragment.blocks.length === 0 ||
     (fragment.blocks.length === 1 &&
@@ -610,12 +611,13 @@ export function insertFragment(
       blockLength(fragment.blocks[0]) === 0);
 
   const cleared = isCollapsed(range) ? { doc, selection: range } : deleteRange(doc, range);
-  if (fragEmpty) return { doc: cleared.doc, selection: collapsed(cleared.selection.anchor) };
+  if (fragEmpty)
+    return { doc: cleared.doc, selection: collapsed(cleared.selection.anchor), ids: none };
   const { doc: baseDoc, point: caret } = calloutCaret(cleared.doc, cleared.selection.anchor);
   const base = { doc: baseDoc };
 
   const idx = findBlockIndex(base.doc, caret.blockId);
-  if (idx === -1) return { doc: base.doc, selection: collapsed(caret) };
+  if (idx === -1) return { doc: base.doc, selection: collapsed(caret), ids: none };
   const B = base.doc.blocks[idx];
   // A table never lands in a table cell: inside one, the fragment's tables are
   // flattened (their cells' content, row-major).
@@ -650,6 +652,7 @@ export function insertFragment(
     return {
       doc: { blocks },
       selection: collapsed({ blockId: lastInserted.id, offset: blockLength(lastInserted) }),
+      ids: newIds,
     };
   }
   const left = sliceInlines(B.inlines, 0, caret.offset);
@@ -669,8 +672,12 @@ export function insertFragment(
     return {
       doc: replaceBlock(base.doc, idx, { ...B, inlines: merged }),
       selection: collapsed({ blockId: B.id, offset }),
+      ids: new Map([[first.id, B.id]]),
     };
   }
+  // Where each fragment block landed: a leading text block merges into the caret block.
+  const ids = new Map(newIds);
+  if (!firstVoid) ids.set(first.id, B.id);
 
   const from = firstVoid ? 0 : 1;
   const middle = frag.slice(from, lastVoid ? frag.length : -1).map((b, k) => adopt(b, from + k));
@@ -690,7 +697,11 @@ export function insertFragment(
     const blocks = base.doc.blocks.slice();
     blocks.splice(idx, 1, bleft, ...middle);
     const end = middle[middle.length - 1];
-    return { doc: { blocks }, selection: collapsed({ blockId: end.id, offset: blockLength(end) }) };
+    return {
+      doc: { blocks },
+      selection: collapsed({ blockId: end.id, offset: blockLength(end) }),
+      ids,
+    };
   }
   const bright: Block = lastVoid
     ? rightHalf(B, normalizeInlines(right))
@@ -700,6 +711,7 @@ export function insertFragment(
   return {
     doc: { blocks },
     selection: collapsed({ blockId: bright.id, offset: lastVoid ? 0 : runsLength(last.inlines) }),
+    ids,
   };
 }
 

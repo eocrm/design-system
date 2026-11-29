@@ -27,7 +27,7 @@
   },
   "all": {
     "code": "import * as DS from '@eocrm/design-system'; console.log(DS);",
-    "jsGzip": 405000,
+    "jsGzip": 406000,
     "cssGzip": 88700
   },
   "global-css": {
