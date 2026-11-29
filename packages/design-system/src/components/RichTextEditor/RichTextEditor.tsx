@@ -160,6 +160,7 @@ import { RichTextCalloutIconPicker } from './RichTextCalloutIconPicker';
 import { useAttachmentConfig } from './useAttachmentConfig';
 import { RichTextImageResizer } from './RichTextImageResizer';
 import { LiveRegion } from '../LiveRegion';
+import { FOCUSABLE_SELECTOR } from '../_internal/overlay/useFocusTrap';
 import { capWidthToHeight } from './imageSize';
 import { imageMaxHeightStyle } from '../RichText/imageMaxHeightStyle';
 import { attachmentIsImage, isAttachmentSettled, isVoidBlock } from '../RichText/engine/attachment';
@@ -661,6 +662,25 @@ function emptyContainerAtSelection(root: HTMLElement): EmptyBox | null {
 
 /** Whether `el` lays out right-to-left. */
 const isRtl = (el: Element) => getComputedStyle(el).direction === 'rtl';
+
+// DS-112: the Escape-armed Tab (and Tab from a separator) moves focus itself, to the
+// next (Shift: previous) Tab stop in document order after `from`, skipping the
+// editor's own descendants — checklist checkboxes, code / table scroll regions,
+// toggle chevrons — except the caret table's separators (the only ones with
+// tabIndex 0). Returns false when there is no such stop (the browser default runs).
+function tabOut(root: HTMLElement, from: Element, back: boolean): boolean {
+  const stops = Array.from(document.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) =>
+      el.tabIndex >= 0 &&
+      !el.closest('[hidden],[inert]') &&
+      (!root.contains(el) || el.hasAttribute('data-col-resize')) &&
+      from.compareDocumentPosition(el) &
+        (back ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING),
+  );
+  const next = back ? stops.at(-1) : stops[0];
+  next?.focus();
+  return !!next;
+}
 // What the paste chooser watches: any change to it (text, marks, type) closes it.
 const pasteShape = (b: Block) => JSON.stringify([b.type, b.inlines]);
 
@@ -2822,6 +2842,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return;
         // A focused column-resize handle owns its keys too.
         if (e.target instanceof Element && e.target.hasAttribute('data-col-resize')) {
+          // Forward Tab: the next separator, then out (DS-112). Shift+Tab stays native.
+          if (e.key === 'Tab' && !e.shiftKey && tabOut(root, e.target, false)) {
+            e.preventDefault();
+            return;
+          }
           onResizeKey(e);
           return;
         }
@@ -2845,6 +2870,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key))
             setEscapeArmed(e.key === 'Escape');
           if (!(e.key === 'Tab' && escaped)) tableKey(e, null);
+          else if (tabOut(root, root, e.shiftKey)) e.preventDefault();
           return;
         }
         if (controlsOn) {
@@ -2958,7 +2984,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) {
           setEscapeArmed(e.key === 'Escape');
         }
-        if (e.key === 'Tab' && escaped) return;
+        if (e.key === 'Tab' && escaped) {
+          if (tabOut(root, root, e.shiftKey)) e.preventDefault();
+          return;
+        }
         // ⌘/Ctrl+K opens the link editor (create or edit a link). Stop
         // propagation so the shortcut doesn't ALSO trigger a host app's global
         // ⌘K (command palette / search) while the editor is focused.

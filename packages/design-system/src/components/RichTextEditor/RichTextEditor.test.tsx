@@ -2919,6 +2919,53 @@ describe('RichTextEditor divider', () => {
   });
 });
 
+describe('RichTextEditor Escape-then-Tab exit (DS-112)', () => {
+  beforeEach(() => {
+    mockReadSelection.mockReset();
+  });
+  const doc: RichDoc = {
+    blocks: [
+      { id: 'a', type: 'checklist_item', depth: 0, inlines: [{ text: 'one', marks: [] }] },
+      { id: 'b', type: 'checklist_item', depth: 0, inlines: [{ text: 'two', marks: [] }] },
+      { id: 'c', type: 'code_block', inlines: [{ text: 'x', marks: [] }] },
+      { id: 'p', type: 'paragraph', inlines: [{ text: 'end', marks: [] }] },
+    ],
+  };
+  function setup() {
+    renderEditor(
+      <>
+        <button type="button">before</button>
+        <RichTextEditor value={doc} onChange={() => {}} />
+        <button type="button">after</button>
+      </>,
+    );
+    const editor = screen.getByRole('textbox');
+    // A browser makes an overflowing code block's <pre> a Tab stop; jsdom has no layout.
+    editor.querySelector('pre')!.tabIndex = 0;
+    expect(editor.querySelectorAll('input[type="checkbox"]')).toHaveLength(2);
+    mockReadSelection.mockReturnValue({
+      anchor: { blockId: 'p', offset: 1 },
+      focus: { blockId: 'p', offset: 1 },
+    });
+    act(() => editor.focus());
+    return editor;
+  }
+
+  it('Escape, Tab skips the checkboxes and code scroll region to the next control', async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.keyboard('{Escape}{Tab}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'after' }));
+  });
+
+  it('Escape, Shift+Tab moves to the control before the editor', async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.keyboard('{Escape}{Shift>}{Tab}{/Shift}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'before' }));
+  });
+});
+
 describe('RichTextEditor checklist', () => {
   beforeEach(() => {
     mockReadSelection.mockReset();

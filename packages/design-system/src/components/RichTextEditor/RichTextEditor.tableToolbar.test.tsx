@@ -383,6 +383,20 @@ describe('column resize', () => {
     expect(handles(editor)).not.toContain(document.activeElement);
   });
 
+  it('Tab from the separator skips a checklist checkbox below the table (DS-112)', async () => {
+    const user = userEvent.setup();
+    const doc = twoTables();
+    doc.blocks.push(createBlock('checklist_item', 'todo', { id: 'k' }));
+    const { editor } = setup(doc, {}, undefined, true);
+    expect(editor.querySelector('input[type="checkbox"]')).not.toBeNull();
+    caretIn(editor, 'u2', 1);
+    fireEvent.keyDown(editor, { key: 'Escape' });
+    await user.tab();
+    expect(document.activeElement).toBe(handles(editor)[1]);
+    await user.tab();
+    expect(editor.contains(document.activeElement)).toBe(false);
+  });
+
   it('Tab from a paragraph below a table never lands on a separator', async () => {
     const user = userEvent.setup();
     const { editor } = setup(twoTables(), {}, undefined, true);
