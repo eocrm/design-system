@@ -924,7 +924,7 @@ export function toLink(doc: RichDoc, blockId: string): RichDoc {
 }
 
 /**
- * Typing / Enter with the caret BEFORE a void block: a new paragraph holding `text` opens
+ * Typing / Enter with the caret BEFORE a void block: a new paragraph holding `text` (with `marks`, e.g. pending ones) opens
  * before it (same parent / cell), caret at its end. (After the void, insertText /
  * splitBlock already open one after it.)
  */
@@ -932,8 +932,9 @@ export function paragraphBeforeVoid(
   doc: RichDoc,
   blockId: string,
   text: string,
+  marks: Mark[] = [],
 ): { doc: RichDoc; selection: Range } {
-  return paragraphsBeforeVoid(doc, blockId, [[{ text, marks: [] }]]);
+  return paragraphsBeforeVoid(doc, blockId, [[{ text, marks }]]);
 }
 
 /** Plain-text paste before a void block: one paragraph per `lines` entry, caret at the last one's end. */

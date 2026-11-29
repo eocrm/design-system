@@ -625,6 +625,22 @@ describe('RichTextEditor: a document of only void blocks (DS-114)', () => {
     expect(shape(docs[0])).toEqual(['paragraph:one', 'paragraph:two', 'divider:']);
   });
 
+  it('Ctrl+B then typing with the caret BEFORE a lone void keeps the bold', () => {
+    const { editor, docs } = setup({ blocks: [lone.divider] }, { embeds });
+    focusLikeChromium(editor);
+    const r = document.createRange();
+    r.setStart(block('v'), 0);
+    r.collapse(true);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(r);
+    fireEvent.keyDown(editor, { key: 'b', code: 'KeyB', ctrlKey: true });
+    expect(fireEvent.keyDown(editor, { key: 'a' })).toBe(false);
+    expect(docs.at(-1)!.blocks[0]).toMatchObject({
+      type: 'paragraph',
+      inlines: [{ text: 'a', marks: [{ type: 'bold' }] }],
+    });
+  });
+
   it('plain-text paste with the caret inside a doc-final figure lands after it', () => {
     const { editor, docs } = setup(
       {

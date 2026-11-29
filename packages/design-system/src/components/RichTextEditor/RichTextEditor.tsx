@@ -2992,7 +2992,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             const pend = takePendingAt(range.anchor);
             commit(
               before
-                ? paragraphBeforeVoid(value, range.anchor.blockId, e.key)
+                ? paragraphBeforeVoid(value, range.anchor.blockId, e.key, pend ?? [])
                 : pend
                   ? insertWithMarks(value, range.anchor, e.key, pend)
                   : insertText(value, range.anchor, e.key),
