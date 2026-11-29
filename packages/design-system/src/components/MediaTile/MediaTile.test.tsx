@@ -4,7 +4,9 @@ import { createRef } from 'react';
 import { fireEvent } from '@testing-library/react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { act } from 'react';
 import { MediaTile, type MediaTileProps } from './MediaTile';
+import { Modal } from '../Modal';
 
 function renderTile(props: Partial<MediaTileProps> = {}) {
   return render(
@@ -344,5 +346,35 @@ describe('MediaTile — reveal + selection CSS (source-pinned)', () => {
     expect(ring).toMatch(
       /box-shadow: inset 0 0 0 var\(--mediatile-selected-ring-width\) var\(--mediatile-selected-ring\);/,
     );
+  });
+
+  describe("a tile control as a Modal's last stop: Tab wraps to the first (the trap sees the key)", () => {
+    it.each<[string, Partial<MediaTileProps>]>([
+      ['overlay actions bar', {}],
+      ['below actions chip', { captionPlacement: 'below' }],
+      ['below control bar', { captionPlacement: 'below', controls: 'bar' }],
+      ['select chip', { actions: undefined, selectable: true }],
+    ])('%s', async (_name, props) => {
+      const user = userEvent.setup();
+      render(
+        <Modal open onOpenChange={() => {}} aria-label="Pick media">
+          <Modal.Body>
+            <button type="button">first</button>
+            <MediaTile
+              media={<div>M</div>}
+              title="photo.jpg"
+              actions={<button type="button">Del</button>}
+              {...props}
+            />
+          </Modal.Body>
+        </Modal>,
+      );
+      await act(async () => {}); // the Modal's initial-focus microtask
+      const dialog = screen.getByRole('dialog');
+      const stops = dialog.querySelectorAll<HTMLElement>('button, input');
+      act(() => stops[stops.length - 1]!.focus());
+      await user.tab();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'first' }));
+    });
   });
 });
