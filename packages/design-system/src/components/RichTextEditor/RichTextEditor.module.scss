@@ -456,7 +456,10 @@
   @include touch-hit-area;
 
   position: absolute;
-  inset-block: 0;
+
+  // Inset by the ring's reach: the scroll wrapper's `overflow` would otherwise
+  // eat the focus ring's top and bottom bands (focus-ring geometry sweep).
+  inset-block: calc(var(--ring-width) + var(--ring-offset));
   z-index: 1; // above the table's cells and borders it straddles (local stacking only)
   padding-inline: var(--space-05);
   transform: translateX(-50%);
