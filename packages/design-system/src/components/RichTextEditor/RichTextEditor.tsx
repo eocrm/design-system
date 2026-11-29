@@ -75,7 +75,7 @@ import { fromHtml } from '../RichText/engine/fromHtml';
 import { toHtml } from '../RichText/engine/toHtml';
 import { hasMark, withMark, withoutMark } from '../RichText/engine/marks';
 import { useTranslation } from '../../i18n';
-import { useFloatingSurface } from '../_internal/overlay';
+import { overlayStack, useFloatingSurface } from '../_internal/overlay';
 import {
   readSelection,
   writeSelection,
@@ -430,7 +430,9 @@ export interface RichTextEditorProps extends Omit<
    * (a single bare URL pasted over a selection links the selection). Default
    * `true`. Set `false` to disable both the type rule and paste autolinking (the
    * ⌘/Ctrl+K link tool still works). The href is sanitized — only safe schemes
-   * (http/https/`www.`) become links.
+   * (http/https/`www.`) become links. With `false`, pasting a lone URL into an empty
+   * paragraph offers no Link / Card / Embed chooser and runs no `pasteDefault`
+   * conversion (`linkPreview` / `embeds`): the URL is pasted as plain text.
    */
   autolink?: boolean;
   /**
@@ -655,6 +657,8 @@ function emptyContainerAtSelection(root: HTMLElement): EmptyBox | null {
 
 /** Whether `el` lays out right-to-left. */
 const isRtl = (el: Element) => getComputedStyle(el).direction === 'rtl';
+// What the paste chooser watches: any change to it (text, marks, type) closes it.
+const pasteShape = (b: Block) => JSON.stringify([b.type, b.inlines]);
 
 /** Caret at the start / end (`end`) of table cell element `cell`; an empty one: its virtual paragraph. */
 function caretToCell(root: HTMLElement, doc: RichDoc, cell: Element, end: boolean) {
@@ -913,16 +917,15 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // into, while that paragraph still holds exactly the pasted link and the caret.
     const [pasteChooser, setPasteChooser] = useState<{
       blockId: string;
-      href: string;
-      /** The pasted text (the link's text). */
-      text: string;
+      /** The paragraph as pasted (type + inlines with marks): any change closes the chooser. */
+      shape: string;
       card: boolean;
       embed: boolean;
       rtl: boolean;
     } | null>(null);
     const pasteBarRef = useRef<HTMLDivElement | null>(null);
     // Set each render (it reads the latest props); the paste handler calls it.
-    const onUrlPastedRef = useRef<(blockId: string, href: string, text: string) => void>(() => {});
+    const onUrlPastedRef = useRef<(block: Block, href: string) => void>(() => {});
     const tableSelRef = useRef<RichRange | null>(null);
     // Column-resize drag preview: the widths shown (not committed) mid-drag.
     const [tablePreview, setTablePreview] = useState<{
@@ -1962,6 +1965,48 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             }
           }
         }
+        // A lone http(s) URL into an empty paragraph (any container or cell): a link
+        // paragraph (its own undo step), then the Link / Card / Embed choice. HTML takes
+        // this path too when it is just that URL: one paragraph whose text is the URL,
+        // or one link to it (Edge's "friendly link": its page-title text is kept).
+        const url = e.clipboardData?.getData('text/plain')?.trim() ?? '';
+        const urlRuns = latest.current.autolink !== false && isHttpUrl(url) ? linkifyRuns(url) : [];
+        const link =
+          urlRuns.length === 1 && urlRuns[0].text === url
+            ? urlRuns[0].marks.find((m) => m.type === 'link')
+            : undefined;
+        let linkText: string | null = link ? url : null;
+        if (link && html && html.trim()) {
+          const frag = degradePasted(fromHtml(html), latest.current.enabled).blocks;
+          const only = frag.length === 1 && frag[0].type === 'paragraph' ? frag[0] : null;
+          const text = only?.inlines.map((r) => r.text).join('');
+          linkText = only && (text === url || linkOnlyHref(only) === url) ? text! : null;
+        }
+        const at = link?.type === 'link' && linkText ? target() : null;
+        const into =
+          at && isCollapsed(at.range)
+            ? at.doc.blocks.find((b) => b.id === at.range.anchor.blockId)
+            : undefined;
+        if (
+          link?.type === 'link' &&
+          linkText &&
+          at &&
+          into?.type === 'paragraph' &&
+          blockLength(into) === 0
+        ) {
+          e.preventDefault();
+          const fragment: RichDoc = {
+            blocks: [
+              { id: nextId(), type: 'paragraph', inlines: [{ text: linkText, marks: [link] }] },
+            ],
+          };
+          commit(insertFragment(at.doc, at.range, fragment));
+          // The pasted paragraph (renamed under `createBlockId`): the recorded caret's block.
+          const id = historyRef.current.present.selection?.anchor.blockId;
+          const b = id && latest.current.value.blocks.find((x) => x.id === id);
+          if (b && linkOnlyHref(b) === link.href) onUrlPastedRef.current(b, link.href);
+          return;
+        }
         if (html && html.trim()) {
           const at = target();
           if (!at) return;
@@ -1973,30 +2018,6 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           return;
         }
         const plainText = e.clipboardData?.getData('text/plain');
-        // A lone http(s) URL into an empty paragraph (any container or cell): a link
-        // paragraph (its own undo step), then the Link / Card / Embed choice.
-        const url = plainText?.trim() ?? '';
-        const urlRuns = latest.current.autolink !== false && isHttpUrl(url) ? linkifyRuns(url) : [];
-        const at = urlRuns.length === 1 && urlRuns[0].text === url ? target() : null;
-        const into =
-          at && isCollapsed(at.range)
-            ? at.doc.blocks.find((b) => b.id === at.range.anchor.blockId)
-            : undefined;
-        if (at && into && into.type === 'paragraph' && blockLength(into) === 0) {
-          const href = urlRuns[0].marks.find((m) => m.type === 'link');
-          if (href?.type === 'link') {
-            e.preventDefault();
-            const fragment: RichDoc = {
-              blocks: [{ id: nextId(), type: 'paragraph', inlines: urlRuns }],
-            };
-            commit(insertFragment(at.doc, at.range, fragment));
-            // The pasted paragraph (renamed under `createBlockId`): the recorded caret's block.
-            const id = historyRef.current.present.selection?.anchor.blockId;
-            const b = id && latest.current.value.blocks.find((x) => x.id === id);
-            if (b && linkOnlyHref(b) === href.href) onUrlPastedRef.current(id, href.href, url);
-            return;
-          }
-        }
         // Plain text into an empty container: the native path has no model point
         // there, so insert it here.
         if (plainText && !readSelection(root)) {
@@ -2734,6 +2755,16 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
 
     const onKeyDown = useCallback(
       (e: React.KeyboardEvent<HTMLDivElement>) => {
+        // An open paste chooser takes the first Escape (it is a floating surface, so a
+        // host Modal yields it); the caret stays.
+        if (e.key === 'Escape' && pasteBarRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          // Closing unregisters the surface before a host's listener runs: mark the press.
+          overlayStack.consumeEscape(e.nativeEvent);
+          setPasteChooser(null);
+          return;
+        }
         if (rectKey(e) || readOnly) return;
         const root = rootRef.current;
         if (!root) return;
@@ -3294,7 +3325,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     );
     // After a lone URL paste: `pasteDefault` converts now (its own undo step; embed wins
     // when both convert and a provider matches), else offer what applies. Link alone → no chooser.
-    onUrlPastedRef.current = (blockId, href, text) => {
+    onUrlPastedRef.current = (block, href) => {
+      const blockId = block.id;
       const provider = embeds ? findProvider(href, embeds.providers) : null;
       if (provider && embeds?.pasteDefault === 'embed') return onBlockAction(blockId, 'embed');
       if (linkPreview?.pasteDefault === 'card') return onBlockAction(blockId, 'showAsCard');
@@ -3302,14 +3334,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       const embed = !!provider && embeds?.pasteDefault !== 'link';
       const root = rootRef.current;
       if ((card || embed) && root)
-        setPasteChooser({ blockId, href, text, card, embed, rtl: isRtl(root) });
+        setPasteChooser({ blockId, shape: pasteShape(block), card, embed, rtl: isRtl(root) });
     };
     // Any edit to the chooser's paragraph (local or remote) closes it; edits elsewhere don't.
     const pasteBlock = pasteChooser && value.blocks.find((b) => b.id === pasteChooser.blockId);
-    const pasteIntact =
-      !!pasteBlock &&
-      linkOnlyHref(pasteBlock) === pasteChooser!.href &&
-      pasteBlock.inlines.map((r) => r.text).join('') === pasteChooser!.text;
+    const pasteIntact = !!pasteBlock && pasteShape(pasteBlock) === pasteChooser!.shape;
     useEffect(() => {
       if (pasteChooser && !pasteIntact) setPasteChooser(null);
     }, [pasteChooser, pasteIntact]);
@@ -3728,6 +3757,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         suppressContentEditableWarning
         role="textbox"
         aria-multiline="true"
+        // While the paste chooser is open, Alt+F10 moves focus into it.
+        aria-keyshortcuts={pasteChooserEl ? 'Alt+F10' : undefined}
         aria-readonly={readOnly || undefined}
         aria-invalid={invalid || undefined}
         aria-required={required || undefined}
@@ -4109,16 +4140,20 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         </LiveRegion>
       ) : null;
 
-    // Always mounted while cards are on, so only its text changes (Hard rule 10).
-    const previewStatusEl = linkPreview ? (
-      <LiveRegion data-link-preview-status="">
-        {previewStatus === 'loading'
-          ? t('richTextEditor.previewLoading')
-          : previewStatus === 'failed'
-            ? t('richTextEditor.previewFailed')
-            : ''}
-      </LiveRegion>
-    ) : null;
+    // Always mounted while cards or embeds are on (the paste chooser can open), so only
+    // its text changes (Hard rule 10).
+    const previewStatusEl =
+      linkPreview || embeds ? (
+        <LiveRegion data-link-preview-status="">
+          {pasteChooserEl
+            ? t('richTextEditor.pasteOptionsHint')
+            : previewStatus === 'loading'
+              ? t('richTextEditor.previewLoading')
+              : previewStatus === 'failed'
+                ? t('richTextEditor.previewFailed')
+                : ''}
+        </LiveRegion>
+      ) : null;
 
     if (!usesShell) {
       return withUploadOwner(

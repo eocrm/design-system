@@ -3,16 +3,10 @@
 // opens without taking focus (Alt+F10 from the editor moves focus in); a roving
 // tabindex makes it one Tab stop, Escape hands focus back. Rendered after the
 // editable (not portaled), pinned under the paragraph by Floating UI. Internal.
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MutableRefObject,
-} from 'react';
+import { useLayoutEffect, useRef, type KeyboardEvent, type MutableRefObject } from 'react';
 import { Button } from '../Button';
 import { useTranslation } from '../../i18n';
-import { useFloatingSurface } from '../_internal/overlay';
+import { overlayStack, useFloatingSurface } from '../_internal/overlay';
 import type { Rect } from './selection';
 import { useAnchoredFloating } from './useAnchoredFloating';
 import { preventSelectionLoss } from './preventSelectionLoss';
@@ -62,9 +56,9 @@ export function RichTextPasteChooser({
   });
   useLayoutEffect(() => update(), [update, layoutKey]);
   const barRef = useRef<HTMLDivElement | null>(null);
-  // While focus is in the chooser, Escape is ours: a host Modal / Drawer yields it.
-  const [focusIn, setFocusIn] = useState(false);
-  useFloatingSurface(focusIn);
+  // Mounted only while shown: the first Escape (in the chooser, or in the editor
+  // behind it) is ours, so a host Modal / Drawer yields it.
+  useFloatingSurface(true);
   const current = useRef(0);
   const items = () => Array.from(barRef.current?.querySelectorAll('button') ?? []);
   useLayoutEffect(() => {
@@ -79,6 +73,8 @@ export function RichTextPasteChooser({
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
+      overlayStack.consumeEscape(e.nativeEvent);
       onEscape();
       return;
     }
@@ -112,14 +108,12 @@ export function RichTextPasteChooser({
       style={floatingStyles}
       onKeyDown={onKeyDown}
       onFocus={(e) => {
-        setFocusIn(true);
         const i = items().indexOf(e.target as unknown as HTMLButtonElement);
         if (i !== -1) current.current = i;
       }}
       onBlur={(e) => {
         const to = e.relatedTarget as Element | null;
         if (to && e.currentTarget.contains(to)) return;
-        setFocusIn(false);
         onFocusLeave(to);
       }}
     >

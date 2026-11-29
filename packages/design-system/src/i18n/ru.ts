@@ -769,6 +769,7 @@ export const ru: Messages = {
     previewLoading: 'Загрузка превью…',
     previewFailed: 'Не удалось загрузить превью',
     pasteOptions: 'Вставить как',
+    pasteOptionsHint: 'Доступны варианты вставки. Нажмите Alt+F10.',
     pasteAsLink: 'Ссылка',
     pasteAsCard: 'Карточка',
     pasteAsEmbed: 'Встраивание',

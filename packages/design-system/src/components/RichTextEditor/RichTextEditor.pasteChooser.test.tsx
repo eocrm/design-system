@@ -1,11 +1,12 @@
 // RichTextEditor.pasteChooser.test.tsx — the Link · Card · Embed chooser after pasting a
 // lone URL into an empty paragraph (DS-98/105): when it shows, focus and keys, dismissal,
 // conversion + undo steps, containers / cells, and `pasteDefault`.
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { RichTextEditor, type RichTextEditorProps } from './RichTextEditor';
 import { I18nProvider } from '../../i18n';
+import { Modal } from '../Modal';
 import { createBlock, type Block, type RichDoc } from '../RichText/engine/model';
 import { embedProviders } from '../RichText/engine/embed';
 import type { LinkPreviewData } from '../RichText/engine/linkCard';
@@ -148,7 +149,177 @@ describe('RichTextEditor paste chooser', () => {
     await user.keyboard('{Escape}');
     expect(chooser()).toBeNull();
     expect(document.activeElement).toBe(editor);
-    expect(blockEl(editor, 'a').contains(document.getSelection()!.anchorNode)).toBe(true);
+    const sel = document.getSelection()!;
+    expect(blockEl(editor, 'a').contains(sel.anchorNode)).toBe(true);
+    expect(sel.anchorOffset).toBe(YT.length);
+  });
+
+  it("Escape with focus in the editor closes it without moving the caret; the next Escape is the editor's", () => {
+    const { editor } = setup({ blocks: [p('a')] }, both);
+    caretIn(editor, 'a');
+    paste(editor, YT);
+    const sel = document.getSelection()!;
+    const at = [sel.anchorNode, sel.anchorOffset];
+    let prevented = false;
+    act(() => {
+      prevented = !fireEvent.keyDown(editor, { key: 'Escape' });
+    });
+    expect(prevented).toBe(true);
+    expect(chooser()).toBeNull();
+    expect([sel.anchorNode, sel.anchorOffset]).toEqual(at);
+    act(() => {
+      prevented = !fireEvent.keyDown(editor, { key: 'Escape' });
+    });
+    expect(prevented).toBe(false); // as before: arms Tab-out, nothing else
+  });
+
+  it('inside a Modal, the first Escape closes the chooser and the second the Modal', async () => {
+    const user = userEvent.setup();
+    function Host() {
+      const [open, setOpen] = useState(true);
+      const [doc, setDoc] = useState<RichDoc>({ blocks: [p('a')] });
+      return (
+        <I18nProvider locale="en">
+          <Modal open={open} onOpenChange={setOpen} aria-label="Host">
+            <RichTextEditor value={doc} onChange={setDoc} {...both} />
+          </Modal>
+        </I18nProvider>
+      );
+    }
+    render(<Host />);
+    await act(async () => {}); // the Modal's initial focus lands first
+    const editor = screen.getByRole('textbox');
+    caretIn(editor, 'a');
+    paste(editor, YT);
+    expect(chooser()).not.toBeNull();
+    expect(document.activeElement).toBe(editor);
+    await user.keyboard('{Escape}');
+    expect(chooser()).toBeNull();
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('announces the Alt+F10 hint once it opens, with aria-keyshortcuts on the editable', async () => {
+    const { editor } = setup({ blocks: [p('a')] }, { embeds }); // the region exists with embeds alone
+    const region = () => document.querySelector('[data-link-preview-status]');
+    expect(region()).not.toBeNull();
+    expect(region()!.textContent).toBe('');
+    expect(editor.getAttribute('aria-keyshortcuts')).toBeNull();
+    caretIn(editor, 'a');
+    paste(editor, YT);
+    await waitFor(() =>
+      expect(region()!.textContent).toBe('Paste options available. Press Alt+F10.'),
+    );
+    expect(editor.getAttribute('aria-keyshortcuts')).toBe('Alt+F10');
+    typeChar(editor, 'z');
+    await waitFor(() => expect(region()!.textContent).toBe(''));
+    expect(editor.getAttribute('aria-keyshortcuts')).toBeNull();
+  });
+
+  it('a marks-only change to that paragraph closes it', () => {
+    const { editor, last, replace } = setup({ blocks: [p('a')] }, both);
+    caretIn(editor, 'a');
+    paste(editor, YT);
+    const b = last().blocks[0];
+    const bold = {
+      ...b,
+      inlines: b.inlines.map((r) => ({ ...r, marks: [...r.marks, { type: 'bold' as const }] })),
+    };
+    replace({ blocks: [bold] });
+    expect(chooser()).toBeNull();
+  });
+
+  it('Alt+F10 after a paste into a table cell goes to the chooser, not the table toolbar', () => {
+    const table: Block = { ...createBlock('table', '', { id: 'T' }), rowIds: ['r'], colIds: ['c'] };
+    const { editor } = setup({ blocks: [table] }, both);
+    editor.focus();
+    caretAt(editor.querySelector('[data-cell="r:c"] p:not([data-block-id])')!, 0);
+    paste(editor, YT);
+    expect(screen.queryByRole('toolbar', { name: 'Table' })).not.toBeNull();
+    act(() => {
+      fireEvent.keyDown(editor, { key: 'F10', altKey: true });
+    });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Link' }));
+  });
+
+  it('Card inside a table cell and inside a callout keeps parent / cell', async () => {
+    const user = userEvent.setup();
+    const resolve = async () => ({ title: 'Post' });
+    const table: Block = { ...createBlock('table', '', { id: 'T' }), rowIds: ['r'], colIds: ['c'] };
+    const { editor, last } = setup({ blocks: [table] }, { linkPreview: { resolve } });
+    editor.focus();
+    caretAt(editor.querySelector('[data-cell="r:c"] p:not([data-block-id])')!, 0);
+    paste(editor, SITE);
+    await user.click(screen.getByRole('button', { name: 'Card' }));
+    await waitFor(() =>
+      expect(last().blocks.find((b) => b.type === 'linkCard')).toMatchObject({
+        parent: 'T',
+        cell: 'r:c',
+      }),
+    );
+    const callout = createBlock('callout', '', { id: 'C' });
+    const lastDoc = cleanupAndRender(
+      () => setup({ blocks: [callout, p('k', '', { parent: 'C' })] }, { linkPreview: { resolve } }),
+      SITE,
+      ['Link', 'Card'],
+      'k',
+    );
+    await user.click(screen.getByRole('button', { name: 'Card' }));
+    await waitFor(() =>
+      expect(lastDoc().blocks.find((b) => b.type === 'linkCard')).toMatchObject({
+        id: 'k',
+        parent: 'C',
+      }),
+    );
+  });
+
+  it('embeds.pasteDefault "link": no chooser and no conversion', () => {
+    const { editor, last } = setup(
+      { blocks: [p('a')] },
+      { embeds: { ...embeds, pasteDefault: 'link' } },
+    );
+    caretIn(editor, 'a');
+    paste(editor, YT);
+    expect(chooser()).toBeNull();
+    expect(linkOnly(last().blocks[0], YT)).toBe(true);
+  });
+
+  it('readOnly: a URL paste does nothing', () => {
+    const { editor, docs } = setup({ blocks: [p('a')] }, { ...both, readOnly: true });
+    caretIn(editor, 'a');
+    paste(editor, YT);
+    expect(docs).toEqual([]);
+    expect(chooser()).toBeNull();
+  });
+
+  describe('HTML that is just the URL takes the chooser path', () => {
+    it.each([
+      ['<span>u</span>', YT],
+      ['<a href=u>u</a>', YT],
+      ['<a href=u>Title</a>', 'Title'],
+      ['<div><span>u</span></div>', YT],
+    ])('%s', (shape, text) => {
+      const { editor, last } = setup({ blocks: [p('a')] }, both);
+      caretIn(editor, 'a');
+      paste(
+        editor,
+        `${YT}\n`,
+        shape.replace(/u(?=[<\s>])/g, YT).replace('href=' + YT, `href="${YT}"`),
+      );
+      const b = last().blocks[0];
+      expect(linkOnly(b, YT)).toBe(true);
+      expect(b.inlines[0].text).toBe(text);
+      expect(choices()).toEqual(['Link', 'Card', 'Embed']);
+    });
+
+    it('HTML with two paragraphs stays an HTML paste', () => {
+      const { editor, last } = setup({ blocks: [p('a')] }, both);
+      caretIn(editor, 'a');
+      paste(editor, YT, `<p><a href="${YT}">${YT}</a></p><p>more</p>`);
+      expect(chooser()).toBeNull();
+      expect(last().blocks.map((b) => b.inlines.map((r) => r.text).join(''))).toEqual([YT, 'more']);
+    });
   });
 
   it('choosing Embed is its own undo step: undo → link, undo → empty', async () => {
@@ -179,7 +350,6 @@ describe('RichTextEditor paste chooser', () => {
     await user.click(screen.getByRole('button', { name: 'Link' }));
     expect(chooser()).toBeNull();
     expect(docs.length).toBe(n);
-    caretIn(editor, 'a', SITE.length);
     // Re-open by pasting into a fresh empty paragraph.
     cleanupAndRender(() => setup({ blocks: [p('a')] }, { linkPreview: { resolve } }), SITE, [
       'Link',

@@ -757,6 +757,7 @@ export const en: Messages = {
     previewLoading: 'Loading preview…',
     previewFailed: "Couldn't load a preview",
     pasteOptions: 'Paste as',
+    pasteOptionsHint: 'Paste options available. Press Alt+F10.',
     pasteAsLink: 'Link',
     pasteAsCard: 'Card',
     pasteAsEmbed: 'Embed',

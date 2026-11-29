@@ -1422,6 +1422,8 @@ export interface Messages {
     previewFailed: string;
     /** aria-label of the chooser shown after pasting a lone URL into an empty paragraph. */
     pasteOptions: string;
+    /** Live-region hint when the paste chooser opens (it does not take focus). */
+    pasteOptionsHint: string;
     /** Paste chooser item: keep the pasted URL as a link. */
     pasteAsLink: string;
     /** Paste chooser item: turn the pasted URL into a link preview card. */
