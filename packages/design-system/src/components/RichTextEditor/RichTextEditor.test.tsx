@@ -2931,11 +2931,12 @@ describe('RichTextEditor Escape-then-Tab exit (DS-112)', () => {
       { id: 'p', type: 'paragraph', inlines: [{ text: 'end', marks: [] }] },
     ],
   };
-  function setup() {
+  function setup(between?: React.ReactNode) {
     renderEditor(
       <>
         <button type="button">before</button>
         <RichTextEditor value={doc} onChange={() => {}} />
+        {between}
         <button type="button">after</button>
       </>,
     );
@@ -2963,6 +2964,47 @@ describe('RichTextEditor Escape-then-Tab exit (DS-112)', () => {
     setup();
     await user.keyboard('{Escape}{Shift>}{Tab}{/Shift}');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'before' }));
+  });
+
+  it('a stop that refuses focus (hidden by style) is skipped, not a dead end', async () => {
+    const user = userEvent.setup();
+    setup(
+      <button type="button" style={{ display: 'none' }}>
+        hidden
+      </button>,
+    );
+    // jsdom has no layout, so it would focus a display:none button; a browser refuses.
+    vi.spyOn(screen.getByText('hidden'), 'focus').mockImplementation(() => {});
+    await user.keyboard('{Escape}{Tab}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'after' }));
+  });
+
+  it('inside a Modal the scan stays in the dialog and wraps at its end', async () => {
+    const user = userEvent.setup();
+    renderEditor(
+      <Modal open onOpenChange={() => {}} aria-label="Dialog">
+        <Modal.Body>
+          <button type="button">inside</button>
+          <RichTextEditor value={doc} onChange={() => {}} tabIndex={0} />
+        </Modal.Body>
+      </Modal>,
+    );
+    const background = document.body.appendChild(document.createElement('button'));
+    try {
+      const editor = screen.getByRole('textbox');
+      mockReadSelection.mockReturnValue({
+        anchor: { blockId: 'p', offset: 1 },
+        focus: { blockId: 'p', offset: 1 },
+      });
+      await act(async () => {}); // the Modal's initial-focus microtask
+      act(() => editor.focus());
+      await user.keyboard('{Escape}{Tab}');
+      // Nothing after the editor in the dialog: wrap to its first control, never the
+      // background button or a checkbox in the editor.
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'inside' }));
+    } finally {
+      background.remove();
+    }
   });
 });
 

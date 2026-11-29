@@ -681,19 +681,31 @@ const isRtl = (el: Element) => getComputedStyle(el).direction === 'rtl';
 // next (Shift: previous) Tab stop in document order after `from`, skipping the
 // editor's own descendants — checklist checkboxes, code / table scroll regions,
 // toggle chevrons — except the caret table's separators (the only ones with
-// tabIndex 0). Returns false when there is no such stop (the browser default runs).
+// tabIndex 0). Returns false when no stop takes focus (the browser default runs).
 function tabOut(root: HTMLElement, from: Element, back: boolean): boolean {
-  const stops = Array.from(document.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+  // In a Modal / Drawer, stay in the dialog and wrap at its ends like its focus trap
+  // (the trap only wraps from its last focusable, which is often a checkbox in here).
+  const dialog = root.parentElement?.closest('[aria-modal="true"],[role="dialog"]');
+  const stops = Array.from(
+    (dialog ?? document).querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+  ).filter(
     (el) =>
+      el !== from &&
       el.tabIndex >= 0 &&
       !el.closest('[hidden],[inert]') &&
-      (!root.contains(el) || el.hasAttribute('data-col-resize')) &&
-      from.compareDocumentPosition(el) &
-        (back ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING),
+      (!root.contains(el) || el.hasAttribute('data-col-resize')),
   );
-  const next = back ? stops.at(-1) : stops[0];
-  next?.focus();
-  return !!next;
+  const isBefore = (el: Element) =>
+    !!(from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING);
+  const before = stops.filter(isBefore).reverse();
+  const after = stops.filter((el) => !isBefore(el));
+  const order = back ? before : after;
+  if (dialog) order.push(...(back ? after.reverse() : before.reverse()));
+  // A display:none / visibility:hidden stop passes the filter but refuses focus.
+  return order.some((el) => {
+    el.focus();
+    return document.activeElement === el;
+  });
 }
 // What the paste chooser watches: any change to it (text, marks, type) closes it.
 const pasteShape = (b: Block) => JSON.stringify([b.type, b.inlines]);
