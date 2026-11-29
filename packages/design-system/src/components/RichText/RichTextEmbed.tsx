@@ -1,6 +1,6 @@
 // RichTextEmbed.tsx — a provider iframe, rebuilt from the provider definition at every
 // render (the iframe URL is never stored). Anything that fails a guard is a plain link.
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '../Button';
 import { useTranslation } from '../../i18n';
 import type { Block } from './engine/model';
@@ -11,12 +11,23 @@ import styles from './RichTextMedia.module.scss';
 
 /**
  * Renders an `embed` block: an iframe (or, with `embeds.privacy`, a click-to-load button
- * first) when a provider in `embeds` accepts the href; otherwise a plain link.
- * The editor wraps this for its editable surface (Task 4); there is no `editable` prop.
+ * first) when a provider in `embeds` accepts the href; otherwise a plain link. Privacy
+ * consent lives in this instance, so the caller keys it on provider + href. During SSR
+ * (no `window`, so no host origin for the same-origin guard) it renders the plain link.
+ * When `editable`, the plain link does not navigate and is no tab stop (as a card's).
  * @internal
  */
-export function RichTextEmbed({ block, embeds }: { block: Block; embeds?: EmbedsConfig }) {
+export function RichTextEmbed({
+  block,
+  embeds,
+  editable,
+}: {
+  block: Block;
+  embeds?: EmbedsConfig;
+  editable?: boolean;
+}) {
   const t = useTranslation();
+  const noteId = useId();
   const [loaded, setLoaded] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   // The privacy button unmounts on click; hand focus to the iframe it revealed.
@@ -29,7 +40,13 @@ export function RichTextEmbed({ block, embeds }: { block: Block; embeds?: Embeds
   if (!embed) {
     const label = block.title || block.href || '';
     return href ? (
-      <a href={href} target="_blank" rel="noopener noreferrer">
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        tabIndex={editable ? -1 : undefined}
+        onClick={editable ? (e) => e.preventDefault() : undefined}
+      >
         {label}
       </a>
     ) : (
@@ -47,10 +64,16 @@ export function RichTextEmbed({ block, embeds }: { block: Block; embeds?: Embeds
     <div className={styles.embed} style={style} data-embed-box="">
       {embeds?.privacy && !loaded ? (
         <div className={styles.embedPrivacy}>
-          <Button variant="secondary" onClick={() => setLoaded(true)}>
+          <Button
+            variant="secondary"
+            // The visible label plus which embed, so several buttons are told apart.
+            aria-label={`${t('richText.embedLoad', { provider: name })} — ${block.title || (href ? new URL(href).host : '')}`}
+            aria-describedby={noteId}
+            onClick={() => setLoaded(true)}
+          >
             {t('richText.embedLoad', { provider: name })}
           </Button>
-          <span>{t('richText.embedPrivacyNote')}</span>
+          <span id={noteId}>{t('richText.embedPrivacyNote')}</span>
         </div>
       ) : (
         <iframe

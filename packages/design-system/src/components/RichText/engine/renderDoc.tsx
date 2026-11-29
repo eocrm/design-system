@@ -403,7 +403,13 @@ function buildBlock(block: Block, opts: ResolvedOptions): ReactElement {
           data-embed=""
           data-align={block.align || undefined}
         >
-          <RichTextEmbed block={block} embeds={opts.embeds} />
+          {/* Keyed on provider + href: privacy consent never carries over to a new src. */}
+          <RichTextEmbed
+            key={`${block.provider}\0${block.href}`}
+            block={block}
+            embeds={opts.embeds}
+            editable={opts.editable}
+          />
         </figure>
       );
     case 'paragraph':

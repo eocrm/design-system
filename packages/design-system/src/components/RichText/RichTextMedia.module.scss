@@ -18,7 +18,7 @@
   }
 
   &:focus-visible {
-    @include focus-ring;
+    @include focus-ring(var(--rich-text-card-ring));
   }
 }
 

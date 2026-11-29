@@ -21,6 +21,13 @@ const card = (): Block =>
 const strip = (b: Block) => ({ ...b, id: '' });
 
 describe('link card / embed serialization', () => {
+  it('card → HTML exports only safe image / favicon URLs', () => {
+    const html = toHtml({
+      blocks: [{ ...card(), image: 'javascript:alert(1)', favicon: 'data:image/png;base64,AA' }],
+    });
+    expect(html).not.toContain('data-image');
+    expect(html).not.toContain('data-favicon');
+  });
   it('card → HTML with data attrs and escaped text', () => {
     const html = toHtml({ blocks: [card()] });
     expect(html).toContain('<a data-link-card href="https://example.com/a?x=1&amp;y=2"');

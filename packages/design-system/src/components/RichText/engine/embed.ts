@@ -9,7 +9,7 @@ import { safeHref } from './safeHref';
 export interface EmbedProvider {
   /** Stored on the block as `provider`. */
   key: string;
-  /** Human label, used in the default iframe title and menus. */
+  /** Human label, used in the default iframe title and the privacy-mode load button. */
   label: string;
   /** Whether this provider handles the page URL. */
   match(url: URL): boolean;

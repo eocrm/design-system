@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { I18nProvider } from '../../i18n';
 import { RichText } from './RichText';
 import { renderDoc } from './engine/renderDoc';
@@ -116,10 +116,44 @@ describe('embed', () => {
   it('privacy mode loads the iframe only after a click', () => {
     const { container } = view(yt, { embeds: { ...embeds, privacy: true } });
     expect(container.querySelector('iframe')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Load YouTube content' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Load YouTube content/ }));
     const f = container.querySelector('iframe');
     expect(f).not.toBeNull();
     expect(f).toHaveFocus();
+  });
+  it('privacy consent does not carry over to a new href on the same block', () => {
+    const privacy = { embeds: { ...embeds, privacy: true } };
+    const { container, rerender } = view(yt, privacy);
+    fireEvent.click(screen.getByRole('button', { name: /^Load YouTube content/ }));
+    expect(container.querySelector('iframe')).not.toBeNull();
+    rerender(
+      <I18nProvider locale="en">
+        <RichText value={doc({ ...yt, href: 'https://youtu.be/aaaaaaaaaaa' })} {...privacy} />
+      </I18nProvider>,
+    );
+    expect(container.querySelector('iframe')).toBeNull();
+  });
+  it('each privacy button names its embed and is described by the note', () => {
+    const privacy = { embeds: { ...embeds, privacy: true } };
+    view({ ...yt, title: 'Demo' }, privacy);
+    expect(
+      screen.getByRole('button', { name: 'Load YouTube content — Demo' }),
+    ).toHaveAccessibleDescription('Loads content from a third-party site.');
+    cleanup();
+    view(yt, privacy);
+    expect(
+      screen.getByRole('button', { name: 'Load YouTube content — www.youtube.com' }),
+    ).toBeInTheDocument();
+  });
+  it('the editable fallback link: no navigation on click and no tab stop', () => {
+    render(
+      <I18nProvider locale="en">
+        {renderDoc(doc({ type: 'embed', provider: 'youtube', href: YT }), { editable: true })}
+      </I18nProvider>,
+    );
+    const a = screen.getByRole('link');
+    expect(fireEvent.click(a)).toBe(false);
+    expect(a).toHaveAttribute('tabindex', '-1');
   });
   it('renders no iframe for an unsafe href', () => {
     const { container } = view({ ...yt, href: 'javascript:alert(1)' }, { embeds });

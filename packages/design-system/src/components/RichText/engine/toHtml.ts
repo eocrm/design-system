@@ -13,7 +13,7 @@ import { attachmentIsImage } from './attachment';
 import { MARK_ORDER } from './marks';
 import type { EmbedProvider } from './embed';
 import { resolveEmbed } from './embed';
-import { isHttpUrl } from './linkCard';
+import { isHttpUrl, safeImageSrc } from './linkCard';
 import type { Tree } from './containers';
 import {
   calloutIcon,
@@ -146,7 +146,7 @@ function blockHtml(block: Block): string {
       if (!block.href || !isHttpUrl(block.href)) return '';
       const data = (name: string, v: string | undefined) =>
         v ? ` data-${name}="${escapeAttr(v)}"` : '';
-      return `<a data-link-card href="${escapeAttr(safeHref(block.href)!)}"${data('title', block.title)}${data('description', block.description)}${data('site-name', block.siteName)}${data('image', block.image)}${data('favicon', block.favicon)}>${escapeHtml(block.title || block.href)}</a>`;
+      return `<a data-link-card href="${escapeAttr(safeHref(block.href)!)}"${data('title', block.title)}${data('description', block.description)}${data('site-name', block.siteName)}${data('image', safeImageSrc(block.image))}${data('favicon', safeImageSrc(block.favicon))}>${escapeHtml(block.title || block.href)}</a>`;
     }
     case 'embed': {
       if (!block.href || !isHttpUrl(block.href) || !block.provider) return '';
