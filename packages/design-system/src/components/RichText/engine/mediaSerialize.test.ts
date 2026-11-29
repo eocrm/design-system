@@ -164,3 +164,16 @@ describe('containers and edge cases', () => {
     expect(e.provider).toHaveLength(64);
   });
 });
+
+describe('embed width', () => {
+  it('round-trips width and align', () => {
+    const e = { ...createEmbed(yt, embedProviders.youtube), width: 480, align: 'center' as const };
+    const [back] = fromHtml(toHtml({ blocks: [e] })).blocks;
+    expect(back).toMatchObject({ width: 480, align: 'center' });
+  });
+
+  it.each([NaN, -5, 0, Infinity])('writes no data-width for %s', (width) => {
+    const e = { ...createEmbed(yt, embedProviders.youtube), width };
+    expect(toHtml({ blocks: [e] })).not.toContain('data-width');
+  });
+});

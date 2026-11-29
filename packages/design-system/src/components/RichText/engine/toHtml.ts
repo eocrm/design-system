@@ -155,7 +155,8 @@ function blockHtml(block: Block): string {
         typeof block.aspectRatio === 'number' && Number.isFinite(block.aspectRatio)
           ? ` data-aspect-ratio="${block.aspectRatio}"`
           : '';
-      const width = typeof block.width === 'number' ? ` data-width="${block.width}"` : '';
+      const width =
+        Number.isFinite(block.width) && block.width! > 0 ? ` data-width="${block.width}"` : '';
       const style =
         block.align === 'center' || block.align === 'right'
           ? ` style="text-align:${block.align}"`
