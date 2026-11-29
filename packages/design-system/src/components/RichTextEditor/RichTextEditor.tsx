@@ -1035,7 +1035,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         if (
           el.tagName === 'FIGURE' &&
           el.hasAttribute('data-block-id') &&
-          el.querySelector('img, [data-embed-box]')
+          // An attachment's image, or a rendered embed's box — never a link card's thumbnail.
+          el.querySelector(':scope[data-attachment] img, :scope > [data-embed-box]')
         ) {
           return el.getAttribute('data-block-id');
         }
@@ -3172,7 +3173,6 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     );
     // Link cards (DS-98): resolved locally, ONE 'other' commit per result. The caret is
     // placed on the new card only when it sat in that paragraph; anywhere else it is kept.
-    const [previewStatus, setPreviewStatus] = useState<'' | 'loading' | 'failed'>('');
     const commitPreview = useCallback(
       (doc: RichDoc, blockId: string) => {
         const root = rootRef.current;
@@ -3187,20 +3187,16 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       },
       [commit],
     );
-    const announcePreview = useCallback(
-      (a: 'loading' | 'failed' | 'done') => setPreviewStatus(a === 'done' ? '' : a),
-      [],
-    );
     const {
       request: requestPreview,
       cancel: cancelPreview,
       pending: previewPending,
+      status: previewStatus,
     } = useLinkPreview({
       resolve: linkPreview?.resolve,
       doc: value,
       getDoc: getValue,
       commit: commitPreview,
-      announce: announcePreview,
     });
     const onBlockAction = useCallback(
       (id: string, action: BlockAction) => {
@@ -3755,9 +3751,13 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       ? value.blocks.find((b) => b.id === activeBlockId)
       : undefined;
     const activeBlockType = activeBlock?.type;
+    // An embed is configurable (align / width) only while it renders its box — not when it
+    // falls back to a plain link (provider not allowed, no match, same origin).
+    const embedBoxed = (id: string) =>
+      !!rootRef.current?.querySelector(`[data-block-id="${CSS.escape(id)}"] > [data-embed-box]`);
     const canConfigure =
       (uploadOn && activeBlock?.type === 'attachment' && isAttachmentSettled(activeBlock)) ||
-      (activeBlock?.type === 'embed' && !readOnly);
+      (activeBlock?.type === 'embed' && !readOnly && embedBoxed(activeBlock.id));
     const configBlock = configBlockId
       ? value.blocks.find((b) => b.id === configBlockId)
       : undefined;
@@ -3863,7 +3863,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     const configEl =
       configBlock &&
       ((configBlock.type === 'attachment' && isAttachmentSettled(configBlock) && uploadOn) ||
-        configBlock.type === 'embed')
+        (configBlock.type === 'embed' && embedBoxed(configBlock.id)))
         ? (() => {
             const figEl = rootRef.current?.querySelector<HTMLElement>(
               `[data-block-id="${CSS.escape(configBlock.id)}"]`,

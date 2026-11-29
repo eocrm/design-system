@@ -53,9 +53,12 @@ function fakeResolve() {
 function setup(initial: RichDoc, props: Partial<RichTextEditorProps> = {}) {
   const docs: RichDoc[] = [];
   let setDoc: (d: RichDoc) => void = () => {};
+  let setExtra: (p: Partial<RichTextEditorProps>) => void = () => {};
   function Harness() {
     const [doc, set] = useState(initial);
+    const [extra, setE] = useState<Partial<RichTextEditorProps>>({});
     setDoc = set;
+    setExtra = setE;
     return (
       <RichTextEditor
         value={doc}
@@ -65,6 +68,7 @@ function setup(initial: RichDoc, props: Partial<RichTextEditorProps> = {}) {
         }}
         blockControls
         {...props}
+        {...extra}
       />
     );
   }
@@ -74,7 +78,13 @@ function setup(initial: RichDoc, props: Partial<RichTextEditorProps> = {}) {
     </I18nProvider>,
   );
   const editor = screen.getByRole('textbox');
-  return { ...utils, editor, docs, replace: (d: RichDoc) => act(() => setDoc(d)) };
+  return {
+    ...utils,
+    editor,
+    docs,
+    replace: (d: RichDoc) => act(() => setDoc(d)),
+    reprops: (p: Partial<RichTextEditorProps>) => act(() => setExtra(p)),
+  };
 }
 
 const block = (id: string) =>
@@ -243,6 +253,89 @@ describe('RichTextEditor link cards', () => {
     expect(block('y').querySelector('iframe')).not.toBeNull(); // live in the editor
   });
 
+  it('an undo while a refresh is pending cancels it: the result never re-converts, redo still works', async () => {
+    const user = userEvent.setup();
+    const { resolve, calls } = fakeResolve();
+    const { editor, docs } = setup({ blocks: [linkPara('p', SITE)] }, { linkPreview: { resolve } });
+    await openMenu(user, 'p');
+    await user.click(screen.getByRole('menuitem', { name: 'Show as card' }));
+    await act(async () => calls[0].settle({ title: 'Old' }));
+    await openMenu(user, 'p');
+    await user.click(screen.getByRole('menuitem', { name: 'Refresh preview' }));
+    fireEvent.keyDown(editor, { key: 'z', code: 'KeyZ', ctrlKey: true });
+    expect(docs.at(-1)!.blocks[0].type).toBe('paragraph');
+    expect(calls[1].signal.aborted).toBe(true);
+    const n = docs.length;
+    await act(async () => calls[1].settle({ title: 'New' }));
+    expect(docs).toHaveLength(n);
+    fireEvent.keyDown(editor, { key: 'y', code: 'KeyY', ctrlKey: true });
+    expect(docs.at(-1)!.blocks[0]).toMatchObject({ type: 'linkCard', title: 'Old' });
+  });
+
+  it('editing the link text while pending cancels the request (same href)', async () => {
+    const user = userEvent.setup();
+    const { resolve, calls } = fakeResolve();
+    const { docs, replace } = setup(
+      { blocks: [linkPara('p', SITE, 'post')] },
+      { linkPreview: { resolve } },
+    );
+    await openMenu(user, 'p');
+    await user.click(screen.getByRole('menuitem', { name: 'Show as card' }));
+    replace({ blocks: [linkPara('p', SITE, 'posts')] });
+    expect(calls[0].signal.aborted).toBe(true);
+    await act(async () => calls[0].settle({ title: 'T' }));
+    expect(docs).toHaveLength(0);
+  });
+
+  it('a cancelled request clears the live region, so the next one is announced again', async () => {
+    const user = userEvent.setup();
+    const { resolve } = fakeResolve();
+    const { replace } = setup({ blocks: [linkPara('p', SITE)] }, { linkPreview: { resolve } });
+    await openMenu(user, 'p');
+    await user.click(screen.getByRole('menuitem', { name: 'Show as card' }));
+    await waitFor(() => expect(status()).toHaveTextContent('Loading preview…'));
+    replace({ blocks: [para('x', ''), linkPara('q', SITE)] }); // p deleted
+    await waitFor(() => expect(status()).toHaveTextContent(/^$/));
+    await openMenu(user, 'q');
+    await user.click(screen.getByRole('menuitem', { name: 'Show as card' }));
+    await waitFor(() => expect(status()).toHaveTextContent('Loading preview…'));
+  });
+
+  it('two concurrent requests stay "loading" until both settle', async () => {
+    const user = userEvent.setup();
+    const { resolve, calls } = fakeResolve();
+    setup({ blocks: [linkPara('p', SITE), linkPara('q', SITE)] }, { linkPreview: { resolve } });
+    await openMenu(user, 'p');
+    await user.click(screen.getByRole('menuitem', { name: 'Show as card' }));
+    await openMenu(user, 'q');
+    await user.click(screen.getByRole('menuitem', { name: 'Show as card' }));
+    await act(async () => calls[0].settle({ title: 'A' }));
+    await new Promise((r) => setTimeout(r, 80)); // past the region's announce delay
+    expect(status()).toHaveTextContent('Loading preview…');
+    await act(async () => calls[1].settle({ title: 'B' }));
+    await waitFor(() => expect(status()).toHaveTextContent(/^$/));
+  });
+
+  it('dropping linkPreview while requests are pending aborts them', async () => {
+    const user = userEvent.setup();
+    const { resolve, calls } = fakeResolve();
+    const { docs, reprops } = setup(
+      { blocks: [linkPara('p', SITE)] },
+      { linkPreview: { resolve } },
+    );
+    await openMenu(user, 'p');
+    await user.click(screen.getByRole('menuitem', { name: 'Show as card' }));
+    reprops({ linkPreview: undefined });
+    expect(calls[0].signal.aborted).toBe(true);
+    await act(async () => calls[0].settle({ title: 'T' }));
+    expect(docs).toHaveLength(0);
+  });
+
+  it('the live region is mounted without the editor shell too', () => {
+    setup({ blocks: [linkPara('p', SITE)] }, { blockControls: false, linkPreview: fakeResolve() });
+    expect(status()).not.toBeNull();
+  });
+
   it('with neither feature, a link paragraph offers no conversions and pasted cards/embeds degrade', async () => {
     const user = userEvent.setup();
     const { editor, docs } = setup({ blocks: [linkPara('p', YT)] });
@@ -301,7 +394,9 @@ describe('RichTextEditor cards and embeds as void blocks', () => {
       expect(realReadSelection(editor)?.focus).toEqual({ blockId: id, offset: 0 });
       caretAt(editor, Array.from(editor.childNodes).indexOf(fig) + 1);
       expect(fireEvent.keyDown(editor, { key: 'ArrowUp' })).toBe(true);
-      expect(realReadSelection(editor)?.focus.blockId).toMatch(/^(k|e|b)$/);
+      // Root caret right after the figure: the figure is the nearest void, so 'e' for
+      // both (after the card the next node IS the embed figure; after the embed, it is).
+      expect(realReadSelection(editor)?.focus).toEqual({ blockId: 'e', offset: 0 });
     }
     expect(docs).toHaveLength(0);
   });
@@ -316,6 +411,15 @@ describe('RichTextEditor cards and embeds as void blocks', () => {
     caretAt(fig, fig.childNodes.length);
     expect(fireEvent.keyDown(editor, { key: 'Backspace' })).toBe(false);
     expect(docs.at(-1)!.blocks.map((b) => b.id)).toEqual(['a', 'e', 'b']);
+  });
+
+  it('an embed that renders as a plain link (provider not allowed) offers no Configure', async () => {
+    const user = userEvent.setup();
+    setup(voids, { embeds: { providers: [embedProviders.vimeo] } });
+    expect(block('e').querySelector('[data-embed-box]')).toBeNull();
+    await openMenu(user, 'e');
+    expect(screen.getByRole('menuitem', { name: 'Show as link' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Configure' })).toBeNull();
   });
 
   it('an embed shows the resize handle on hover and the align controls via Configure', async () => {
