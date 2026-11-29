@@ -1177,12 +1177,17 @@ describe('TreeView rowActions', () => {
     await waitFor(() => expect(screen.getByRole('menu')).toHaveFocus());
   });
 
-  it('a right-click inside the open menu does not re-anchor it', () => {
+  it('a right-click inside the open menu does nothing (no re-anchor, no native menu)', () => {
     render(<Harness rowActions={actions} />);
     fireEvent.contextMenu(row('Company'), { clientX: 5, clientY: 5 });
-    // Not handled by the row (React bubbles through the portal): the row would preventDefault and re-anchor.
-    expect(fireEvent.contextMenu(screen.getAllByRole('menuitem')[0])).toBe(true);
-    expect(screen.getByRole('menu')).toBeInTheDocument();
+    const menu = screen.getByRole('menu');
+    const before = menu.getAttribute('style');
+    // Cancelled (no native browser menu stacked over ours) and never reaches the row (no re-anchor).
+    expect(
+      fireEvent.contextMenu(screen.getAllByRole('menuitem')[0], { clientX: 200, clientY: 200 }),
+    ).toBe(false);
+    expect(screen.getByRole('menu')).toBe(menu);
+    expect(menu.getAttribute('style')).toBe(before);
   });
 
   it('ignores contextmenu during a touch press or a drag on a movable row (Android long press)', () => {

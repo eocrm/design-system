@@ -625,7 +625,12 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
               className={styles.actions}
               aria-hidden="true"
               onPointerDown={(e) => e.stopPropagation()}
-              onContextMenu={(e) => e.stopPropagation()}
+              onContextMenu={(e) => {
+                // A right-click inside our open menu (or on its buttons) does nothing: no re-anchor,
+                // and no native browser menu stacked over ours.
+                e.stopPropagation();
+                e.preventDefault();
+              }}
               // Own buttons only: the portaled menu's events bubble here through React too.
               onMouseDown={(e) => {
                 if (e.currentTarget.contains(e.target as Node)) e.preventDefault();
