@@ -24,7 +24,7 @@ import {
   toEmbed,
   toLink,
 } from './commands';
-import { embedProviders } from '../RichText/engine/embed';
+import { embedProviders } from '../RichText/engine/embedProviders';
 import { createBlock } from '../RichText/engine/model';
 import { MAX_CONTAINER_DEPTH } from '../RichText/engine/containers';
 import type { RichDoc, Range, Inline } from '../RichText/engine/model';

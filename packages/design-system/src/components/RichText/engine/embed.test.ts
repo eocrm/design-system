@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
-  embedProviders as P,
   clampAspectRatio,
   findProvider,
   createEmbed,
   resolveEmbed,
   type EmbedProvider,
 } from './embed';
+import { embedProviders as P } from './embedProviders';
 
 const all = Object.values(P);
 const embedUrlOf = (p: EmbedProvider, href: string) => {

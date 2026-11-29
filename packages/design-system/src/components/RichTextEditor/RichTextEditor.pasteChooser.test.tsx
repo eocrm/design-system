@@ -8,7 +8,7 @@ import { RichTextEditor, type RichTextEditorProps } from './RichTextEditor';
 import { I18nProvider } from '../../i18n';
 import { Modal } from '../Modal';
 import { createBlock, type Block, type RichDoc } from '../RichText/engine/model';
-import { embedProviders } from '../RichText/engine/embed';
+import { embedProviders } from '../RichText/engine/embedProviders';
 import type { LinkPreviewData } from '../RichText/engine/linkCard';
 
 // `youtu.be/abc` in the brief: the youtube provider only matches an 11-char video id.

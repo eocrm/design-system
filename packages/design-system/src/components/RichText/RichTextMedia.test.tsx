@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { I18nProvider } from '../../i18n';
 import { RichText } from './RichText';
 import { renderDoc } from './engine/renderDoc';
-import { embedProviders } from './engine/embed';
+import { embedProviders } from './engine/embedProviders';
 import type { Block, RichDoc } from './engine/model';
 
 const doc = (b: Partial<Block>): RichDoc => ({

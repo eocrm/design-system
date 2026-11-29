@@ -7,7 +7,7 @@ import { vi } from 'vitest';
 import { RichTextEditor, type RichTextEditorProps } from './RichTextEditor';
 import { I18nProvider } from '../../i18n';
 import type { RichDoc } from '../RichText/engine/model';
-import { embedProviders } from '../RichText/engine/embed';
+import { embedProviders } from '../RichText/engine/embedProviders';
 import type { LinkPreviewData } from '../RichText/engine/linkCard';
 
 vi.mock('./selection', async () => {

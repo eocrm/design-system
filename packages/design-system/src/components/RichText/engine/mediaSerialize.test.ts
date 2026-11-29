@@ -4,7 +4,8 @@ import { toMarkdown } from './toMarkdown';
 import { fromHtml } from './fromHtml';
 import { degradeMedia } from './media';
 import { createLinkCard, linkParagraph } from './linkCard';
-import { createEmbed, embedProviders } from './embed';
+import { createEmbed } from './embed';
+import { embedProviders } from './embedProviders';
 import { createBlock } from './model';
 import type { Block, RichDoc } from './model';
 
