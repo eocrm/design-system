@@ -122,5 +122,5 @@ When NOT to use: plain text → `Text`. For editing → `<RichTextEditor>`. The 
 - ❌ Driving a toggle's open state from app state or writing it into `defaultOpen` on click — it is the viewer's own view state (native `<details>`).
 - ❌ Wrapping `<RichText>` in your own `overflow-x: auto` box to tame wide tables — each table already scrolls in its own region; an outer scroller scrolls the whole document sideways instead.
 - ❌ A delegated `onClick` on the `<RichText>` root to open images — mouse/touch only: the `<img>` isn't focusable, has no button role and leaves nothing to return focus to. Use `onImageActivate`.
-- ❌ Putting an iframe URL in the document or expecting `<RichText>` to embed without `embeds` - an embed block with no matching allowed provider shows as a plain link.
-- ❌ Passing untrusted provider definitions in `embeds` - their `sandbox` / `allow` are applied as given.
+- ❌ Putting an iframe URL in the document or expecting `<RichText>` to embed without `embeds` — an embed block with no matching allowed provider shows as a plain link.
+- ❌ Passing untrusted provider definitions in `embeds` — their `sandbox` / `allow` are applied as given.

@@ -147,8 +147,6 @@ function ImageLightboxExample({ doc, testId }: { doc: RichDoc; testId?: string }
   );
 }
 
-// A consumer-supplied resolver: links pointing at an in-space task URL render as
-// a task chip; everything else falls back to a normal <a>.
 const cardImage = new URL(sampleSrc, window.location.href).href;
 const CARD_EMBED_DOC: RichDoc = {
   blocks: [
@@ -191,6 +189,8 @@ const allProviders = [
 const embeds: EmbedsConfig = { providers: allProviders };
 const privateEmbeds: EmbedsConfig = { providers: allProviders, privacy: true };
 
+// A consumer-supplied resolver: links pointing at an in-space task URL render as
+// a task chip; everything else falls back to a normal <a>.
 const TASK_RE = /^https?:\/\/app\.eocrm\/task\/(\d+)/i;
 const renderLink: RenderLink = ({ href }, fallback) => {
   const m = TASK_RE.exec(href);

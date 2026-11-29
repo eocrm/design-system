@@ -25,7 +25,7 @@ dist-ssr
 .worktrees/
 
 # Playwright
-/test-results/
+test-results/
 /playwright-report/
 /blob-report/
 /.playwright/
