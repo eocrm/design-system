@@ -4940,7 +4940,7 @@
           "type": "string | number | bigint | boolean | ReactElement<unknown, string | JSXElementConstructor<any>> | Iterable<ReactNode> | ReactPortal | Promise<AwaitedReactNode> | null",
           "required": false,
           "default": "",
-          "description": "Tile controls (e.g. preview / download / delete icon buttons). With\n`captionPlacement=\"overlay\"` they sit in a centered bottom bar over a scrim;\nwith `\"below\"` they sit in a top-right cluster over the media. Either way they\nfollow `revealOn`. Clicks and keydowns on the controls inside don't bubble to the tile (in overlay placement a click on the bar's empty scrim still does; the below-placement chip swallows all clicks), so a\ntile `onClick` (e.g. open preview) never fires from an action."
+          "description": "Tile controls (e.g. preview / download / delete icon buttons). With\n`captionPlacement=\"overlay\"` they sit in a centered bottom bar over a scrim;\nwith `\"below\"` they sit in a top-right cluster over the media. Either way they\nfollow `revealOn`. Clicks and keydowns (except Tab) on the controls inside don't bubble to the tile (in overlay placement a click on the bar's empty scrim still does; the below-placement chip swallows all clicks), so a\ntile `onClick` (e.g. open preview) never fires from an action."
         },
         {
           "name": "captionPlacement",
@@ -4975,7 +4975,7 @@
           "type": "boolean",
           "required": false,
           "default": "",
-          "description": "Render a selection checkbox top-left over the media. Default `false`.\nOnly the checkbox toggles selection — clicking the tile does not (so a tile\n`onClick`, e.g. open preview, keeps working; checkbox clicks and keys don't bubble to it).\nWith `revealOn=\"focus\"` an unselected checkbox is hidden and ignores the\npointer until focus-within, so mouse users can't reach it — pair\n`selectable` with `'hover'` or `'visible'`."
+          "description": "Render a selection checkbox top-left over the media. Default `false`.\nOnly the checkbox toggles selection — clicking the tile does not (so a tile\n`onClick`, e.g. open preview, keeps working; checkbox clicks and keys other than Tab don't bubble to it).\nWith `revealOn=\"focus\"` an unselected checkbox is hidden and ignores the\npointer until focus-within, so mouse users can't reach it — pair\n`selectable` with `'hover'` or `'visible'`."
         },
         {
           "name": "selected",
@@ -6229,6 +6229,13 @@
           "required": false,
           "default": "",
           "description": "Turn typed and pasted URLs into links automatically. While typing, a URL is\nlinked when you type a space after it; on paste, plain-text URLs are linked\n(a single bare URL pasted over a selection links the selection). Default\n`true`. Set `false` to disable both the type rule and paste autolinking (the\n⌘/Ctrl+K link tool still works). The href is sanitized — only safe schemes\n(http/https/`www.`) become links. With `false`, pasting a lone URL into an empty\nparagraph offers no Link / Card / Embed chooser and runs no `pasteDefault`\nconversion (`linkPreview` / `embeds`): the URL is pasted as plain text."
+        },
+        {
+          "name": "pasteMarkdown",
+          "type": "boolean | \"auto\"",
+          "required": false,
+          "default": "false",
+          "description": "Convert pasted Markdown source (e.g. an answer copied from ChatGPT or Claude) into\nformatting. Only plain-text pastes — HTML on the clipboard takes the rich-paste path.\n- `false` (default): paste text literally.\n- `'auto'`: convert only text that clearly is Markdown — at least 2 lines and either a\n  complete fenced code block or at least 2 lines starting with a block marker (heading,\n  list or task item, quote, `|…|` table row). Recommended for most editors.\n- `true`: parse every plain-text paste as Markdown.\n\nThe literal text lands first, then the conversion as its own undo step (`onEdit` kind\n`'other'`): one ⌘Z gives back the source. Never converts into a code block, a lone URL,\nor Shift+⌘/Ctrl+V (\"paste as plain text\"). Converted blocks follow the same gating as\nother pasted content (`blocks`, `linkPreview`, `embeds`)."
         },
         {
           "name": "renderLink",

@@ -72,6 +72,8 @@ import {
 } from './slashItems';
 import type { MentionItem, MentionsConfig } from './mentions';
 import { fromHtml } from '../RichText/engine/fromHtml';
+import { fromMarkdown } from '../RichText/engine/fromMarkdown';
+import { looksLikeMarkdown } from '../RichText/engine/looksLikeMarkdown';
 import { toHtml } from '../RichText/engine/toHtml';
 import { hasMark, withMark, withoutMark } from '../RichText/engine/marks';
 import { useTranslation } from '../../i18n';
@@ -476,6 +478,22 @@ export interface RichTextEditorProps extends Omit<
    */
   autolink?: boolean;
   /**
+   * Convert pasted Markdown source (e.g. an answer copied from ChatGPT or Claude) into
+   * formatting. Only plain-text pastes — HTML on the clipboard takes the rich-paste path.
+   * - `false` (default): paste text literally.
+   * - `'auto'`: convert only text that clearly is Markdown — at least 2 lines and either a
+   *   complete fenced code block or at least 2 lines starting with a block marker (heading,
+   *   list or task item, quote, `|…|` table row). Recommended for most editors.
+   * - `true`: parse every plain-text paste as Markdown.
+   *
+   * The literal text lands first, then the conversion as its own undo step (`onEdit` kind
+   * `'other'`): one ⌘Z gives back the source. Never converts into a code block, a lone URL,
+   * or Shift+⌘/Ctrl+V ("paste as plain text"). Converted blocks follow the same gating as
+   * other pasted content (`blocks`, `linkPreview`, `embeds`).
+   * @default false
+   */
+  pasteMarkdown?: boolean | 'auto';
+  /**
    * Substitute how a link renders. Called per link with `{ href, text }` and the
    * default `<a>`; return your own node (e.g. a task/member chip) or the
    * `defaultNode` to keep the standard anchor. A custom node renders as a
@@ -648,6 +666,30 @@ type Enabled = Parameters<typeof degradeContainers>[1] & { linkCard?: boolean; e
 const degradePasted = (doc: RichDoc, enabled: Enabled) =>
   degradeMedia(degradeContainers(doc, enabled), { ...enabled, linkCard: false });
 
+/**
+ * Markdown pasted into an empty paragraph: its first block keeps its own type (`# Title`
+ * lands a heading), which insertFragment's merge into the caret block would drop.
+ */
+function adoptFirstType<R extends { doc: RichDoc }>(
+  at: { doc: RichDoc; range: RichRange },
+  fragment: RichDoc,
+  result: R,
+): R {
+  const target = at.doc.blocks.find((b) => b.id === at.range.anchor.blockId);
+  const { id: _id, parent: _p, cell: _c, inlines: _i, ...first } = fragment.blocks[0];
+  if (
+    !isCollapsed(at.range) ||
+    target?.type !== 'paragraph' ||
+    blockLength(target) !== 0 ||
+    first.type === 'paragraph' ||
+    isVoidBlock(fragment.blocks[0]) ||
+    isContainer(fragment.blocks[0])
+  )
+    return result;
+  const blocks = result.doc.blocks.map((b) => (b.id === target.id ? { ...b, ...first } : b));
+  return { ...result, doc: { blocks } };
+}
+
 /** One empty TEXT block — a lone void (card, embed, image, divider) has length 0 but is content. */
 function isEmptyDoc(doc: RichDoc): boolean {
   const b = doc.blocks[0];
@@ -819,6 +861,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       mentions,
       slashMenu = false,
       autolink = true,
+      pasteMarkdown = false,
       renderLink,
       renderMention,
       imageMaxHeight,
@@ -903,6 +946,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       readOnly,
       enabled,
       autolink,
+      pasteMarkdown,
       renderLink,
       upload,
       embeds,
@@ -913,10 +957,13 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       readOnly,
       enabled,
       autolink,
+      pasteMarkdown,
       renderLink,
       upload,
       embeds,
     };
+    // Set by a Shift+⌘/Ctrl+V keydown: the paste that follows stays literal.
+    const plainPasteRef = useRef(false);
     // The synchronous "live" doc — the doc the parent has taken, possibly ahead of
     // the last render's `value`, so several async upload settles chain off each
     // other's result instead of all reading a stale `value` (which would make the
@@ -2132,6 +2179,48 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           return;
         }
         const plainText = e.clipboardData?.getData('text/plain');
+        // Markdown paste (`pasteMarkdown`): the literal text first, then the conversion as
+        // its own 'other' step, so one ⌘Z gives back the source. Never for Shift+⌘V, a lone
+        // URL (the autolink / chooser paths) or into a code block.
+        const md = latest.current.pasteMarkdown;
+        const literal = plainPasteRef.current;
+        plainPasteRef.current = false;
+        if (
+          md &&
+          !literal &&
+          plainText?.trim() &&
+          !isHttpUrl(plainText.trim()) &&
+          (md === true || looksLikeMarkdown(plainText))
+        ) {
+          const at = target();
+          const inCode =
+            at &&
+            [at.range.anchor.blockId, at.range.focus.blockId].some(
+              (id) => at.doc.blocks.find((b) => b.id === id)?.type === 'code_block',
+            );
+          const fragment = degradePasted(fromMarkdown(plainText), latest.current.enabled);
+          const only = fragment.blocks.length === 1 ? fragment.blocks[0] : null;
+          // Plain paragraph: nothing to convert, paste as before.
+          const noop = only?.type === 'paragraph' && only.inlines.every((r) => !r.marks.length);
+          const typed =
+            at && !inCode && !noop && !isEmptyDoc(fragment)
+              ? applyInput(at.doc, at.range, 'insertFromPaste', plainText)
+              : null;
+          if (at && typed) {
+            e.preventDefault();
+            commit(typed, 'other');
+            // A parent that refused the literal text gets no conversion either.
+            if (latest.current.value !== at.doc)
+              commit(
+                adoptFirstType(at, fragment, insertFragment(at.doc, at.range, fragment)),
+                'other',
+                {
+                  ownStep: true,
+                },
+              );
+            return;
+          }
+        }
         // Plain text into an empty container: the native path has no model point
         // there, so insert it here.
         if (plainText && !readSelection(root)) {
@@ -2202,8 +2291,17 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         e.preventDefault();
         commit(insertFragment(latest.current.value, range, fragment));
       };
+      // Shift+⌘/Ctrl+V ("paste as plain text") stays literal: the keydown before the paste
+      // flags it; any other key clears it.
+      const onKeyDown = (e: KeyboardEvent) => {
+        plainPasteRef.current = (e.metaKey || e.ctrlKey) && e.shiftKey && isLetterKey(e, 'v');
+      };
+      root.addEventListener('keydown', onKeyDown);
       root.addEventListener('paste', onPaste);
-      return () => root.removeEventListener('paste', onPaste);
+      return () => {
+        root.removeEventListener('keydown', onKeyDown);
+        root.removeEventListener('paste', onPaste);
+      };
     }, [commit]);
 
     // Copy / cut: the clipboard gets the selected slice of the MODEL (toHtml + plain

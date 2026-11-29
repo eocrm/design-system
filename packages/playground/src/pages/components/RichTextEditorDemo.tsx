@@ -14,6 +14,7 @@ import {
   Stack,
   Cluster,
   Button,
+  CodeBlock,
   type RichDoc,
   type LinkPreviewData,
   type RichRange,
@@ -128,6 +129,24 @@ function DemoEditor({ init, ...props }: DemoEditorProps) {
   const [doc, setDoc] = useState<RichDoc>(init);
   return <RichTextEditor value={doc} onChange={setDoc} {...props} />;
 }
+
+const PASTE_MD = `## Rollout plan
+
+The new importer ships behind a **feature flag**. See [the runbook](https://example.com/runbook).
+
+1. Enable it for *internal* tenants
+2. Watch the \`import_errors\` dashboard
+3. Roll out to everyone
+
+- [x] Write the migration
+- [ ] Announce in #releases
+
+> Rollback is one flag flip.
+
+\`\`\`bash
+npm run import -- --dry-run
+\`\`\`
+`;
 
 const WIKI_MD = `# Deploying the billing service
 
@@ -693,6 +712,36 @@ export function Demo() {
           toolbar
           placeholder="Paste rich HTML here…"
         />
+      </Example>
+
+      <Example
+        title='Paste Markdown (pasteMarkdown="auto")'
+        description="Copy the sample (an answer as ChatGPT or Claude would give it) and paste it into the editor: it lands formatted. 'auto' converts only text that clearly is Markdown (2+ lines with a complete code fence or 2+ block-marker lines); one line or prose with a stray * stays literal. ⌘/Ctrl+Z once gives back the literal source, twice removes it. Shift+⌘/Ctrl+V pastes literally; pastes into a code block never convert."
+        code={`import { useState } from 'react';
+import { RichTextEditor, docFromText, type RichDoc } from '@eocrm/design-system';
+
+export function Demo() {
+  const [doc, setDoc] = useState<RichDoc>(docFromText(''));
+  return (
+    <RichTextEditor
+      value={doc}
+      onChange={setDoc}
+      toolbar
+      pasteMarkdown="auto"
+      placeholder="Paste Markdown here…"
+    />
+  );
+}`}
+      >
+        <Stack gap="sm">
+          <CodeBlock title="Sample Markdown" language="markdown" code={PASTE_MD} />
+          <DemoEditor
+            init={() => docFromText('')}
+            toolbar
+            pasteMarkdown="auto"
+            placeholder="Paste Markdown here…"
+          />
+        </Stack>
       </Example>
 
       <Example
