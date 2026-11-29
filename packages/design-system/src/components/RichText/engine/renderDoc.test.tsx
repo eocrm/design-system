@@ -832,10 +832,10 @@ describe('renderDoc — wave 2 blocks (DS-99/101/104)', () => {
       ],
     };
     expect(html(doc)).toBe(
-      '<p>a <strong><code>x</code></strong></p><ul><li>b</li><li>o</li></ul><h2>H</h2>',
+      '<p>a <strong><code>x</code></strong></p><ul><li>b</li></ul><ol><li>o</li></ol><h2>H</h2>',
     );
     expect(render(<>{renderDoc(doc, { editable: true })}</>).container.innerHTML).toBe(
-      '<p data-block-id="p1">a <strong><code>x</code></strong></p><ul><li data-block-id="l1">b</li><li data-block-id="l2">o</li></ul><h2 data-block-id="h1">H</h2>',
+      '<p data-block-id="p1">a <strong><code>x</code></strong></p><ul><li data-block-id="l1">b</li></ul><ol><li data-block-id="l2">o</li></ol><h2 data-block-id="h1">H</h2>',
     );
   });
 
@@ -1354,5 +1354,20 @@ describe('renderDoc — tables (DS-97)', () => {
     expect(wrap).toMatch(/max-inline-size: 100%;/);
     expect(wrap).toMatch(/contain: inline-size;/);
     expect(scss).toMatch(/:where\(\[data-table-scroll\]\):focus-visible \{\s*@include focus-ring/);
+  });
+});
+
+describe('renderDoc — list type boundaries (DS-107)', () => {
+  it('closes the list on a bullet/ordered switch at the same depth', () => {
+    const doc: RichDoc = {
+      blocks: [
+        createBlock('ordered_item', 'a', { id: 'a', depth: 0 }),
+        createBlock('bullet_item', 'b', { id: 'b', depth: 0 }),
+      ],
+    };
+    const { container } = render(<>{renderDoc(doc)}</>);
+    expect(container.querySelectorAll('ol')).toHaveLength(1);
+    expect(container.querySelectorAll('ul')).toHaveLength(1);
+    expect(container.querySelector('ol')!.textContent).toBe('a');
   });
 });

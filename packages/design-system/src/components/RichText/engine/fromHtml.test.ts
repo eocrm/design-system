@@ -430,3 +430,32 @@ describe('pre-push r3: <b/> in a Markdown summary', () => {
     expect(marks('after')).toEqual([]);
   });
 });
+
+describe('list type round trip (DS-107)', () => {
+  it.each([
+    [
+      [
+        ['ordered_item', 0],
+        ['ordered_item', 1],
+        ['ordered_item', 2],
+        ['bullet_item', 0],
+      ],
+    ],
+    [
+      [
+        ['ordered_item', 0],
+        ['bullet_item', 1],
+        ['ordered_item', 1],
+      ],
+    ],
+  ] as const)('keeps every item type: %j', (spec) => {
+    const blocks = spec.map(([t, depth], i) => ({
+      id: `b${i}`,
+      type: t,
+      depth,
+      inlines: [{ text: `i${i}`, marks: [] }],
+    })) as import('./model').Block[];
+    const back = fromHtml(toHtml({ blocks })).blocks;
+    expect(back.map((b) => [b.type, b.depth])).toEqual(spec.map((s) => [s[0], s[1]]));
+  });
+});

@@ -45,3 +45,24 @@ describe('fromMarkdown', () => {
     expect(d.blocks[0].inlines[0].marks.map((m) => m.type)).toEqual(['link']);
   });
 });
+
+describe('fromMarkdown — list type boundaries (DS-111)', () => {
+  const types = (md: string) => fromMarkdown(md).blocks.map((b) => b.type);
+  const B = 'bullet_item';
+  const O = 'ordered_item';
+  it.each([
+    ['with blank line', '- First bullet\n- Second bullet\n\n1. Numbered one\n2. Numbered two'],
+    ['without blank line', '- First bullet\n- Second bullet\n1. Numbered one\n2. Numbered two'],
+  ])('bullets then numbers stay separate (%s)', (_n, md) => {
+    expect(types(md)).toEqual([B, B, O, O]);
+  });
+  it('ordered list alone stays ordered', () => {
+    expect(types('1. a\n2. b')).toEqual([O, O]);
+  });
+  it('bullet char changes stay bullets', () => {
+    expect(types('- a\n* b\n+ c')).toEqual([B, B, B]);
+  });
+  it('1. vs 1) stay ordered', () => {
+    expect(types('1. a\n1) b')).toEqual([O, O]);
+  });
+});

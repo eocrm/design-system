@@ -97,8 +97,8 @@ function listHtml(blocks: Block[], start: number, end: number, eff: number[]): [
       i = next;
       continue;
     }
-    // A bullet/ordered ↔ checklist switch at the same depth closes this list.
-    if ((blocks[i].type === 'checklist_item') !== checklist) break;
+    // Any list-type switch (bullet / ordered / checklist) at the same depth closes this list.
+    if (blocks[i].type !== blocks[start].type) break;
     items.push(
       checklist
         ? `<li data-checked="${blocks[i].checked === true}"><input type="checkbox"${blocks[i].checked === true ? ' checked' : ''} disabled>${inlines(blocks[i])}</li>`
