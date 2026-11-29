@@ -25,9 +25,16 @@ const KEY_VALUE = /^\s*[\p{L}\p{N}_"'.-]+:(?:\s|$)/u;
 // A `-` / `*` / `N.` list item at column 0: never a code signal (`1. Установить пакет;`).
 // `+ ` items (rare in LLM answers) are always checked, and the exemption lapses when the
 // paste has both `- ` and `+ ` lines (a headerless diff).
+// Indented `-` / `*` / `N.` items share the exemption once a column-0 list has started.
 const TOP_ITEM = /^(?:[-*]|\d+[.)]) /;
+const ANY_ITEM = /^\s*(?:[-*]|\d+[.)]) /;
+// A `key:` line with no value (`Pros:`), a label, not data, over 2+ column-0 items.
+const EMPTY_VALUE = /:\s*$/;
 // Inline signals: `**bold**`, a `code` span, a `[text](url)` link.
 const INLINE = [/\*\*[^*\s](?:[^*\n]*[^*\s])?\*\*/, /`[^`\n]+`/, /\[[^\]\n]+\]\([^)\s]+\)/];
+
+const isBlockStart = (l: string) =>
+  HEADING_OR_QUOTE.test(l) || LIST_ITEM.test(l) || TABLE_ROW.test(l) || FENCE.test(l);
 
 /**
  * Whether `text` clearly is Markdown: at least 2 lines, no strong code signal outside
@@ -55,15 +62,27 @@ export function looksLikeMarkdown(text: string): boolean {
     outside.push(lines[i]);
   }
   const diff = outside.some((l) => l.startsWith('- ')) && outside.some((l) => l.startsWith('+ '));
-  const prose = diff ? outside : outside.filter((l) => !TOP_ITEM.test(l));
+  // Lines that are not list items (see TOP_ITEM): the ones checked for code signals.
+  const prose: string[] = [];
+  let listed = false;
+  for (const l of outside) {
+    if (TOP_ITEM.test(l)) listed = true;
+    else if (!(listed && ANY_ITEM.test(l)) && l.trim()) listed = false;
+    if (diff || !(listed && ANY_ITEM.test(l))) prose.push(l);
+  }
   if (prose.some((l) => CODE_LINE.some((re) => re.test(l)))) return false;
-  const filled = prose.filter((l) => l.trim());
+  const labels = outside.filter((l) => TOP_ITEM.test(l)).length >= 2;
+  const filled = prose.filter((l) => l.trim() && !(labels && EMPTY_VALUE.test(l)));
   const keyValues = filled.filter((l) => KEY_VALUE.test(l)).length;
   if (keyValues >= 2 && keyValues * 2 > filled.length) return false;
   if (fenced) return true;
   let markers = 0;
   let inList = false;
-  for (const l of outside) {
+  for (const [k, l] of outside.entries()) {
+    // `# ` counts only before a blank line, a block marker or the end: a shell comment
+    // sits right above its command.
+    const next = outside[k + 1];
+    if (l.startsWith('# ') && next !== undefined && next.trim() && !isBlockStart(next)) continue;
     const item = LIST_ITEM.exec(l);
     if (item && (item[1] === '' || inList)) inList = true;
     else if (!item && !l.trim()) continue;

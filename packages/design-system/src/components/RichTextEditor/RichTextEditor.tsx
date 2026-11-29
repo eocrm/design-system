@@ -497,9 +497,9 @@ export interface RichTextEditorProps extends Omit<
    *
    * The literal text lands first, then the conversion as its own undo step (`onEdit` kind
    * `'other'`): one ⌘Z gives back the source. Each paragraph line stays its own paragraph;
-   * bare URLs autolink unless `autolink={false}`. The parser chunk is fetched on mount; a
-   * paste before it arrives converts later unless the doc or caret moved or the editor
-   * unmounted (with `history="external"`, a `value` rebuilt with a new identity counts as
+   * bare URLs autolink unless `autolink={false}`. The parser chunk is fetched on mount (a
+   * failed load retries on the next mount or paste); a paste before it arrives converts
+   * later unless the doc or caret moved or the editor unmounted (with `history="external"`, a `value` rebuilt with a new identity counts as
    * moved). Never converts into a code block, a lone URL, or Shift+⌘/Ctrl+V (the context
    * menu's "Paste as plain text" still converts). Converted blocks follow the same gating
    * as other pasted content (`blocks`, `linkPreview`, `embeds`).
@@ -681,10 +681,11 @@ const degradePasted = (doc: RichDoc, enabled: Enabled) =>
 
 // The `pasteMarkdown` converter (Markdown parser) is reached ONLY through this dynamic
 // import, so it lands in its own chunk (pasteMarkdown.test.ts guards it). Module-level:
-// one import per session; a rejected chunk resolves to null and pastes stay literal.
+// one import per session. A rejected chunk resolves to null (that paste stays literal)
+// and resets the loader, so the next mount or paste retries.
 type MarkdownModule = typeof import('./pasteMarkdown');
 let markdownLoading: Promise<MarkdownModule | null> | undefined;
-let markdownModule: MarkdownModule | null | undefined;
+let markdownModule: MarkdownModule | undefined;
 function sameRange(a: RichRange, b: RichRange): boolean {
   const eq = (p: RichRange['anchor'], q: RichRange['anchor']) =>
     p.blockId === q.blockId && p.offset === q.offset;
@@ -693,7 +694,10 @@ function sameRange(a: RichRange, b: RichRange): boolean {
 function loadMarkdown(): Promise<MarkdownModule | null> {
   markdownLoading ??= import('./pasteMarkdown').then(
     (m) => (markdownModule = m),
-    () => (markdownModule = null),
+    () => {
+      markdownLoading = undefined;
+      return null;
+    },
   );
   return markdownLoading;
 }
@@ -2081,6 +2085,9 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       const root = rootRef.current;
       if (!root) return;
       const onPaste = (e: ClipboardEvent) => {
+        // Shift+⌘/Ctrl+V's flag holds for this paste only, whatever path takes it.
+        const literal = plainPasteRef.current;
+        plainPasteRef.current = false;
         if (latest.current.readOnly) return;
         // An all-void doc may hold no DOM selection (DS-114): park the caret first so every
         // path below (upload, chooser URL, HTML, plain text) has a model point.
@@ -2221,8 +2228,6 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         // its own 'other' step ('other' never coalesces), so one ⌘Z gives back the source. Never for Shift+⌘V, a lone
         // URL (the autolink / chooser paths) or into a code block.
         const md = latest.current.pasteMarkdown;
-        const literal = plainPasteRef.current;
-        plainPasteRef.current = false;
         if (
           md &&
           !literal &&
@@ -2250,12 +2255,19 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             const f = degradePasted(raw, latest.current.enabled);
             return plain || isEmptyDoc(f) ? null : f;
           };
-          // Preloaded on mount, so usually parsed now; null = the chunk failed (stay literal).
+          // Preloaded on mount, so usually parsed now (undefined = still loading).
           const mod = markdownModule;
           const now = mod ? parse(mod) : null;
+          // The literal step is what a plain paste lands: autolinked URLs included.
+          const runs = autolink ? linkifyRuns(plainText) : [];
+          const linked = runs.some((r) => r.marks.some((m) => m.type === 'link'));
           const typed =
-            at && !inCode && mod !== null && (mod === undefined || now)
-              ? applyInput(at.doc, at.range, 'insertFromPaste', plainText)
+            at && !inCode && (!mod || now)
+              ? linked
+                ? insertFragment(at.doc, at.range, {
+                    blocks: [{ id: nextId(), type: 'paragraph', inlines: runs }],
+                  })
+                : applyInput(at.doc, at.range, 'insertFromPaste', plainText)
               : null;
           if (at && typed) {
             const before = latest.current.value;

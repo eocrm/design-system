@@ -91,6 +91,17 @@ describe('RichTextEditor pasteMarkdown', async () => {
     expect(text(last())).toEqual(['']);
   });
 
+  it('the literal step autolinks URLs, as a plain paste does', async () => {
+    const { editor, docs } = setup({ blocks: [p('a')] });
+    caretIn(editor, 'a');
+    await paste(editor, '- see https://example.com/a\n- two');
+    expect(docs).toHaveLength(2);
+    const link = (d: RichDoc) =>
+      d.blocks.some((b) => b.inlines.some((r) => r.marks.some((m) => m.type === 'link')));
+    expect(link(docs[0])).toBe(true);
+    expect(text(docs[0]).join('\n')).toContain('- see https://example.com/a');
+  });
+
   it("'auto' leaves non-Markdown text to the native path", async () => {
     const { editor, docs } = setup({ blocks: [p('a')] });
     caretIn(editor, 'a');

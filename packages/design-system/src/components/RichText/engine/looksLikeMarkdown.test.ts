@@ -29,7 +29,7 @@ describe('looksLikeMarkdown', () => {
     expect(looksLikeMarkdown('- one\n  - nested')).toBe(true);
     expect(looksLikeMarkdown('- [ ] todo\n- [x] done')).toBe(true);
     expect(looksLikeMarkdown('| a | b |\n|---|---|\n| 1 | 2 |')).toBe(true);
-    expect(looksLikeMarkdown('# Title\nbody\n###### Small')).toBe(true);
+    expect(looksLikeMarkdown('# Title\n\nbody\n###### Small')).toBe(true);
   });
 
   it('accepts Windows line endings', () => {
@@ -69,6 +69,18 @@ describe('looksLikeMarkdown', () => {
     expect(looksLikeMarkdown('### Контакт\n\n- Имя: Алиса\n- Почта: a@x.com')).toBe(true);
   });
 
+  it('accepts an H1 followed by a blank line, a list or the end', () => {
+    expect(looksLikeMarkdown('# Setup\n\nRun it.\n\n# Usage\n\nCall it.')).toBe(true);
+    expect(looksLikeMarkdown('# Steps\n- one\n- two')).toBe(true);
+    expect(looksLikeMarkdown('Intro\n# A\n\n# B')).toBe(true);
+  });
+
+  it('accepts empty-value labels over lists, and `;` in nested items', () => {
+    expect(looksLikeMarkdown('Pros:\n- a\n- b\nCons:\n- c')).toBe(true);
+    expect(looksLikeMarkdown('Summary: x\nSteps:\n1. a\n2. b')).toBe(true);
+    expect(looksLikeMarkdown('1. Шаг\n   - пункт;\n   - ещё;')).toBe(true);
+  });
+
   it('accepts a fenced block whose code has code signals', () => {
     expect(looksLikeMarkdown('Try:\n```js\nconst a = 1;\nif (a) {\n}\n```')).toBe(true);
   });
@@ -103,6 +115,8 @@ describe('looksLikeMarkdown', () => {
     headerlessDiff: '- const x = 1;\n+ const x = 2;',
     headerlessDiffCalls: '- foo(bar);\n- baz = 3;\n+ qux();',
     plusItems: '+ install;\n+ import;',
+    shellComments: '# install deps\nnpm install\n# build\nnpm run build',
+    jsdocSemicolons: '/**\n * @example\n * - foo();\n * - bar();\n */',
     js: 'function f() {\n  // - not a list\n  // - really\n  return 1;\n}',
   };
   it.each(Object.entries(literal))('rejects %s', (_name, text) => {
