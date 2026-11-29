@@ -159,4 +159,11 @@ describe('mdToHtml — line and paragraph separators never hang a block', () => 
   ])('%s', (_name, md, open) => {
     expect(mdToHtml(md)).toContain(open);
   });
+  // CommonMark: only \n and \r end a line, so U+2028 is content inside the block.
+  it('- a<U+2028>b is ONE list item holding the separator', () => {
+    expect(mdToHtml('- a\u2028b')).toBe('<ul><li>a\u2028b</li></ul>');
+  });
+  it('# a<U+2028>b is ONE heading holding the separator', () => {
+    expect(mdToHtml('# a\u2028b')).toBe('<h1>a\u2028b</h1>');
+  });
 });
