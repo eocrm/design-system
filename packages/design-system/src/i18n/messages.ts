@@ -1420,6 +1420,14 @@ export interface Messages {
     previewLoading: string;
     /** Live-region text when a link preview could not be resolved (the link stays). */
     previewFailed: string;
+    /** aria-label of the chooser shown after pasting a lone URL into an empty paragraph. */
+    pasteOptions: string;
+    /** Paste chooser item: keep the pasted URL as a link. */
+    pasteAsLink: string;
+    /** Paste chooser item: turn the pasted URL into a link preview card. */
+    pasteAsCard: string;
+    /** Paste chooser item: turn the pasted URL into a provider embed. */
+    pasteAsEmbed: string;
     /** "Configure" block-menu item label + config-popover aria-label. */
     attachmentConfigure: string;
     /** Alt-text field label. */

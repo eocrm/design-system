@@ -1,0 +1,308 @@
+// RichTextEditor.pasteChooser.test.tsx — the Link · Card · Embed chooser after pasting a
+// lone URL into an empty paragraph (DS-98/105): when it shows, focus and keys, dismissal,
+// conversion + undo steps, containers / cells, and `pasteDefault`.
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { RichTextEditor, type RichTextEditorProps } from './RichTextEditor';
+import { I18nProvider } from '../../i18n';
+import { createBlock, type Block, type RichDoc } from '../RichText/engine/model';
+import { embedProviders } from '../RichText/engine/embed';
+import type { LinkPreviewData } from '../RichText/engine/linkCard';
+
+// `youtu.be/abc` in the brief: the youtube provider only matches an 11-char video id.
+const YT = 'https://youtu.be/dQw4w9WgXcQ';
+const SITE = 'https://example.com/post';
+const embeds = { providers: [embedProviders.youtube] };
+const linkPreview = { resolve: () => new Promise<LinkPreviewData | null>(() => {}) };
+const both = { embeds, linkPreview };
+
+const p = (id: string, text = '', extra: Partial<Block> = {}): Block =>
+  createBlock('paragraph', text, { id, ...extra });
+
+function setup(initial: RichDoc, props: Partial<RichTextEditorProps> = {}) {
+  const docs: RichDoc[] = [];
+  let setDoc: (d: RichDoc) => void = () => {};
+  function Harness() {
+    const [doc, set] = useState(initial);
+    setDoc = set;
+    return (
+      <RichTextEditor
+        value={doc}
+        onChange={(d) => {
+          docs.push(d);
+          set(d);
+        }}
+        blocks={{ table: true, callout: true }}
+        {...props}
+      />
+    );
+  }
+  render(
+    <I18nProvider locale="en">
+      <Harness />
+    </I18nProvider>,
+  );
+  const editor = screen.getByRole('textbox');
+  return { editor, docs, last: () => docs.at(-1)!, replace: (d: RichDoc) => act(() => setDoc(d)) };
+}
+
+function caretAt(node: Node, offset = 0) {
+  const r = document.createRange();
+  r.setStart(node, offset);
+  act(() => {
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(r);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+}
+const blockEl = (editor: HTMLElement, id: string) =>
+  editor.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(id)}"]`)!;
+function caretIn(editor: HTMLElement, id: string, offset = 0) {
+  editor.focus();
+  const el = blockEl(editor, id);
+  caretAt(document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode() ?? el, offset);
+}
+function paste(editor: HTMLElement, plain: string, html = '') {
+  act(() => {
+    fireEvent.paste(editor, {
+      clipboardData: {
+        getData: (t: string) => (t === 'text/plain' ? plain : t === 'text/html' ? html : ''),
+        files: [],
+      },
+    });
+  });
+}
+const undo = (editor: HTMLElement) =>
+  act(() => {
+    fireEvent.keyDown(editor, { key: 'z', code: 'KeyZ', ctrlKey: true });
+  });
+function typeChar(editor: HTMLElement, data: string) {
+  const evt = new Event('beforeinput', { bubbles: true, cancelable: true });
+  Object.defineProperty(evt, 'inputType', { value: 'insertText' });
+  Object.defineProperty(evt, 'data', { value: data });
+  act(() => {
+    editor.dispatchEvent(evt);
+  });
+}
+const chooser = () => screen.queryByRole('toolbar', { name: 'Paste as' });
+const choices = () =>
+  Array.from(chooser()?.querySelectorAll('button') ?? []).map((b) => b.textContent);
+const linkOnly = (b: Block | undefined, href: string) =>
+  b?.type === 'paragraph' &&
+  b.inlines.length === 1 &&
+  b.inlines[0].marks.some((m) => m.type === 'link' && m.href === href);
+
+describe('RichTextEditor paste chooser', () => {
+  it('a lone URL into an empty paragraph: a link (one step), then a chooser that keeps focus in the editor', () => {
+    const { editor, last } = setup({ blocks: [p('a')] }, both);
+    caretIn(editor, 'a');
+    paste(editor, `  ${YT}\n`);
+    expect(linkOnly(last().blocks[0], YT)).toBe(true);
+    expect(choices()).toEqual(['Link', 'Card', 'Embed']);
+    expect(document.activeElement).toBe(editor);
+  });
+
+  it('offers only what applies, and no chooser when only "Link" would be left', () => {
+    const { editor } = setup({ blocks: [p('a'), p('b')] }, both);
+    caretIn(editor, 'a');
+    paste(editor, SITE); // no provider matches
+    expect(choices()).toEqual(['Link', 'Card']);
+    cleanupAndRender(() => setup({ blocks: [p('a')] }, { embeds }), YT, ['Link', 'Embed']);
+    cleanupAndRender(() => setup({ blocks: [p('a')] }, { embeds }), SITE, null);
+    cleanupAndRender(() => setup({ blocks: [p('a')] }), YT, null);
+    cleanupAndRender(
+      () =>
+        setup(
+          { blocks: [p('a')] },
+          { linkPreview: { ...linkPreview, pasteDefault: 'link' }, embeds },
+        ),
+      YT,
+      ['Link', 'Embed'],
+    );
+  });
+
+  it('is not shown for two URLs, a non-empty paragraph, or mailto:', () => {
+    const { editor, last } = setup({ blocks: [p('a'), p('b', 'hi')] }, both);
+    caretIn(editor, 'a');
+    paste(editor, `${YT} ${SITE}`);
+    expect(chooser()).toBeNull();
+    expect(last().blocks[0].inlines.some((r) => r.marks.length)).toBe(true); // still autolinked
+    caretIn(editor, 'b', 2);
+    paste(editor, YT);
+    expect(chooser()).toBeNull();
+    cleanupAndRender(() => setup({ blocks: [p('a')] }, both), 'mailto:x@example.com', null);
+  });
+
+  it('Alt+F10 focuses its first item; Escape closes it and returns focus to the paragraph', async () => {
+    const user = userEvent.setup();
+    const { editor } = setup({ blocks: [p('a')] }, both);
+    caretIn(editor, 'a');
+    paste(editor, YT);
+    act(() => {
+      fireEvent.keyDown(editor, { key: 'F10', altKey: true });
+    });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Link' }));
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Card' }));
+    await user.keyboard('{Escape}');
+    expect(chooser()).toBeNull();
+    expect(document.activeElement).toBe(editor);
+    expect(blockEl(editor, 'a').contains(document.getSelection()!.anchorNode)).toBe(true);
+  });
+
+  it('choosing Embed is its own undo step: undo → link, undo → empty', async () => {
+    const user = userEvent.setup();
+    const { editor, last } = setup({ blocks: [p('a')] }, both);
+    caretIn(editor, 'a');
+    paste(editor, YT);
+    await user.click(screen.getByRole('button', { name: 'Embed' }));
+    expect(last().blocks[0]).toMatchObject({ id: 'a', type: 'embed', href: YT });
+    expect(chooser()).toBeNull();
+    undo(editor);
+    expect(linkOnly(last().blocks[0], YT)).toBe(true);
+    undo(editor);
+    expect(
+      last()
+        .blocks[0].inlines.map((r) => r.text)
+        .join(''),
+    ).toBe('');
+  });
+
+  it('choosing Card starts resolving that paragraph; "Link" just closes', async () => {
+    const user = userEvent.setup();
+    const resolve = vi.fn(() => new Promise<LinkPreviewData | null>(() => {}));
+    const { editor, docs } = setup({ blocks: [p('a')] }, { linkPreview: { resolve } });
+    caretIn(editor, 'a');
+    paste(editor, SITE);
+    const n = docs.length;
+    await user.click(screen.getByRole('button', { name: 'Link' }));
+    expect(chooser()).toBeNull();
+    expect(docs.length).toBe(n);
+    caretIn(editor, 'a', SITE.length);
+    // Re-open by pasting into a fresh empty paragraph.
+    cleanupAndRender(() => setup({ blocks: [p('a')] }, { linkPreview: { resolve } }), SITE, [
+      'Link',
+      'Card',
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Card' }));
+    expect(resolve).toHaveBeenCalledWith(SITE, expect.any(AbortSignal));
+    expect(chooser()).toBeNull();
+  });
+
+  it('typing, moving the caret to another block, or a remote edit to that paragraph closes it', () => {
+    const { editor, last, replace } = setup({ blocks: [p('a'), p('b', 'x')] }, both);
+    caretIn(editor, 'a');
+    paste(editor, YT);
+    typeChar(editor, 'z');
+    expect(chooser()).toBeNull();
+
+    replace({ blocks: [p('a'), p('b', 'x')] });
+    caretIn(editor, 'a');
+    paste(editor, YT);
+    caretIn(editor, 'b', 1);
+    expect(chooser()).toBeNull();
+
+    replace({ blocks: [p('a'), p('b', 'x')] });
+    caretIn(editor, 'a');
+    paste(editor, YT);
+    const doc = last();
+    replace({ blocks: [doc.blocks[0], p('b', 'remote')] }); // elsewhere: stays
+    expect(chooser()).not.toBeNull();
+    replace({ blocks: [p('a', 'remote'), p('b', 'remote')] }); // that paragraph: closes
+    expect(chooser()).toBeNull();
+  });
+
+  it('works inside a table cell and a callout; the result keeps parent / cell', async () => {
+    const user = userEvent.setup();
+    const table: Block = { ...createBlock('table', '', { id: 'T' }), rowIds: ['r'], colIds: ['c'] };
+    const { editor, last } = setup({ blocks: [table] }, both);
+    editor.focus();
+    caretAt(editor.querySelector('[data-cell="r:c"] p:not([data-block-id])')!, 0);
+    paste(editor, YT);
+    await user.click(screen.getByRole('button', { name: 'Embed' }));
+    expect(last().blocks.find((b) => b.type === 'embed')).toMatchObject({
+      parent: 'T',
+      cell: 'r:c',
+    });
+
+    const callout = createBlock('callout', '', { id: 'C' });
+    const lastDoc = cleanupAndRender(
+      () => setup({ blocks: [callout, p('k', '', { parent: 'C' })] }, both),
+      YT,
+      ['Link', 'Card', 'Embed'],
+      'k',
+    );
+    await user.click(screen.getByRole('button', { name: 'Embed' }));
+    expect(lastDoc().blocks.find((b) => b.type === 'embed')).toMatchObject({
+      id: 'k',
+      parent: 'C',
+    });
+  });
+
+  it('pasteDefault "embed" converts at once with no chooser (two undo steps)', () => {
+    const { editor, last } = setup(
+      { blocks: [p('a')] },
+      {
+        embeds: { ...embeds, pasteDefault: 'embed' },
+        linkPreview: { ...linkPreview, pasteDefault: 'card' }, // both convert: embed wins
+      },
+    );
+    caretIn(editor, 'a');
+    paste(editor, YT);
+    expect(chooser()).toBeNull();
+    expect(last().blocks[0]).toMatchObject({ type: 'embed', href: YT });
+    undo(editor);
+    expect(linkOnly(last().blocks[0], YT)).toBe(true);
+    undo(editor);
+    expect(
+      last()
+        .blocks[0].inlines.map((r) => r.text)
+        .join(''),
+    ).toBe('');
+  });
+
+  it('linkPreview.pasteDefault "card" starts resolution at once with no chooser', () => {
+    const resolve = vi.fn(() => new Promise<LinkPreviewData | null>(() => {}));
+    const { editor } = setup(
+      { blocks: [p('a')] },
+      {
+        embeds: { ...embeds, pasteDefault: 'embed' }, // no provider for SITE: card applies
+        linkPreview: { resolve, pasteDefault: 'card' },
+      },
+    );
+    caretIn(editor, 'a');
+    paste(editor, SITE);
+    expect(chooser()).toBeNull();
+    expect(resolve).toHaveBeenCalledWith(SITE, expect.any(AbortSignal));
+  });
+
+  it('HTML of a card / embed pasted with the features off lands as a link paragraph', () => {
+    const { editor, last } = setup({ blocks: [p('a')] });
+    caretIn(editor, 'a');
+    paste(
+      editor,
+      YT,
+      `<figure data-embed data-provider="youtube"><a href="${YT}">${YT}</a></figure>`,
+    );
+    expect(linkOnly(last().blocks[0], YT)).toBe(true);
+    expect(chooser()).toBeNull();
+  });
+});
+
+// Unmount, render a fresh editor, paste `url` into block `id`, and check the offered
+// choices (`null` = no chooser). Returns the fresh editor's `last`.
+function cleanupAndRender(
+  mount: () => ReturnType<typeof setup>,
+  url: string,
+  expected: string[] | null,
+  id = 'a',
+) {
+  cleanup();
+  const { editor, last } = mount();
+  caretIn(editor, id);
+  paste(editor, url);
+  if (expected) expect(choices()).toEqual(expected);
+  else expect(chooser()).toBeNull();
+  return last;
+}

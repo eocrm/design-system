@@ -139,6 +139,7 @@ import {
   toggleHeaderRow,
 } from '../RichText/engine/table';
 import { RichTextTableToolbar, type TableAction } from './RichTextTableToolbar';
+import { RichTextPasteChooser, type PasteChoice } from './RichTextPasteChooser';
 import {
   clearRect,
   fillCells,
@@ -168,7 +169,7 @@ import { useLinkPreview, type LinkPreviewConfig } from './useLinkPreview';
 import { toEmbed, toLink } from './commands';
 import { degradeMedia } from '../RichText/engine/media';
 import { findProvider, type EmbedsConfig } from '../RichText/engine/embed';
-import { linkOnlyHref } from '../RichText/engine/linkCard';
+import { isHttpUrl, linkOnlyHref } from '../RichText/engine/linkCard';
 import { useUpload, type UploadConfig } from './useUpload';
 import {
   reset as historyReset,
@@ -908,6 +909,20 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
     // holds focus (the live selection then reads null).
     const [tableCaret, setTableCaret] = useState<TableCaret | null>(null);
     const tableBarRef = useRef<HTMLDivElement | null>(null);
+    // The paste chooser (DS-98/105): open on the paragraph a lone URL was just pasted
+    // into, while that paragraph still holds exactly the pasted link and the caret.
+    const [pasteChooser, setPasteChooser] = useState<{
+      blockId: string;
+      href: string;
+      /** The pasted text (the link's text). */
+      text: string;
+      card: boolean;
+      embed: boolean;
+      rtl: boolean;
+    } | null>(null);
+    const pasteBarRef = useRef<HTMLDivElement | null>(null);
+    // Set each render (it reads the latest props); the paste handler calls it.
+    const onUrlPastedRef = useRef<(blockId: string, href: string, text: string) => void>(() => {});
     const tableSelRef = useRef<RichRange | null>(null);
     // Column-resize drag preview: the widths shown (not committed) mid-drag.
     const [tablePreview, setTablePreview] = useState<{
@@ -1958,6 +1973,30 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           return;
         }
         const plainText = e.clipboardData?.getData('text/plain');
+        // A lone http(s) URL into an empty paragraph (any container or cell): a link
+        // paragraph (its own undo step), then the Link / Card / Embed choice.
+        const url = plainText?.trim() ?? '';
+        const urlRuns = latest.current.autolink !== false && isHttpUrl(url) ? linkifyRuns(url) : [];
+        const at = urlRuns.length === 1 && urlRuns[0].text === url ? target() : null;
+        const into =
+          at && isCollapsed(at.range)
+            ? at.doc.blocks.find((b) => b.id === at.range.anchor.blockId)
+            : undefined;
+        if (at && into && into.type === 'paragraph' && blockLength(into) === 0) {
+          const href = urlRuns[0].marks.find((m) => m.type === 'link');
+          if (href?.type === 'link') {
+            e.preventDefault();
+            const fragment: RichDoc = {
+              blocks: [{ id: nextId(), type: 'paragraph', inlines: urlRuns }],
+            };
+            commit(insertFragment(at.doc, at.range, fragment));
+            // The pasted paragraph (renamed under `createBlockId`): the recorded caret's block.
+            const id = historyRef.current.present.selection?.anchor.blockId;
+            const b = id && latest.current.value.blocks.find((x) => x.id === id);
+            if (b && linkOnlyHref(b) === href.href) onUrlPastedRef.current(id, href.href, url);
+            return;
+          }
+        }
         // Plain text into an empty container: the native path has no model point
         // there, so insert it here.
         if (plainText && !readSelection(root)) {
@@ -2126,6 +2165,9 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         const root = rootRef.current;
         const sel = root ? readSelection(root) : null;
         if (sel) {
+          setPasteChooser((c) =>
+            c && (sel.anchor.blockId !== c.blockId || sel.focus.blockId !== c.blockId) ? null : c,
+          );
           const b = latest.current.value.blocks.find((x) => x.id === sel.focus.blockId);
           const inCode = b?.type === 'code_block' && sel.anchor.blockId === sel.focus.blockId;
           if (inCode) codeSelRef.current = sel;
@@ -2725,7 +2767,13 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           onResizeKey(e);
           return;
         }
-        // Alt+F10 with the caret in a table: into the table toolbar (first item).
+        // Alt+F10: into the paste chooser while it is open, else (caret in a table)
+        // into the table toolbar (first item).
+        if (e.altKey && e.key === 'F10' && pasteBarRef.current) {
+          e.preventDefault();
+          pasteBarRef.current.querySelector('button')?.focus();
+          return;
+        }
         if (e.altKey && e.key === 'F10' && tableBarRef.current) {
           e.preventDefault();
           tableBarRef.current.querySelector('button')?.focus();
@@ -3244,6 +3292,74 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       },
       [commit, requestPreview, cancelPreview],
     );
+    // After a lone URL paste: `pasteDefault` converts now (its own undo step; embed wins
+    // when both convert and a provider matches), else offer what applies. Link alone → no chooser.
+    onUrlPastedRef.current = (blockId, href, text) => {
+      const provider = embeds ? findProvider(href, embeds.providers) : null;
+      if (provider && embeds?.pasteDefault === 'embed') return onBlockAction(blockId, 'embed');
+      if (linkPreview?.pasteDefault === 'card') return onBlockAction(blockId, 'showAsCard');
+      const card = !!linkPreview && linkPreview.pasteDefault !== 'link';
+      const embed = !!provider && embeds?.pasteDefault !== 'link';
+      const root = rootRef.current;
+      if ((card || embed) && root)
+        setPasteChooser({ blockId, href, text, card, embed, rtl: isRtl(root) });
+    };
+    // Any edit to the chooser's paragraph (local or remote) closes it; edits elsewhere don't.
+    const pasteBlock = pasteChooser && value.blocks.find((b) => b.id === pasteChooser.blockId);
+    const pasteIntact =
+      !!pasteBlock &&
+      linkOnlyHref(pasteBlock) === pasteChooser!.href &&
+      pasteBlock.inlines.map((r) => r.text).join('') === pasteChooser!.text;
+    useEffect(() => {
+      if (pasteChooser && !pasteIntact) setPasteChooser(null);
+    }, [pasteChooser, pasteIntact]);
+    // Focus back on the pasted paragraph, caret after the link.
+    const focusPasted = useCallback((blockId: string) => {
+      const root = rootRef.current;
+      if (!root) return;
+      root.focus();
+      const b = latest.current.value.blocks.find((x) => x.id === blockId);
+      if (b) writeSelection(root, collapsedRange(blockId, blockLength(b)));
+    }, []);
+    const onPasteChoose = (choice: PasteChoice) => {
+      if (!pasteChooser) return;
+      const { blockId } = pasteChooser;
+      setPasteChooser(null);
+      if (pasteBarRef.current?.contains(document.activeElement)) focusPasted(blockId);
+      if (choice === 'card') onBlockAction(blockId, 'showAsCard');
+      else if (choice === 'embed') onBlockAction(blockId, 'embed');
+    };
+    const onPasteFocusLeave = useCallback((to: Element | null) => {
+      const kept = to && (rootRef.current?.contains(to) || to.closest('[data-rte-paste-chooser]'));
+      if (!kept) setPasteChooser(null);
+    }, []);
+    const pasteChooserIdRef = useRef<string | null>(null);
+    pasteChooserIdRef.current = pasteChooser?.blockId ?? null;
+    const getPasteRect = useCallback(() => {
+      const id = pasteChooserIdRef.current;
+      const el = id
+        ? rootRef.current?.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(id)}"]`)
+        : null;
+      const r = el?.getBoundingClientRect();
+      return r ? { top: r.top, left: r.left, width: r.width, height: r.height } : null;
+    }, []);
+    const pasteChooserEl =
+      pasteChooser && pasteIntact && !readOnly ? (
+        <RichTextPasteChooser
+          card={pasteChooser.card}
+          embed={pasteChooser.embed}
+          rtl={pasteChooser.rtl}
+          barRef={pasteBarRef}
+          getAnchorRect={getPasteRect}
+          layoutKey={value}
+          onChoose={onPasteChoose}
+          onEscape={() => {
+            setPasteChooser(null);
+            focusPasted(pasteChooser.blockId);
+          }}
+          onFocusLeave={onPasteFocusLeave}
+        />
+      ) : null;
     const onBlockTurnInto = useCallback(
       (id: string, choice: BlockChoice) => {
         const v = latest.current.value;
@@ -3650,6 +3766,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           setEscapeArmed(false);
           onCodeFocusLeave(e.relatedTarget as Element | null);
           onTableFocusLeave(e.relatedTarget as Element | null);
+          onPasteFocusLeave(e.relatedTarget as Element | null);
           rest.onBlur?.(e);
         }}
         onMouseDown={(e) => {
@@ -4012,6 +4129,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           {cellStatus}
           {codePicker}
           {tableToolbarEl}
+          {pasteChooserEl}
           {uploadInput}
           {linkBubble}
           {mentionMenu}
@@ -4036,6 +4154,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         {editable}
         {codePicker}
         {tableToolbarEl}
+        {pasteChooserEl}
         {presence && <RichTextPresenceOverlay presence={presence} doc={value} />}
         {footer}
         {linkBubble}

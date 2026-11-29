@@ -429,7 +429,8 @@
 // The table toolbar (RichTextTableToolbar), shown above the caret's table.
 // Positioned by Floating UI's inline `floatingStyles` (so `position`/offsets
 // are NOT set here); a compact bordered bar like the main toolbar.
-.tableToolbar {
+.tableToolbar,
+.pasteChooser {
   @include touch-dense-group;
 
   z-index: var(--z-overlay-floating);
