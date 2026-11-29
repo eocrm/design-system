@@ -56,7 +56,7 @@ export function RichTextTable({
   const pct = (f: number) => Math.round(f * 1000) / 10;
   const bounds = (k: number) => {
     const pair = fr[k] + fr[k + 1];
-    const lo = columnMinWidth(fr.length);
+    const lo = Math.min(columnMinWidth(fr.length), pair / 2); // as resizeColumn
     const now = pct(fr[k]);
     return { now, min: Math.min(now, pct(lo)), max: Math.max(now, pct(pair - lo)) };
   };

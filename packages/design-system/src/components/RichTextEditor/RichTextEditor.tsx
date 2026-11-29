@@ -689,6 +689,9 @@ function insertWithMarks(
  * Controlled rich-text editor: a contentEditable surface over the in-house engine with marks, lists, links, mentions, uploads and undo/redo.
  * @see docs/components/RichTextEditor.md
  */
+/** Whether any column width changed at the stored 0.01% precision (see commitWidths). */
+const widthsMoved = (a: number[], b: number[]) => b.some((w, i) => Math.abs(w - a[i]) >= 5e-5);
+
 export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
   function RichTextEditor(
     {
@@ -2315,8 +2318,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         const step = (e.key === 'ArrowRight' ? 0.05 : -0.05) * (r.rtl ? -1 : 1);
         const cur = columnFractions(r.tbl);
         const next = resizeColumn(cur, r.k, step);
-        // At the floor nothing moves (at the stored 0.01% precision): no empty undo step.
-        if (next.every((w, i) => Math.abs(w - cur[i]) < 5e-5)) return;
+        // At the floor nothing moves: no empty undo step.
+        if (!widthsMoved(cur, next)) return;
         commitWidths(r.tbl.id, r.cols, next);
       },
       [resizeTarget, commitWidths],
@@ -2353,9 +2356,9 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           doc.removeEventListener('pointercancel', end);
           cancelAnimationFrame(raf);
           setTablePreview(null);
-          // Back where it started (by value): nothing to commit.
-          const moved = widths.some((w, i) => w !== start[i]);
-          if (ev.type === 'pointerup' && moved) commitWidths(r.tbl.id, r.cols, widths);
+          // A click, or back where it started: nothing to commit.
+          if (ev.type === 'pointerup' && widthsMoved(start, widths))
+            commitWidths(r.tbl.id, r.cols, widths);
         };
         doc.addEventListener('pointermove', move);
         doc.addEventListener('pointerup', end);

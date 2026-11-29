@@ -491,6 +491,38 @@ describe('column resize', () => {
     expect(last().blocks[1].colWidths).toBeUndefined();
   });
 
+  it('a pair below two floors reports a reachable range (min ≤ now ≤ max)', () => {
+    const { editor } = setup({
+      blocks: [
+        table('T', ['r'], ['a', 'b', 'c'], { colWidths: { a: 0.02, b: 0.03, c: 0.95 } }),
+        p('x', '', 'T', 'r:a'),
+        p('y', '', 'T', 'r:b'),
+        p('z', '', 'T', 'r:c'),
+      ],
+    });
+    const h = handles(editor)[0];
+    expect(h).toHaveAttribute('aria-valuenow', '2');
+    expect(h).toHaveAttribute('aria-valuemin', '2');
+    expect(h).toHaveAttribute('aria-valuemax', '2.5');
+  });
+
+  it('a click on a separator (no movement) commits nothing', () => {
+    const { editor, docs } = setup(grid());
+    tableWidth(editor, 400);
+    fireEvent.pointerDown(handles(editor)[0], { clientX: 200, pointerId: 1, button: 0 });
+    fireEvent.pointerUp(document, { clientX: 200, pointerId: 1 });
+    expect(docs).toHaveLength(0);
+  });
+
+  it('a drag against the floor commits nothing', () => {
+    const { editor, docs } = setup(grid({ colWidths: { c1: 0.1, c2: 0.9 } }));
+    tableWidth(editor, 400);
+    fireEvent.pointerDown(handles(editor)[0], { clientX: 40, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(document, { clientX: 0, pointerId: 1 });
+    fireEvent.pointerUp(document, { clientX: 0, pointerId: 1 });
+    expect(docs).toHaveLength(0);
+  });
+
   it('a drag that ends where it started commits nothing', async () => {
     const { editor, docs } = setup(grid());
     tableWidth(editor, 400);

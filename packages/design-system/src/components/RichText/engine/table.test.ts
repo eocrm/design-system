@@ -604,6 +604,27 @@ describe('columnFractions / resizeColumn (DS-97 column resize)', () => {
     close(w, [0.1, 0.1, 0.8]);
   });
 
+  it('a pair narrower than two floors splits at most evenly: no negative width, never against the delta', () => {
+    for (const w of [
+      [0.02, 0.02, 0.96],
+      [0.02, 0.03, 0.95],
+      [0.05, 0.05, 0.9],
+    ]) {
+      for (const delta of [-0.05, 0.05]) {
+        const out = resizeColumn(w, 0, delta);
+        for (const x of out) expect(x).toBeGreaterThanOrEqual(0);
+        expect(out[0] + out[1]).toBeCloseTo(w[0] + w[1], 9);
+        if (delta < 0) expect(out[0]).toBeLessThanOrEqual(w[0]);
+        else expect(out[0]).toBeGreaterThanOrEqual(w[0]);
+        expect(out[2]).toBe(w[2]);
+      }
+    }
+    close(resizeColumn([0.02, 0.02, 0.96], 0, -0.05), [0.02, 0.02, 0.96]);
+    close(resizeColumn([0.02, 0.03, 0.95], 0, -0.05), [0.02, 0.03, 0.95]);
+    close(resizeColumn([0.02, 0.03, 0.95], 0, 0.05), [0.025, 0.025, 0.95]);
+    close(resizeColumn([0.05, 0.05, 0.9], 0, 0.05), [0.05, 0.05, 0.9]);
+  });
+
   it('a column already under the floor never moves against the delta', () => {
     close(resizeColumn([0.02, 0.98], 0, -0.05), [0.02, 0.98]);
     close(resizeColumn([0.02, 0.98], 0, 0.05), [0.1, 0.9]);
