@@ -464,20 +464,25 @@ describe('large imports are linear (DS-109)', () => {
   // Wall-clock bounds flake on slow CI runners, so the size-scaling cases assert
   // GROWTH instead: 4× the input must cost well under 16× (quadratic) the time.
   // Linear is ~4×; the bound of 8× leaves room for noise. Best of 3 per size.
-  const best = (f: () => unknown) => {
-    let min = Infinity;
+  // Up to 7 imports per case (warm-up + 3 × 5000 + 3 × 20000): allow a slow runner.
+  const SLOW_RUNNER_MS = 30_000;
+  const best = <T>(f: () => T): { ms: number; result: T } => {
+    let ms = Infinity;
+    let result!: T;
     for (let i = 0; i < 3; i++) {
       const t0 = performance.now();
-      f();
-      min = Math.min(min, performance.now() - t0);
+      result = f();
+      ms = Math.min(ms, performance.now() - t0);
     }
-    return min;
+    return { ms, result };
   };
-  const scalesLinearly = (make: (n: number) => () => unknown) => {
+  /** Asserts linear growth and returns the n = 20000 result for correctness checks. */
+  const scalesLinearly = <T>(make: (n: number) => () => T): T => {
     make(2000)(); // warm-up (JIT)
     const small = best(make(5000));
     const large = best(make(20000));
-    expect(large / Math.max(small, 1)).toBeLessThan(8);
+    expect(large.ms / Math.max(small.ms, 1)).toBeLessThan(8);
+    return large.result;
   };
   // Deep nesting is dominated by jsdom's own parser, so it keeps a generous
   // absolute bound instead of a growth ratio.
@@ -487,18 +492,31 @@ describe('large imports are linear (DS-109)', () => {
     expect(performance.now() - t0).toBeLessThan(5000);
     return r;
   };
-  it('an HTML list scales linearly', () => {
-    scalesLinearly((n) => () => fromHtml('<ul>' + '<li>a</li>'.repeat(n) + '</ul>'));
-    const d = fromHtml('<ul>' + '<li>a</li>'.repeat(25000) + '</ul>');
-    expect(d.blocks.length).toBe(25000);
-    expect(d.blocks[24999]).toMatchObject({ type: 'bullet_item', inlines: [{ text: 'a' }] });
-  });
-  it('a Markdown list scales linearly', () => {
-    scalesLinearly((n) => () => fromMarkdown('- a\n'.repeat(n)));
-  });
-  it('a paragraph body scales linearly', () => {
-    scalesLinearly((n) => () => fromHtml('<p>a</p>'.repeat(n)));
-  });
+  it(
+    'an HTML list scales linearly',
+    () => {
+      const d = scalesLinearly((n) => () => fromHtml('<ul>' + '<li>a</li>'.repeat(n) + '</ul>'));
+      expect(d.blocks.length).toBe(20000);
+      expect(d.blocks[19999]).toMatchObject({ type: 'bullet_item', inlines: [{ text: 'a' }] });
+    },
+    SLOW_RUNNER_MS,
+  );
+  it(
+    'a Markdown list scales linearly',
+    () => {
+      expect(scalesLinearly((n) => () => fromMarkdown('- a\n'.repeat(n))).blocks.length).toBe(
+        20000,
+      );
+    },
+    SLOW_RUNNER_MS,
+  );
+  it(
+    'a paragraph body scales linearly',
+    () => {
+      expect(scalesLinearly((n) => () => fromHtml('<p>a</p>'.repeat(n))).blocks.length).toBe(20000);
+    },
+    SLOW_RUNNER_MS,
+  );
   // Deep nesting: jsdom's parse5 is itself quadratic here (5000 <b><i> take ~6 s,
   // 3000 <table><tr><td> ~10 s, all of it in DOMParser; our walk is capped at
   // MAX_HTML_DEPTH). Sized so the parse stays well inside the bound.
