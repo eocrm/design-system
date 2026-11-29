@@ -163,7 +163,12 @@ import { capWidthToHeight } from './imageSize';
 import { imageMaxHeightStyle } from '../RichText/imageMaxHeightStyle';
 import { attachmentIsImage, isAttachmentSettled } from '../RichText/engine/attachment';
 import { safeHref } from '../RichText/engine/safeHref';
-import type { BlockAction } from './RichTextBlockMenu';
+import type { BlockAction, MediaAction } from './RichTextBlockMenu';
+import { useLinkPreview, type LinkPreviewConfig } from './useLinkPreview';
+import { toEmbed, toLink } from './commands';
+import { degradeMedia } from '../RichText/engine/media';
+import { findProvider, type EmbedsConfig } from '../RichText/engine/embed';
+import { linkOnlyHref } from '../RichText/engine/linkCard';
 import { useUpload, type UploadConfig } from './useUpload';
 import {
   reset as historyReset,
@@ -495,6 +500,24 @@ export interface RichTextEditorProps extends Omit<
    */
   upload?: UploadConfig;
   /**
+   * Turn link preview cards on (DS-98). A link-only paragraph's block menu gets "Show as
+   * card"; a card's gets "Show as link" and "Refresh preview". `resolve(url, signal)` is
+   * the ONLY source of card data (the DS never fetches): nothing is written while it runs,
+   * a result replaces the paragraph in one undo step (discarded if the paragraph changed
+   * meanwhile), and `null` / a rejection leaves the link and announces the failure. Omit to
+   * keep cards unreachable (pasted cards degrade to a link; existing cards still render).
+   */
+  linkPreview?: LinkPreviewConfig;
+  /**
+   * Turn media embeds on (DS-105): the allowed `providers` (e.g. `embedProviders.youtube`),
+   * `privacy` (click-to-load placeholder) and `pasteDefault`. A link-only paragraph whose
+   * URL a provider matches gets "Embed" in its block menu; an embed gets "Show as link"
+   * and the image align/width controls. Pass the same value to `<RichText>`. Omit to keep
+   * embeds unreachable (pasted embeds degrade to a link; existing ones render as a link).
+   * Pass a stable reference: a new object each render rebuilds every embed block.
+   */
+  embeds?: EmbedsConfig;
+  /**
    * Who keeps the undo history. `'internal'` (default): the editor's own. `'external'`: a sync
    * layer's (e.g. per-user undo over a shared doc) — the editor keeps none, sends ⌘Z / ⌘⇧Z /
    * menu undo and the toolbar buttons to `onUndo` / `onRedo`, and accepts an outside `value` as-is
@@ -574,6 +597,11 @@ export interface RichTextEditorProps extends Omit<
    */
   blocks?: { callout?: boolean; toggle?: boolean; table?: boolean };
 }
+
+// A pasted fragment's containers / cards / embeds the editor can't create degrade (gating).
+type Enabled = Parameters<typeof degradeContainers>[1] & { linkCard?: boolean; embed?: boolean };
+const degradePasted = (doc: RichDoc, enabled: Enabled) =>
+  degradeMedia(degradeContainers(doc, enabled), enabled);
 
 function isEmptyDoc(doc: RichDoc): boolean {
   return doc.blocks.length === 1 && blockLength(doc.blocks[0]) === 0;
@@ -709,6 +737,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       renderMention,
       imageMaxHeight,
       upload,
+      linkPreview,
+      embeds,
       invalid = false,
       required = false,
       history = 'internal',
@@ -777,6 +807,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       callout: blocks?.callout === true,
       toggle: blocks?.toggle === true,
       table: blocks?.table === true,
+      linkCard: !!linkPreview,
+      embed: !!embeds,
     };
     // Latest props for the native beforeinput listener (avoids stale closures).
     const latest = useRef({
@@ -787,6 +819,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       autolink,
       renderLink,
       upload,
+      embeds,
     });
     latest.current = {
       value,
@@ -796,6 +829,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       autolink,
       renderLink,
       upload,
+      embeds,
     };
     // The synchronous "live" doc — the doc the parent has taken, possibly ahead of
     // the last render's `value`, so several async upload settles chain off each
@@ -1001,7 +1035,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         if (
           el.tagName === 'FIGURE' &&
           el.hasAttribute('data-block-id') &&
-          el.querySelector('img')
+          el.querySelector('img, [data-embed-box]')
         ) {
           return el.getAttribute('data-block-id');
         }
@@ -1902,8 +1936,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             // dropped. TSV alone only without HTML.
             const hasHtml = !!html?.trim();
             const matrix =
-              (hasHtml &&
-                tableMatrix(degradeContainers(fromHtml(html!), latest.current.enabled))) ||
+              (hasHtml && tableMatrix(degradePasted(fromHtml(html!), latest.current.enabled))) ||
               (rows && (!hasHtml || /<table[\s>]/i.test(html!)) ? textMatrix(rows) : null) ||
               (corner && plain ? textMatrix([[plain]]) : null);
             if (matrix && (corner || matrix.length > 1 || matrix[0].length > 1)) {
@@ -1917,7 +1950,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           const at = target();
           if (!at) return;
           // A container type the editor can't create degrades to its text.
-          const fragment = degradeContainers(fromHtml(html), latest.current.enabled);
+          const fragment = degradePasted(fromHtml(html), latest.current.enabled);
           if (isEmptyDoc(fragment)) return;
           e.preventDefault();
           commit(insertFragment(at.doc, at.range, fragment));
@@ -3137,10 +3170,62 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       },
       [commit],
     );
+    // Link cards (DS-98): resolved locally, ONE 'other' commit per result. The caret is
+    // placed on the new card only when it sat in that paragraph; anywhere else it is kept.
+    const [previewStatus, setPreviewStatus] = useState<'' | 'loading' | 'failed'>('');
+    const commitPreview = useCallback(
+      (doc: RichDoc, blockId: string) => {
+        const root = rootRef.current;
+        const cur =
+          root && root.contains(root.ownerDocument.activeElement) ? readSelection(root) : null;
+        const here = !cur || cur.anchor.blockId === blockId || cur.focus.blockId === blockId;
+        commit(
+          { doc, selection: here ? collapsedRange(blockId) : cur },
+          'other',
+          here && cur ? undefined : { keepSelection: true },
+        );
+      },
+      [commit],
+    );
+    const announcePreview = useCallback(
+      (a: 'loading' | 'failed' | 'done') => setPreviewStatus(a === 'done' ? '' : a),
+      [],
+    );
+    const {
+      request: requestPreview,
+      cancel: cancelPreview,
+      pending: previewPending,
+    } = useLinkPreview({
+      resolve: linkPreview?.resolve,
+      doc: value,
+      getDoc: getValue,
+      commit: commitPreview,
+      announce: announcePreview,
+    });
     const onBlockAction = useCallback(
       (id: string, action: BlockAction) => {
         const v = latest.current.value;
+        const block = v.blocks.find((b) => b.id === id);
         switch (action) {
+          case 'showAsCard': {
+            const href = block && linkOnlyHref(block);
+            if (href) requestPreview(id, href);
+            break;
+          }
+          case 'refreshPreview':
+            if (block?.type === 'linkCard' && block.href) requestPreview(id, block.href);
+            break;
+          case 'embed': {
+            const href = block && linkOnlyHref(block);
+            const provider = href && findProvider(href, latest.current.embeds?.providers ?? []);
+            if (provider)
+              commit({ doc: toEmbed(v, id, provider), selection: collapsedRange(id) }, 'other');
+            break;
+          }
+          case 'showAsLink':
+            cancelPreview(id);
+            commit({ doc: toLink(v, id), selection: collapsedRange(id) }, 'other');
+            break;
           case 'duplicate':
             commit(duplicateBlockUnit(v, id), 'other');
             break;
@@ -3161,7 +3246,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         }
         setBlockMenuOpen(false);
       },
-      [commit],
+      [commit, requestPreview, cancelPreview],
     );
     const onBlockTurnInto = useCallback(
       (id: string, choice: BlockChoice) => {
@@ -3242,9 +3327,26 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       () => ({ callout: enabled.callout, toggle: enabled.toggle, table: enabled.table }),
       [enabled.callout, enabled.toggle, enabled.table],
     );
+    // Link ↔ card ↔ embed conversions for the active block, as a string key so the
+    // memoized controls only re-render when the offered set changes.
+    const menuBlock = activeBlockId ? value.blocks.find((b) => b.id === activeBlockId) : undefined;
+    const menuHref = menuBlock ? linkOnlyHref(menuBlock) : null;
+    const mediaKey = [
+      menuHref && linkPreview && 'showAsCard',
+      menuHref && embeds && findProvider(menuHref, embeds.providers) && 'embed',
+      (menuBlock?.type === 'linkCard' || menuBlock?.type === 'embed') && 'showAsLink',
+      menuBlock?.type === 'linkCard' && linkPreview && 'refreshPreview',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const mediaActions = useMemo(
+      () => (mediaKey ? (mediaKey.split(' ') as MediaAction[]) : undefined),
+      [mediaKey],
+    );
     const containerMenu = useMemo(() => {
       const callout = menuBoxType === 'callout' ? menuBoxId : undefined;
       return {
+        mediaActions,
         containers: containerFlags,
         onUnwrap: menuBoxId ? () => onBlockUnwrap(menuBoxId) : undefined,
         calloutTone: menuTone,
@@ -3256,7 +3358,15 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             }
           : undefined,
       };
-    }, [containerFlags, menuBoxId, menuBoxType, menuTone, onBlockUnwrap, onCalloutTone]);
+    }, [
+      containerFlags,
+      menuBoxId,
+      menuBoxType,
+      menuTone,
+      onBlockUnwrap,
+      onCalloutTone,
+      mediaActions,
+    ]);
     const onBlockReorder = useCallback(
       (id: string, targetIndex: number, parentId: string | undefined, cell: string | undefined) =>
         commit(
@@ -3435,8 +3545,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         resizableTables: !readOnly,
         // Only the caret's table has its resize separators in the Tab order.
         activeTable: tableCaret?.tableId,
+        embeds,
       });
     }, [
+      embeds,
       tableCaret?.tableId,
       tablePreview,
       value,
@@ -3471,6 +3583,19 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         for (const k of selectedCells)
           cellElement(root, cellSel.tableId, k)?.setAttribute('data-selected', '');
     }, [cellSel, selectedCells, content]);
+
+    // A card resolving (local state, never in the doc) marks its paragraph for the
+    // loading overlay; set on the rendered element like `data-selected` above.
+    useLayoutEffect(() => {
+      const root = rootRef.current;
+      if (!root) return;
+      for (const el of root.querySelectorAll('[data-link-preview-loading]'))
+        el.removeAttribute('data-link-preview-loading');
+      for (const id of previewPending)
+        root
+          .querySelector(`[data-block-id="${CSS.escape(id)}"]`)
+          ?.setAttribute('data-link-preview-loading', '');
+    }, [previewPending, content]);
 
     const editable = (
       <div
@@ -3631,7 +3756,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       : undefined;
     const activeBlockType = activeBlock?.type;
     const canConfigure =
-      uploadOn && activeBlock?.type === 'attachment' && isAttachmentSettled(activeBlock);
+      (uploadOn && activeBlock?.type === 'attachment' && isAttachmentSettled(activeBlock)) ||
+      (activeBlock?.type === 'embed' && !readOnly);
     const configBlock = configBlockId
       ? value.blocks.find((b) => b.id === configBlockId)
       : undefined;
@@ -3670,13 +3796,16 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       ? value.blocks.find(
           (b) =>
             b.id === hoveredImageId &&
-            b.type === 'attachment' &&
-            // Settled = ready OR no status (a persisted/imported block drops its
-            // transient status); mirrors the renderer's "ready-or-absent" displayable
-            // rule so the handle can't drift from what's shown. See #263.
-            isAttachmentSettled(b) &&
-            attachmentIsImage(b) &&
-            !!safeHref(b.src ?? ''),
+            // An embed resizes like an image (DS-105) — the hover only resolves to one
+            // that renders its box (imageFigureIdAt).
+            (b.type === 'embed' ||
+              (b.type === 'attachment' &&
+                // Settled = ready OR no status (a persisted/imported block drops its
+                // transient status); mirrors the renderer's "ready-or-absent" displayable
+                // rule so the handle can't drift from what's shown. See #263.
+                isAttachmentSettled(b) &&
+                attachmentIsImage(b) &&
+                !!safeHref(b.src ?? ''))),
         )
       : undefined;
     // Widest an image may be resized to: the content width, further limited so
@@ -3733,9 +3862,8 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
 
     const configEl =
       configBlock &&
-      configBlock.type === 'attachment' &&
-      isAttachmentSettled(configBlock) &&
-      uploadOn
+      ((configBlock.type === 'attachment' && isAttachmentSettled(configBlock) && uploadOn) ||
+        configBlock.type === 'embed')
         ? (() => {
             const figEl = rootRef.current?.querySelector<HTMLElement>(
               `[data-block-id="${CSS.escape(configBlock.id)}"]`,
@@ -3864,10 +3992,22 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         </LiveRegion>
       ) : null;
 
+    // Always mounted while cards are on, so only its text changes (Hard rule 10).
+    const previewStatusEl = linkPreview ? (
+      <LiveRegion data-link-preview-status="">
+        {previewStatus === 'loading'
+          ? t('richTextEditor.previewLoading')
+          : previewStatus === 'failed'
+            ? t('richTextEditor.previewFailed')
+            : ''}
+      </LiveRegion>
+    ) : null;
+
     if (!usesShell) {
       return withUploadOwner(
         <>
           {uploadStatus}
+          {previewStatusEl}
           {editable}
           {cellStatus}
           {codePicker}
@@ -3891,6 +4031,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         {toolbarBar}
         {uploadInput}
         {uploadStatus}
+        {previewStatusEl}
         {cellStatus}
         {editable}
         {codePicker}

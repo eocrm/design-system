@@ -31,8 +31,8 @@ function blockElementFor(root: HTMLElement, node: Node): HTMLElement | null {
 /**
  * A void block element (`<figure data-block-id>`), or null. The `data-block-id`
  * guard is load-bearing: callers rely on it to safely read the id. In editable
- * mode renderDoc emits `<figure>` ONLY for void blocks — `attachment` and
- * `divider` (`<figure><hr/></figure>`) — and always stamps `data-block-id`, so
+ * mode renderDoc emits `<figure>` ONLY for void blocks — `attachment`, `linkCard`,
+ * `embed` and `divider` (`<figure><hr/></figure>`) — and always stamps `data-block-id`, so
  * every `data-block-id` figure in the editor is a void. Callers here only do
  * caret/void mapping, which is type-agnostic; attachment-only UI (resize,
  * Configure, upload state) gates on the MODEL block's `type === 'attachment'`.

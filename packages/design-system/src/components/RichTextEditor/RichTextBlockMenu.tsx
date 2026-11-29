@@ -14,9 +14,19 @@ import { preventSelectionLoss } from './preventSelectionLoss';
 import { GripIcon } from './icons';
 import styles from './RichTextEditor.module.scss';
 
-export type BlockAction = 'duplicate' | 'moveUp' | 'moveDown' | 'delete';
+/** Link ↔ card ↔ embed conversions offered for the block (DS-98/105). */
+export type MediaAction = 'showAsCard' | 'embed' | 'showAsLink' | 'refreshPreview';
 
-/** The block menu's container entries, each already bound to its block / container. */
+export type BlockAction = 'duplicate' | 'moveUp' | 'moveDown' | 'delete' | MediaAction;
+
+const MEDIA_LABEL: Record<MediaAction, MessageKey> = {
+  showAsCard: 'richTextEditor.showAsCard',
+  embed: 'richTextEditor.embed',
+  showAsLink: 'richTextEditor.showAsLink',
+  refreshPreview: 'richTextEditor.refreshPreview',
+};
+
+/** The block menu's editor-bound entries (container actions, link/card/embed conversions), each already bound to its block / container. */
 export interface RichTextBlockContainerMenu {
   /** Container types "Turn into" may wrap the block in (`table`: an "Insert table below" item). All off by default. */
   containers?: { callout?: boolean; toggle?: boolean; table?: boolean };
@@ -30,6 +40,8 @@ export interface RichTextBlockContainerMenu {
   onCalloutTone?: (tone: CalloutTone) => void;
   /** When set, an "Icon…" item opens the nearest callout's emoji picker. */
   onCalloutIcon?: () => void;
+  /** Link/card/embed conversions that apply to the block, in menu order (fired via `onAction`). */
+  mediaActions?: readonly MediaAction[];
 }
 
 const TONES: { tone: CalloutTone; key: MessageKey }[] = [
@@ -57,7 +69,7 @@ export interface RichTextBlockMenuProps extends RichTextBlockContainerMenu {
   /** When set, two color submenus (Text color + Highlight) for the whole block are added. */
   onColor?: (type: 'textColor' | 'bgColor', key: string | null) => void;
   /** Type of the block the menu targets. "Turn into" is hidden for void blocks
-   *  (`attachment`, `divider`) — they hold no text to convert — and for a
+   *  (`attachment`, `divider`, `linkCard`, `embed`) — they hold no text to convert — and for a
    *  container (a toggle summary): retyping one would orphan its body. */
   blockType?: BlockType;
 }
@@ -85,6 +97,7 @@ export const RichTextBlockMenu = forwardRef<HTMLButtonElement, RichTextBlockMenu
       calloutTone,
       onCalloutTone,
       onCalloutIcon,
+      mediaActions,
     },
     ref,
   ) {
@@ -154,8 +167,15 @@ export const RichTextBlockMenu = forwardRef<HTMLButtonElement, RichTextBlockMenu
               </DropdownMenu.Sub>
             </>
           )}
+          {mediaActions?.map((a) => (
+            <DropdownMenu.Item key={a} onSelect={() => onAction(a)}>
+              {t(MEDIA_LABEL[a])}
+            </DropdownMenu.Item>
+          ))}
           {blockType !== 'attachment' &&
             blockType !== 'divider' &&
+            blockType !== 'linkCard' &&
+            blockType !== 'embed' &&
             !(blockType && isContainer({ type: blockType })) && (
               <DropdownMenu.Sub>
                 <DropdownMenu.SubTrigger>

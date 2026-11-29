@@ -20,7 +20,11 @@ import {
   runExitContainer,
   selectionSlice,
   cutSlice,
+  toLinkCard,
+  toEmbed,
+  toLink,
 } from './commands';
+import { embedProviders } from '../RichText/engine/embed';
 import { createBlock } from '../RichText/engine/model';
 import { MAX_CONTAINER_DEPTH } from '../RichText/engine/containers';
 import type { RichDoc, Range, Inline } from '../RichText/engine/model';
@@ -902,5 +906,69 @@ describe('pre-push r1: partial callout copy / cut, container-safe divider', () =
     const r = runInsertDivider(box(), caret('C', 0));
     expect(r.doc.blocks[0]).toMatchObject({ type: 'callout', inlines: [{ text: '', marks: [] }] });
     expect(r.doc.blocks.slice(1).every((b) => b.parent === 'C')).toBe(true);
+  });
+});
+
+describe('link ↔ card ↔ embed conversions', () => {
+  const YT = 'https://youtu.be/dQw4w9WgXcQ';
+  const linkP = (href: string, extra = {}): RichDoc => ({
+    blocks: [
+      { id: 'c', type: 'callout', inlines: [{ text: '', marks: [] }] },
+      {
+        id: 'p',
+        type: 'paragraph',
+        parent: 'c',
+        inlines: [{ text: 'watch', marks: [{ type: 'link', href }] }],
+        ...extra,
+      },
+    ],
+  });
+
+  it('toLinkCard turns a link-only paragraph (or a card on the same href) into a card, keeping id/parent', () => {
+    const card = toLinkCard(linkP(YT), 'p', YT, { title: 'T', siteName: 'S' });
+    expect(card.blocks[1]).toMatchObject({
+      id: 'p',
+      parent: 'c',
+      type: 'linkCard',
+      href: YT,
+      title: 'T',
+    });
+    // Refresh replaces the snapshot.
+    const again = toLinkCard(card, 'p', YT, { title: 'U' });
+    expect(again.blocks[1]).toMatchObject({ type: 'linkCard', title: 'U' });
+    expect(again.blocks[1].siteName).toBeUndefined();
+  });
+
+  it('toLinkCard is a same-ref no-op for another href, a missing id or a non-link block', () => {
+    const d = linkP(YT);
+    expect(toLinkCard(d, 'p', 'https://other.test/', { title: 'T' })).toBe(d);
+    expect(toLinkCard(d, 'nope', YT, { title: 'T' })).toBe(d);
+    expect(toLinkCard(d, 'c', YT, { title: 'T' })).toBe(d);
+  });
+
+  it('toEmbed needs a provider that matches the paragraph link', () => {
+    const d = linkP(YT);
+    expect(toEmbed(d, 'p', embedProviders.youtube).blocks[1]).toMatchObject({
+      id: 'p',
+      parent: 'c',
+      type: 'embed',
+      provider: 'youtube',
+      href: YT,
+    });
+    expect(toEmbed(d, 'p', embedProviders.vimeo)).toBe(d);
+  });
+
+  it('toLink turns a card / embed back into a link paragraph (text = title, else href)', () => {
+    const card = toLinkCard(linkP(YT), 'p', YT, { title: 'T' });
+    expect(toLink(card, 'p').blocks[1]).toEqual({
+      id: 'p',
+      type: 'paragraph',
+      parent: 'c',
+      inlines: [{ text: 'T', marks: [{ type: 'link', href: YT }] }],
+    });
+    const embed = toEmbed(linkP(YT), 'p', embedProviders.youtube);
+    expect(toLink(embed, 'p').blocks[1].inlines[0].text).toBe(YT);
+    const d = linkP(YT);
+    expect(toLink(d, 'p')).toBe(d);
   });
 });

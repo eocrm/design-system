@@ -93,3 +93,13 @@
   font-size: var(--font-size-sm);
   text-align: center;
 }
+
+// Embed alignment, as the image attachment's: global attribute selectors (renderDoc sets
+// `data-align`) so they apply in both the editor and `<RichText>`. Physical on purpose.
+figure[data-embed][data-align='center'] {
+  text-align: center;
+}
+
+figure[data-embed][data-align='right'] {
+  text-align: right;
+}

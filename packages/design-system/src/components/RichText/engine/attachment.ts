@@ -150,10 +150,13 @@ export function insertAttachmentBlock(
     : { doc, selection: collapsedRange(point.blockId, point.offset), attachmentId: null };
 }
 
-/** Patch an attachment block's fields by id. Same-ref no-op if absent/not attachment. */
+// Blocks carrying the image width/align fields: attachments and embeds (same resize UI).
+const sized = (b: Block) => b.type === 'attachment' || b.type === 'embed';
+
+/** Patch an attachment (or embed: width/align) block's fields by id. Same-ref no-op if absent/neither. */
 export function updateAttachmentBlock(doc: RichDoc, id: string, patch: AttachmentAttrs): RichDoc {
   const idx = findBlockIndex(doc, id);
-  if (idx === -1 || doc.blocks[idx].type !== 'attachment') return doc;
+  if (idx === -1 || !sized(doc.blocks[idx])) return doc;
   // Only write keys that were actually provided, so the block stays canonical
   // (no `key: undefined` entries) — mirrors how attachmentBlock() builds one.
   const clean: AttachmentAttrs = {};
@@ -166,9 +169,9 @@ export function updateAttachmentBlock(doc: RichDoc, id: string, patch: Attachmen
 }
 
 /**
- * Remove the given keys from an attachment block (canonical "unset" — e.g.
+ * Remove the given keys from an attachment (or embed) block (canonical "unset" — e.g.
  * resetting width/height to natural size). Same-ref no-op if the id is absent,
- * not an attachment, or none of the keys are present.
+ * neither, or none of the keys are present.
  */
 export function clearAttachmentFields(
   doc: RichDoc,
@@ -176,7 +179,7 @@ export function clearAttachmentFields(
   keys: ('width' | 'height' | 'align' | 'alt' | 'uploadError')[],
 ): RichDoc {
   const idx = findBlockIndex(doc, id);
-  if (idx === -1 || doc.blocks[idx].type !== 'attachment') return doc;
+  if (idx === -1 || !sized(doc.blocks[idx])) return doc;
   const block = doc.blocks[idx];
   if (!keys.some((k) => k in block)) return doc;
   const next = { ...block };

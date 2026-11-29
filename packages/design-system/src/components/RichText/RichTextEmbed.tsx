@@ -43,7 +43,8 @@ export function RichTextEmbed({ block, embeds }: { block: Block; embeds?: Embeds
   // Stored width, applied like the image attachment's width attribute (data, not stylesheet).
   if (Number.isFinite(block.width) && (block.width as number) > 0) style.width = block.width;
   return (
-    <div className={styles.embed} style={style}>
+    // data-embed-box: the editor's resize handle measures this box (as it does an image).
+    <div className={styles.embed} style={style} data-embed-box="">
       {embeds?.privacy && !loaded ? (
         <div className={styles.embedPrivacy}>
           <Button variant="secondary" onClick={() => setLoaded(true)}>

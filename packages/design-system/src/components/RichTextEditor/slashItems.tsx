@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import type { MessageKey } from '../../i18n/messages';
 import { isVoidBlock } from '../RichText/engine/attachment';
+import { degradeMedia } from '../RichText/engine/media';
 import { isListItem } from '../RichText/engine/listDepths';
 import {
   createBlock,
@@ -263,6 +264,7 @@ export function defaultSlashItems({
 /**
  * Strip `/query` (`from`..`to` in `blockId`) and run `item` against the result.
  * `ctx.enabled` gates `turnInto` a container type (the editor's `blocks`).
+ * Inserted cards / embeds whose feature is off degrade to a link paragraph.
  * Returns the edit to commit (one undo step) and any upload kind `run` asked for —
  * the caller opens the picker after committing.
  */
@@ -272,7 +274,13 @@ export function applySlashItem(
     blockId: string;
     from: number;
     to: number;
-    enabled?: { callout?: boolean; toggle?: boolean; table?: boolean };
+    enabled?: {
+      callout?: boolean;
+      toggle?: boolean;
+      table?: boolean;
+      linkCard?: boolean;
+      embed?: boolean;
+    };
   },
   item: SlashItem,
 ): {
@@ -329,7 +337,8 @@ export function applySlashItem(
       // Containers that would nest past the cap are flattened the same way.
       // Inside a table cell, an inserted table is flattened (no table in a table).
       const tree = resolveTree(list);
-      const degraded = degradeContainers({ blocks }, ctx.enabled ?? {});
+      const en = ctx.enabled ?? {};
+      const degraded = degradeMedia(degradeContainers({ blocks }, en), en);
       const gated = capContainerDepth(
         outermostTable(list, idx) === -1 ? degraded : liftTables(degraded),
         tree.depth[idx],

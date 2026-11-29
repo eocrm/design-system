@@ -1408,6 +1408,18 @@ export interface Messages {
     uploadRetry: string;
     /** Remove action on a failed upload. */
     uploadRemove: string;
+    /** Block-menu item: turn a link-only paragraph into a link preview card. */
+    showAsCard: string;
+    /** Block-menu item: turn a link-only paragraph into a provider embed. */
+    embed: string;
+    /** Block-menu item: turn a link card or embed back into a link paragraph. */
+    showAsLink: string;
+    /** Block-menu item: re-resolve a link card's preview snapshot. */
+    refreshPreview: string;
+    /** Live-region text while a link preview resolves. */
+    previewLoading: string;
+    /** Live-region text when a link preview could not be resolved (the link stays). */
+    previewFailed: string;
     /** "Configure" block-menu item label + config-popover aria-label. */
     attachmentConfigure: string;
     /** Alt-text field label. */

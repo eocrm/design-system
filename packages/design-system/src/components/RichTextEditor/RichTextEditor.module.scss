@@ -334,7 +334,9 @@
 // error/chip bodies. `margin: 0` resets the UA <figure> default (a reset, not
 // component layout). Tokens only.
 .root figure[data-attachment],
-.shell figure[data-attachment] {
+.shell figure[data-attachment],
+.root figure[data-link-card-block],
+.root figure[data-embed] {
   // stylelint-disable-next-line property-disallowed-list -- reset UA <figure> default margin; internal
   margin: 0;
 }
@@ -498,4 +500,11 @@
     outline: var(--border-width-emphasis) solid Highlight;
     outline-offset: calc(-1 * var(--border-width-emphasis));
   }
+}
+
+// A link card resolving (local editor state, DS-98): its link paragraph dims while
+// `linkPreview.resolve` runs. Announced through the editor's live region.
+.root [data-link-preview-loading] {
+  opacity: var(--opacity-muted);
+  cursor: progress;
 }
