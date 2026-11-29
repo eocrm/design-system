@@ -135,7 +135,8 @@ function tableMd(blocks: Block[], index: number, tree: Tree): string {
     if (us.length !== 1 || e !== s + 1 || blocks[s].type !== 'paragraph') return undefined;
     const md = blocks[s].inlines.map(inlineRun).join('').replace(/\n/g, ' ');
     // A `\` before a `|` (code keeps it verbatim) would turn the escaped pipe
-    // back into a cell split.
+    // back into a cell split. Plain text's escaped backslash before a pipe
+    // (`\\|`) trips this too: conservative (a raw table) but still correct.
     if (md.includes('\\|')) return undefined;
     return md.replace(/\|/g, '\\|');
   };
