@@ -72,6 +72,7 @@ import {
 } from './slashItems';
 import type { MentionItem, MentionsConfig } from './mentions';
 import { fromHtml } from '../RichText/engine/fromHtml';
+import { looksLikeMarkdown } from '../RichText/engine/looksLikeMarkdown';
 import { toHtml } from '../RichText/engine/toHtml';
 import { hasMark, withMark, withoutMark } from '../RichText/engine/marks';
 import { useTranslation } from '../../i18n';
@@ -300,18 +301,25 @@ function placeCaret(root: HTMLElement, pending: { range: RichRange; afterVoid: s
 function allVoid(doc: RichDoc): boolean {
   return doc.blocks.length > 0 && doc.blocks.every(isVoidBlock);
 }
+/** In a doc of only voids, whether the DOM caret sits before `range`'s void. */
+function caretBeforeVoid(root: HTMLElement, base: RichDoc, range: RichRange): boolean {
+  return (
+    isCollapsed(range) &&
+    allVoid(base) &&
+    voidCaretSide(root, range.anchor.blockId)?.side === 'before'
+  );
+}
 /**
- * In a doc of only voids with the caret before `range`'s void, move the blocks
- * insertFragment spliced after it to before it (the DOM side picks, as for typing).
+ * With the caret before `range`'s void (`before`, see caretBeforeVoid), move the blocks
+ * an insert spliced after it to before it (the DOM side picks, as for typing).
  */
 function landBeforeVoid<R extends { doc: RichDoc }>(
-  root: HTMLElement,
+  before: boolean,
   base: RichDoc,
   range: RichRange,
   r: R,
 ): R {
-  if (!isCollapsed(range) || !allVoid(base)) return r;
-  if (voidCaretSide(root, range.anchor.blockId)?.side !== 'before') return r;
+  if (!before) return r;
   const i = base.blocks.findIndex((b) => b.id === range.anchor.blockId);
   const k = r.doc.blocks.length - base.blocks.length;
   if (i === -1 || k <= 0) return r;
@@ -475,6 +483,30 @@ export interface RichTextEditorProps extends Omit<
    * conversion (`linkPreview` / `embeds`): the URL is pasted as plain text.
    */
   autolink?: boolean;
+  /**
+   * Convert pasted Markdown source (e.g. an answer copied from ChatGPT or Claude) into
+   * formatting. Only plain-text pastes — HTML on the clipboard takes the rich-paste path.
+   * - `false` (default): paste text literally.
+   * - `'auto'`: convert only text that clearly is Markdown — at least 2 lines, no code
+   *   signals outside fences (`;` / `{` / `}` line ends, prompts, diffs, YAML), and a
+   *   complete fenced code block, 2+ block-marker lines (column-0 heading or `> ` quote,
+   *   list or task items, `|…|` rows) or 2+ different inline signals (`**bold**`, `` `code` ``,
+   *   `[text](url)`). Recommended for most editors.
+   * - `true`: parse every plain-text paste (a lone `1. …` line becomes a list item); text
+   *   that parses to plain paragraphs pastes as before.
+   *
+   * The literal text lands first, then the conversion as its own undo step (`onEdit` kind
+   * `'other'`): one ⌘Z gives back the source. Each paragraph line stays its own paragraph;
+   * bare URLs autolink unless `autolink={false}`. The parser chunk is fetched on mount (a
+   * failed load retries on the next mount or paste); a paste before it arrives converts
+   * later unless the doc or caret moved or the editor unmounted (with
+   * `history="external"`, a `value` rebuilt with a new identity counts as moved). Never
+   * converts into a code block, a lone URL, or Shift+⌘/Ctrl+V (the context menu's "Paste
+   * as plain text" still converts). Converted blocks follow the same gating as other
+   * pasted content (`blocks`, `linkPreview`, `embeds`).
+   * @default false
+   */
+  pasteMarkdown?: boolean | 'auto';
   /**
    * Substitute how a link renders. Called per link with `{ href, text }` and the
    * default `<a>`; return your own node (e.g. a task/member chip) or the
@@ -648,6 +680,54 @@ type Enabled = Parameters<typeof degradeContainers>[1] & { linkCard?: boolean; e
 const degradePasted = (doc: RichDoc, enabled: Enabled) =>
   degradeMedia(degradeContainers(doc, enabled), { ...enabled, linkCard: false });
 
+// The `pasteMarkdown` converter (Markdown parser) is reached ONLY through this dynamic
+// import, so it lands in its own chunk (pasteMarkdown.test.ts guards it). Module-level:
+// one import per session. A rejected chunk resolves to null (that paste stays literal)
+// and resets the loader, so the next mount or paste retries.
+type MarkdownModule = typeof import('./pasteMarkdown');
+let markdownLoading: Promise<MarkdownModule | null> | undefined;
+let markdownModule: MarkdownModule | undefined;
+function sameRange(a: RichRange, b: RichRange): boolean {
+  const eq = (p: RichRange['anchor'], q: RichRange['anchor']) =>
+    p.blockId === q.blockId && p.offset === q.offset;
+  return eq(a.anchor, b.anchor) && eq(a.focus, b.focus);
+}
+function loadMarkdown(): Promise<MarkdownModule | null> {
+  markdownLoading ??= import('./pasteMarkdown').then(
+    (m) => (markdownModule = m),
+    () => {
+      markdownLoading = undefined;
+      return null;
+    },
+  );
+  return markdownLoading;
+}
+
+/**
+ * A paste (HTML or Markdown) into an empty paragraph: its first block keeps its own type
+ * (`<h1>` / `# Title` lands a heading), which insertFragment's merge into the caret block
+ * would drop.
+ */
+function adoptFirstType<R extends { doc: RichDoc }>(
+  at: { doc: RichDoc; range: RichRange },
+  fragment: RichDoc,
+  result: R,
+): R {
+  const target = at.doc.blocks.find((b) => b.id === at.range.anchor.blockId);
+  const { id: _id, parent: _p, cell: _c, inlines: _i, ...first } = fragment.blocks[0];
+  if (
+    !isCollapsed(at.range) ||
+    target?.type !== 'paragraph' ||
+    blockLength(target) !== 0 ||
+    first.type === 'paragraph' ||
+    isVoidBlock(fragment.blocks[0]) ||
+    isContainer(fragment.blocks[0])
+  )
+    return result;
+  const blocks = result.doc.blocks.map((b) => (b.id === target.id ? { ...b, ...first } : b));
+  return { ...result, doc: { blocks } };
+}
+
 /** One empty TEXT block — a lone void (card, embed, image, divider) has length 0 but is content. */
 function isEmptyDoc(doc: RichDoc): boolean {
   const b = doc.blocks[0];
@@ -819,6 +899,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       mentions,
       slashMenu = false,
       autolink = true,
+      pasteMarkdown = false,
       renderLink,
       renderMention,
       imageMaxHeight,
@@ -903,6 +984,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       readOnly,
       enabled,
       autolink,
+      pasteMarkdown,
       renderLink,
       upload,
       embeds,
@@ -913,10 +995,13 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       readOnly,
       enabled,
       autolink,
+      pasteMarkdown,
       renderLink,
       upload,
       embeds,
     };
+    // Set by a Shift+⌘/Ctrl+V keydown: the paste that follows stays literal.
+    const plainPasteRef = useRef(false);
     // The synchronous "live" doc — the doc the parent has taken, possibly ahead of
     // the last render's `value`, so several async upload settles chain off each
     // other's result instead of all reading a stale `value` (which would make the
@@ -1988,6 +2073,11 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       toggleOpenNow,
     ]);
 
+    // `pasteMarkdown` on: fetch the converter chunk now, so a paste parses synchronously.
+    useEffect(() => {
+      if (pasteMarkdown) void loadMarkdown();
+    }, [pasteMarkdown]);
+
     // Rich paste: when the clipboard carries HTML, parse it into the model and
     // splice it at the selection. No usable HTML → if autolink is on and the
     // plain text carries a URL, linkify it; otherwise don't preventDefault, so the
@@ -1996,6 +2086,9 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       const root = rootRef.current;
       if (!root) return;
       const onPaste = (e: ClipboardEvent) => {
+        // Shift+⌘/Ctrl+V's flag holds for this paste only, whatever path takes it.
+        const literal = plainPasteRef.current;
+        plainPasteRef.current = false;
         if (latest.current.readOnly) return;
         // An all-void doc may hold no DOM selection (DS-114): park the caret first so every
         // path below (upload, chooser URL, HTML, plain text) has a model point.
@@ -2097,7 +2190,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             ],
           };
           // Always after the void, even from a caret before it: Chromium leaves the caret
-          // there after a card / embed conversion (landBeforeVoid is HTML paste only).
+          // there after a card / embed conversion (landBeforeVoid is HTML / Markdown paste only).
           commit(insertFragment(at.doc, at.range, fragment));
           // The pasted paragraph (renamed under `createBlockId`): the recorded caret's block.
           const id = historyRef.current.present.selection?.anchor.blockId;
@@ -2114,10 +2207,10 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           if (isEmptyDoc(fragment)) return;
           e.preventDefault();
           const inserted = landBeforeVoid(
-            root,
+            caretBeforeVoid(root, at.doc, at.range),
             at.doc,
             at.range,
-            insertFragment(at.doc, at.range, fragment),
+            adoptFirstType(at, fragment, insertFragment(at.doc, at.range, fragment)),
           );
           commit(inserted);
           // Each pasted card landed as a link paragraph (same id in `fragment`): rebuild it
@@ -2132,6 +2225,86 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
           return;
         }
         const plainText = e.clipboardData?.getData('text/plain');
+        // Markdown paste (`pasteMarkdown`): the literal text first, then the conversion as
+        // its own 'other' step ('other' never coalesces), so one ⌘Z gives back the source. Never for Shift+⌘V, a lone
+        // URL (the autolink / chooser paths) or into a code block.
+        const md = latest.current.pasteMarkdown;
+        if (
+          md &&
+          !literal &&
+          plainText?.trim() &&
+          !isHttpUrl(plainText.trim()) &&
+          (md === true || looksLikeMarkdown(plainText))
+        ) {
+          const at = target();
+          const inCode =
+            at &&
+            [at.range.anchor.blockId, at.range.focus.blockId].some(
+              (id) => at.doc.blocks.find((b) => b.id === id)?.type === 'code_block',
+            );
+          const autolink = latest.current.autolink !== false;
+          // The fragment to land, or null when the parse holds only plain paragraphs (links
+          // at most): the paths below paste that in one step, autolinked.
+          const parse = (m: MarkdownModule) => {
+            const raw = m.markdownFragment(plainText, { autolink });
+            // Judged before degrading: a table pasted with tables off still lands as its text.
+            const plain = raw.blocks.every(
+              (b) =>
+                b.type === 'paragraph' &&
+                b.inlines.every((r) => r.marks.every((k) => k.type === 'link')),
+            );
+            const f = degradePasted(raw, latest.current.enabled);
+            return plain || isEmptyDoc(f) ? null : f;
+          };
+          // Preloaded on mount, so usually parsed now (undefined = still loading).
+          const mod = markdownModule;
+          const now = mod ? parse(mod) : null;
+          // The literal step is what a plain paste lands: autolinked URLs included.
+          const runs = autolink ? linkifyRuns(plainText) : [];
+          const linked = runs.some((r) => r.marks.some((m) => m.type === 'link'));
+          const typed =
+            at && !inCode && (!mod || now)
+              ? linked
+                ? insertFragment(at.doc, at.range, {
+                    blocks: [{ id: nextId(), type: 'paragraph', inlines: runs }],
+                  })
+                : applyInput(at.doc, at.range, 'insertFromPaste', plainText)
+              : null;
+          if (at && typed) {
+            const before = latest.current.value;
+            const beforeVoid = caretBeforeVoid(root, at.doc, at.range);
+            e.preventDefault();
+            commit(landBeforeVoid(beforeVoid, at.doc, at.range, typed), 'other');
+            // A parent that refused the literal text gets no conversion either.
+            if (latest.current.value === before) return;
+            const land = (fragment: RichDoc) =>
+              commit(
+                landBeforeVoid(
+                  beforeVoid,
+                  at.doc,
+                  at.range,
+                  adoptFirstType(at, fragment, insertFragment(at.doc, at.range, fragment)),
+                ),
+                'other',
+              );
+            if (now) {
+              land(now);
+              return;
+            }
+            // Chunk still loading: convert once it arrives, unless the editor unmounted or
+            // the doc or caret moved on (typing, undo, a click, a remote edit) meanwhile.
+            const literalDoc = latest.current.value;
+            const literalSel = historyRef.current.present.selection;
+            void loadMarkdown().then((m) => {
+              if (!m || !live || latest.current.value !== literalDoc) return;
+              const sel = readSelection(root);
+              if (!sel || !literalSel || !sameRange(sel, literalSel)) return;
+              const fragment = parse(m);
+              if (fragment) land(fragment);
+            });
+            return;
+          }
+        }
         // Plain text into an empty container: the native path has no model point
         // there, so insert it here.
         if (plainText && !readSelection(root)) {
@@ -2202,8 +2375,19 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         e.preventDefault();
         commit(insertFragment(latest.current.value, range, fragment));
       };
+      let live = true;
+      // Shift+⌘/Ctrl+V ("paste as plain text") stays literal: the keydown before the paste
+      // flags it; any other key clears it.
+      const onKeyDown = (e: KeyboardEvent) => {
+        plainPasteRef.current = (e.metaKey || e.ctrlKey) && e.shiftKey && isLetterKey(e, 'v');
+      };
+      root.addEventListener('keydown', onKeyDown);
       root.addEventListener('paste', onPaste);
-      return () => root.removeEventListener('paste', onPaste);
+      return () => {
+        live = false;
+        root.removeEventListener('keydown', onKeyDown);
+        root.removeEventListener('paste', onPaste);
+      };
     }, [commit]);
 
     // Copy / cut: the clipboard gets the selected slice of the MODEL (toHtml + plain

@@ -189,8 +189,35 @@ function forwardIndexOf(src: string, ch: string): (from: number) => number {
   };
 }
 
+const WORD_RE = /[\p{L}\p{N}_]/u;
+const isWord = (ch: string | undefined) => !!ch && WORD_RE.test(ch);
+
+/**
+ * The next `_` run of `marker` at or after `from` that can close emphasis: not
+ * followed by a word character (CommonMark intraword rule). Cached forward like
+ * forwardIndexOf, so every opener's probe stays linear overall.
+ */
+function forwardUnderscoreCloser(src: string, marker: string): (from: number) => number {
+  let at = -2;
+  return (from) => {
+    if (at === -2 || (at !== -1 && at < from)) {
+      at = from - 1;
+      do at = src.indexOf(marker, at + 1);
+      while (at !== -1 && isWord(src[at + marker.length]));
+    }
+    return at;
+  };
+}
+
 /** Convert inline Markdown to HTML. Unbalanced markers degrade to literal text. */
 function inline(src: string): string {
+  // `_` closers per marker length (see forwardUnderscoreCloser).
+  const underscoreClose = [1, 2, 3].map((n) => forwardUnderscoreCloser(src, '_'.repeat(n)));
+  // A `_` run opens only when not preceded by a word character; its closer comes from
+  // underscoreClose. `*` keeps the plain next-marker search.
+  const closer = (c: string, n: number, from: number) =>
+    c === '_' ? underscoreClose[n - 1](from) : src.indexOf(c.repeat(n), from);
+  const canOpen = (c: string, at: number) => c !== '_' || !isWord(src[at - 1]);
   // Each `[` / `![` probe looks ahead for its `]` and `)`. Probes only move
   // forward, so each scan is cached and reused: every character is scanned a
   // bounded number of times, keeping `'['.repeat(n)` linear (DS-109).
@@ -255,18 +282,16 @@ function inline(src: string): string {
     }
     // Triple marker → bold+italic. Checked before the double marker so `***x***`
     // isn't mis-split into `**` + a stray `*`.
-    if ((c === '*' || c === '_') && src[i + 1] === c && src[i + 2] === c) {
-      const marker = c + c + c;
-      const end = src.indexOf(marker, i + 3);
+    if ((c === '*' || c === '_') && canOpen(c, i) && src[i + 1] === c && src[i + 2] === c) {
+      const end = closer(c, 3, i + 3);
       if (end > i + 3) {
         out += '<strong><em>' + inline(src.slice(i + 3, end)) + '</em></strong>';
         i = end + 3;
         continue;
       }
     }
-    if ((c === '*' || c === '_') && src[i + 1] === c) {
-      const marker = c + c;
-      const end = src.indexOf(marker, i + 2);
+    if ((c === '*' || c === '_') && canOpen(c, i) && src[i + 1] === c) {
+      const end = closer(c, 2, i + 2);
       if (end !== -1) {
         out += '<strong>' + inline(src.slice(i + 2, end)) + '</strong>';
         i = end + 2;
@@ -284,8 +309,8 @@ function inline(src: string): string {
     // Emphasis: require non-space immediately inside the markers (a minimal
     // CommonMark flanking check) so `a _ b _ c` stays literal instead of
     // wrapping whitespace in <em>.
-    if ((c === '*' || c === '_') && src[i + 1] !== ' ') {
-      const end = src.indexOf(c, i + 1);
+    if ((c === '*' || c === '_') && canOpen(c, i) && src[i + 1] !== ' ') {
+      const end = closer(c, 1, i + 1);
       if (end > i + 1 && src[end - 1] !== ' ') {
         out += '<em>' + inline(src.slice(i + 1, end)) + '</em>';
         i = end + 1;
@@ -340,12 +365,36 @@ function parseList(lines: string[], start: number, indent: number, d = 0): [stri
   return [html + `</${tag}>`, i];
 }
 
-/** Convert a Markdown string to the HTML subset fromHtml understands. */
-export function mdToHtml(md: string): string {
-  return convert(md, 0);
+/**
+ * `html` (inline() output: only its own tags, text escaped) as one paragraph per line;
+ * elements open across a break close before it and reopen after (`**a\nb**` stays bold).
+ */
+function splitAtBreaks(html: string): string {
+  const open: string[] = [];
+  let out = '<p>';
+  for (const part of html.split(/(<[^>]*>|\n)/)) {
+    if (part === '\n') {
+      const close = open.map((t) => `</${/^<(\w+)/.exec(t)![1]}>`).reverse();
+      out += close.join('') + '</p><p>' + open.join('');
+      continue;
+    }
+    if (part.startsWith('</')) open.pop();
+    else if (part.startsWith('<')) open.push(part);
+    out += part;
+  }
+  return out + '</p>';
 }
 
-function convert(md: string, d: number): string {
+/**
+ * Convert a Markdown string to the HTML subset fromHtml understands. `breaks`: each line
+ * of a paragraph becomes its own paragraph (the editor's Markdown paste, whose model has
+ * no hard breaks); off, paragraph lines join with a space (CommonMark soft breaks).
+ */
+export function mdToHtml(md: string, { breaks = false }: { breaks?: boolean } = {}): string {
+  return convert(md, 0, breaks);
+}
+
+function convert(md: string, d: number, breaks = false): string {
   if (d >= MAX_MD_DEPTH) return md.trim() ? '<p>' + escapeHtml(md.trim()) + '</p>' : '';
   const lines = md.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
@@ -396,9 +445,9 @@ function convert(md: string, d: number): string {
       out.push(
         alert
           ? `<aside data-callout data-tone="${ALERT_TONE[alert[1].toUpperCase()]}">` +
-              convert(quote.slice(1).join('\n'), d + 1) +
+              convert(quote.slice(1).join('\n'), d + 1, breaks) +
               '</aside>'
-          : '<blockquote>' + convert(quote.join('\n'), d + 1) + '</blockquote>',
+          : '<blockquote>' + convert(quote.join('\n'), d + 1, breaks) + '</blockquote>',
       );
       continue;
     }
@@ -432,7 +481,9 @@ function convert(md: string, d: number): string {
         body = body.slice(sm[0].length);
       }
       const open = /\bopen\b/i.test(details[1]) ? ' open' : '';
-      out.push(`<details${open}><summary>${summary}</summary>${convert(body, d + 1)}</details>`);
+      out.push(
+        `<details${open}><summary>${summary}</summary>${convert(body, d + 1, breaks)}</details>`,
+      );
       continue;
     }
     if (TABLE_OPEN_RE.test(line)) {
@@ -531,7 +582,8 @@ function convert(md: string, d: number): string {
     // Safety net: a line startsBlock claims but no block parser took is a
     // paragraph line, so the loop always advances.
     if (buf.length === 0) buf.push(lines[i++].trim());
-    out.push('<p>' + inline(buf.join(' ')) + '</p>');
+    if (breaks) out.push(splitAtBreaks(inline(buf.join('\n'))));
+    else out.push('<p>' + inline(buf.join(' ')) + '</p>');
   }
   return out.join('');
 }

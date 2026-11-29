@@ -32,6 +32,25 @@ describe('mdToHtml — inline', () => {
     expect(mdToHtml('***x***')).toBe('<p><strong><em>x</em></strong></p>');
     expect(mdToHtml('___y___')).toBe('<p><strong><em>y</em></strong></p>');
   });
+  it('`_` never opens or closes emphasis between word characters (CommonMark)', () => {
+    expect(mdToHtml('use my_var_name here')).toBe('<p>use my_var_name here</p>');
+    expect(mdToHtml('snake_case and some__double__under')).toBe(
+      '<p>snake_case and some__double__under</p>',
+    );
+    expect(mdToHtml('_foo_bar')).toBe('<p>_foo_bar</p>');
+    expect(mdToHtml('call __init__ now')).toBe('<p>call <strong>init</strong> now</p>');
+    expect(mdToHtml('_a_ and __b__ and ___c___')).toBe(
+      '<p><em>a</em> and <strong>b</strong> and <strong><em>c</em></strong></p>',
+    );
+    // `*` is unaffected.
+    expect(mdToHtml('a*b*c')).toBe('<p>a<em>b</em>c</p>');
+  });
+  it('many unclosed intraword `_` stay linear', () => {
+    const src = ' _a'.repeat(30000);
+    const t0 = performance.now();
+    expect(mdToHtml(src)).toBe('<p>' + src.trim() + '</p>');
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
   it('does not wrap whitespace in emphasis (flanking)', () => {
     expect(mdToHtml('a _ b _ c')).toBe('<p>a _ b _ c</p>');
   });
@@ -124,6 +143,26 @@ describe('pre-push r1: raw <summary> passthrough', () => {
     // A stray close tag with nothing open is dropped, not emitted.
     expect(mdToHtml('<details>\n<summary>a</b> c</summary>\n</details>')).toContain(
       '<summary>a c</summary>',
+    );
+  });
+});
+
+describe('mdToHtml — breaks option', () => {
+  it('off: paragraph lines join with a space', () => {
+    expect(mdToHtml('a\nb')).toBe('<p>a b</p>');
+  });
+  it('on: each paragraph line is its own paragraph, also inside a quote', () => {
+    expect(mdToHtml('Hi Bob,\nThanks\n\nRegards,\nAlice', { breaks: true })).toBe(
+      '<p>Hi Bob,</p><p>Thanks</p><p>Regards,</p><p>Alice</p>',
+    );
+    expect(mdToHtml('> a\n> b', { breaks: true })).toBe(
+      '<blockquote><p>a</p><p>b</p></blockquote>',
+    );
+  });
+  it('on: emphasis wrapping across a line closes and reopens around the break', () => {
+    expect(mdToHtml('**a\nb** c\n*d* [x\ny](u)', { breaks: true })).toBe(
+      '<p><strong>a</strong></p><p><strong>b</strong> c</p>' +
+        '<p><em>d</em> <a href="u">x</a></p><p><a href="u">y</a></p>',
     );
   });
 });
