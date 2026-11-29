@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { I18nProvider } from '../../i18n';
 import { RichText } from './RichText';
+import { renderDoc } from './engine/renderDoc';
 import { embedProviders } from './engine/embed';
 import type { Block, RichDoc } from './engine/model';
 
@@ -29,7 +30,7 @@ describe('link card', () => {
   it('is one safe link named title + site', () => {
     const { container } = view(card);
     expect(screen.getAllByRole('link')).toHaveLength(1);
-    const a = screen.getByRole('link', { name: /Title.*Site/ });
+    const a = screen.getByRole('link', { name: /Site.*Title/ });
     expect(a).toHaveAttribute('target', '_blank');
     expect(a.getAttribute('rel')).toMatch(/noopener/);
     expect(a.getAttribute('rel')).toMatch(/noreferrer/);
@@ -37,6 +38,27 @@ describe('link card', () => {
     const img = container.querySelector('img')!;
     expect(img).toHaveAttribute('alt', '');
     expect(img).toHaveAttribute('loading', 'lazy');
+  });
+  it('describes the link with the description', () => {
+    view(card);
+    const a = screen.getByRole('link');
+    expect(document.getElementById(a.getAttribute('aria-describedby')!)).toHaveTextContent(
+      'Desc text',
+    );
+  });
+  it('does not navigate on click when editable', () => {
+    render(<I18nProvider locale="en">{renderDoc(doc(card), { editable: true })}</I18nProvider>);
+    expect(fireEvent.click(screen.getByRole('link'))).toBe(false);
+  });
+  it('resets the failed image when src changes', () => {
+    const { container, rerender } = view(card);
+    fireEvent.error(container.querySelector('img')!);
+    rerender(
+      <I18nProvider locale="en">
+        <RichText value={doc({ ...card, image: 'https://example.com/j.png' })} />
+      </I18nProvider>,
+    );
+    expect(container.querySelector('img')).not.toBeNull();
   });
   it('drops the image when it fails to load', () => {
     const { container } = view(card);
@@ -93,6 +115,19 @@ describe('embed', () => {
     const { container } = view(yt, { embeds: { ...embeds, privacy: true } });
     expect(container.querySelector('iframe')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Load YouTube content' }));
-    expect(container.querySelector('iframe')).not.toBeNull();
+    const f = container.querySelector('iframe');
+    expect(f).not.toBeNull();
+    expect(f).toHaveFocus();
+  });
+  it('renders no iframe for an unsafe href', () => {
+    const { container } = view({ ...yt, href: 'javascript:alert(1)' }, { embeds });
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+  it('applies the stored width inline, not via the stylesheet', () => {
+    const { container } = view({ ...yt, width: 320 }, { embeds });
+    expect((container.querySelector('iframe')!.parentElement as HTMLElement).style.width).toBe(
+      '320px',
+    );
   });
 });

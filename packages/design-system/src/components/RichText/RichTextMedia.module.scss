@@ -37,6 +37,7 @@
   font-size: var(--font-size-sm);
 }
 
+// Media-intrinsic size (a favicon / thumbnail, not layout): the allowed width exception.
 .cardFavicon {
   width: var(--rich-text-card-favicon-size);
   height: var(--rich-text-card-favicon-size);
@@ -53,6 +54,7 @@
   overflow-wrap: anywhere;
 }
 
+// Media-intrinsic size (a favicon / thumbnail, not layout): the allowed width exception.
 .cardImage {
   width: var(--rich-text-card-image-width);
   max-width: 40%;
@@ -64,7 +66,7 @@
 // Inline-block so the figure's text-align (data-align) positions it, like the image attachment.
 .embed {
   display: inline-block;
-  width: var(--rich-text-embed-width, 100%);
+  width: 100%;
   max-width: 100%;
   aspect-ratio: var(--rich-text-embed-ratio, 16 / 9);
   border-radius: var(--rich-text-embed-radius);

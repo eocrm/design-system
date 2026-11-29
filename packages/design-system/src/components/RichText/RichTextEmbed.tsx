@@ -1,6 +1,6 @@
 // RichTextEmbed.tsx — a provider iframe, rebuilt from the provider definition at every
 // render (the iframe URL is never stored). Anything that fails a guard is a plain link.
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '../Button';
 import { useTranslation } from '../../i18n';
 import type { Block } from './engine/model';
@@ -12,11 +12,17 @@ import styles from './RichTextMedia.module.scss';
 /**
  * Renders an `embed` block: an iframe (or, with `embeds.privacy`, a click-to-load button
  * first) when a provider in `embeds` accepts the href; otherwise a plain link.
+ * The editor wraps this for its editable surface (Task 4); there is no `editable` prop.
  * @internal
  */
 export function RichTextEmbed({ block, embeds }: { block: Block; embeds?: EmbedsConfig }) {
   const t = useTranslation();
   const [loaded, setLoaded] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  // The privacy button unmounts on click; hand focus to the iframe it revealed.
+  useEffect(() => {
+    if (loaded) frame.current?.focus();
+  }, [loaded]);
   const href = block.href && isHttpUrl(block.href) ? safeHref(block.href) : undefined;
   const origin = typeof window !== 'undefined' ? window.location.origin : undefined;
   const embed = resolveEmbed(block, embeds?.providers, origin);
@@ -33,10 +39,9 @@ export function RichTextEmbed({ block, embeds }: { block: Block; embeds?: Embeds
   const name = embed.provider.label;
   const style = {
     '--rich-text-embed-ratio': embed.aspectRatio,
-    ...(Number.isFinite(block.width) && (block.width as number) > 0
-      ? { '--rich-text-embed-width': `${block.width}px` }
-      : {}),
   } as CSSProperties;
+  // Stored width, applied like the image attachment's width attribute (data, not stylesheet).
+  if (Number.isFinite(block.width) && (block.width as number) > 0) style.width = block.width;
   return (
     <div className={styles.embed} style={style}>
       {embeds?.privacy && !loaded ? (
@@ -48,6 +53,7 @@ export function RichTextEmbed({ block, embeds }: { block: Block; embeds?: Embeds
         </div>
       ) : (
         <iframe
+          ref={frame}
           className={styles.embedFrame}
           src={embed.src}
           sandbox={embed.sandbox}

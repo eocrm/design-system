@@ -24,7 +24,7 @@ function CardImage({ src, className }: { src: string; className: string }) {
 }
 
 /**
- * Renders a `linkCard` block. Accessible name = title + site; the description is the
+ * Renders a `linkCard` block. Accessible name = site + title (the visible order, WCAG 2.5.3); the description is the
  * link's description. An unsafe `href` renders the title as text. When `editable`, a
  * click does not navigate (the editor selects the block instead).
  * @internal
@@ -48,7 +48,7 @@ export function RichTextLinkCard({
       <span className={styles.cardText}>
         {(block.siteName || favicon) && (
           <span className={styles.cardSite}>
-            {favicon && <CardImage src={favicon} className={styles.cardFavicon} />}
+            {favicon && <CardImage key={favicon} src={favicon} className={styles.cardFavicon} />}
             {block.siteName}
           </span>
         )}
@@ -59,7 +59,7 @@ export function RichTextLinkCard({
           </span>
         )}
       </span>
-      {image && <CardImage src={image} className={styles.cardImage} />}
+      {image && <CardImage key={image} src={image} className={styles.cardImage} />}
     </>
   );
   if (!href) return <span className={styles.card}>{body}</span>;
@@ -70,7 +70,7 @@ export function RichTextLinkCard({
       target="_blank"
       rel="noopener noreferrer"
       data-link-card=""
-      aria-label={[title, block.siteName].filter(Boolean).join(' — ')}
+      aria-label={[block.siteName, title].filter(Boolean).join(' — ')}
       aria-describedby={block.description ? descId : undefined}
       onClick={editable ? (e) => e.preventDefault() : undefined}
     >

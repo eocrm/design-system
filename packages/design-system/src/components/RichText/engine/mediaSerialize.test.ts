@@ -56,6 +56,13 @@ describe('link card / embed serialization', () => {
     expect(JSON.stringify(b)).not.toContain('evil');
   });
 
+  it('imports a card inside a blockquote as a card, not quote text', () => {
+    const d = fromHtml(
+      '<blockquote><a data-link-card href="https://e.com" data-title="T">T</a></blockquote>',
+    );
+    expect(d.blocks.map((b) => b.type)).toEqual(['linkCard']);
+  });
+
   it('unsafe card href imports as plain text; bad embed href as text', () => {
     const [p] = fromHtml('<a data-link-card href="javascript:x">hi</a>').blocks;
     expect(p.type).toBe('paragraph');

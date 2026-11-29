@@ -3,6 +3,7 @@
 // allowlist — the walk IS the sanitizer, since it only extracts text + known
 // marks + safeHref-checked links and emits a plain model. Requires a DOM
 // environment (browser; jsdom in tests).
+import { isVoidBlock } from './attachment';
 import type { RichDoc, Block, Inline, Mark, BlockType, CalloutTone } from './model';
 import { nextId, emptyDoc } from './model';
 import { normalizeInlines } from './inlines';
@@ -353,7 +354,7 @@ function emitBlock(el: HTMLElement, out: Block[], listDepth: number, d: number):
     // Containers and their bodies keep their structure (a `> [!NOTE]` nested in a
     // quote, a pasted <aside> inside a <blockquote>).
     for (const b of inner) {
-      if (b.type === 'attachment' || b.type === 'divider' || isContainer(b) || b.parent) {
+      if (isVoidBlock(b) || isContainer(b) || b.parent) {
         out.push(b);
       } else out.push({ id: nextId(), type: 'blockquote', inlines: b.inlines });
     }
