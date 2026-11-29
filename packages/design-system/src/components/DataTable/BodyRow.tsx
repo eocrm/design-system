@@ -49,7 +49,8 @@ export function BodyRow<T>({
   const rowId = instance.getRowId(row);
   const selected = instance.rowSelection[rowId] === true;
   const expanded = instance.expandedRows[rowId] === true;
-  const rowLabel = instance.getRowLabel?.(row);
+  // A blank label would name the control just "Select": fall back to the id wording.
+  const rowLabel = instance.getRowLabel?.(row)?.trim() || undefined;
   const detailRowId = `${rowId}-detail`;
 
   const onRowClick = (e: MouseEvent<HTMLTableRowElement>) => {

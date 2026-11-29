@@ -296,6 +296,14 @@ describe('<DataTable>', () => {
       expect(screen.getByRole('button', { name: 'Expand Bravo' })).toBeInTheDocument();
       expect(screen.queryByRole('checkbox', { name: /r1/ })).toBeNull();
     });
+
+    it.each(['', '   '])('a blank getRowLabel (%j) falls back to the id wording', (label) => {
+      render(
+        <Harness enableRowSelection renderExpandedRow={() => null} getRowLabel={() => label} />,
+      );
+      expect(screen.getByRole('checkbox', { name: 'Select row r1' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Expand row r1' })).toBeInTheDocument();
+    });
   });
 
   it('renders header + body rows', () => {
