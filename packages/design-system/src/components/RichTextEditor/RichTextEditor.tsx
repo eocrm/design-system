@@ -72,7 +72,6 @@ import {
 } from './slashItems';
 import type { MentionItem, MentionsConfig } from './mentions';
 import { fromHtml } from '../RichText/engine/fromHtml';
-import { fromMarkdown } from '../RichText/engine/fromMarkdown';
 import { looksLikeMarkdown } from '../RichText/engine/looksLikeMarkdown';
 import { toHtml } from '../RichText/engine/toHtml';
 import { hasMark, withMark, withoutMark } from '../RichText/engine/marks';
@@ -487,7 +486,9 @@ export interface RichTextEditorProps extends Omit<
    * - `true`: parse every plain-text paste as Markdown.
    *
    * The literal text lands first, then the conversion as its own undo step (`onEdit` kind
-   * `'other'`): one ⌘Z gives back the source. Never converts into a code block, a lone URL,
+   * `'other'`): one ⌘Z gives back the source. The parser loads lazily on the first
+   * conversion; an edit (or unmount) before it arrives keeps the literal text. Bare URLs
+   * in converted text autolink unless `autolink={false}`. Never converts into a code block, a lone URL,
    * or Shift+⌘/Ctrl+V ("paste as plain text"). Converted blocks follow the same gating as
    * other pasted content (`blocks`, `linkPreview`, `embeds`).
    * @default false
@@ -666,9 +667,24 @@ type Enabled = Parameters<typeof degradeContainers>[1] & { linkCard?: boolean; e
 const degradePasted = (doc: RichDoc, enabled: Enabled) =>
   degradeMedia(degradeContainers(doc, enabled), { ...enabled, linkCard: false });
 
+// The `pasteMarkdown` converter (Markdown parser) is reached ONLY through this dynamic
+// import, so it lands in its own chunk (pasteMarkdown.test.ts guards it). Module-level:
+// one import per session; a rejected chunk resolves to null and pastes stay literal.
+type MarkdownModule = typeof import('./pasteMarkdown');
+let markdownLoading: Promise<MarkdownModule | null> | undefined;
+let markdownModule: MarkdownModule | null | undefined;
+function loadMarkdown(): Promise<MarkdownModule | null> {
+  markdownLoading ??= import('./pasteMarkdown').then(
+    (m) => (markdownModule = m),
+    () => (markdownModule = null),
+  );
+  return markdownLoading;
+}
+
 /**
- * Markdown pasted into an empty paragraph: its first block keeps its own type (`# Title`
- * lands a heading), which insertFragment's merge into the caret block would drop.
+ * A paste (HTML or Markdown) into an empty paragraph: its first block keeps its own type
+ * (`<h1>` / `# Title` lands a heading), which insertFragment's merge into the caret block
+ * would drop.
  */
 function adoptFirstType<R extends { doc: RichDoc }>(
   at: { doc: RichDoc; range: RichRange },
@@ -2164,7 +2180,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             root,
             at.doc,
             at.range,
-            insertFragment(at.doc, at.range, fragment),
+            adoptFirstType(at, fragment, insertFragment(at.doc, at.range, fragment)),
           );
           commit(inserted);
           // Each pasted card landed as a link paragraph (same id in `fragment`): rebuild it
@@ -2198,26 +2214,36 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
             [at.range.anchor.blockId, at.range.focus.blockId].some(
               (id) => at.doc.blocks.find((b) => b.id === id)?.type === 'code_block',
             );
-          const fragment = degradePasted(fromMarkdown(plainText), latest.current.enabled);
-          const only = fragment.blocks.length === 1 ? fragment.blocks[0] : null;
-          // Plain paragraph: nothing to convert, paste as before.
-          const noop = only?.type === 'paragraph' && only.inlines.every((r) => !r.marks.length);
           const typed =
-            at && !inCode && !noop && !isEmptyDoc(fragment)
-              ? applyInput(at.doc, at.range, 'insertFromPaste', plainText)
-              : null;
+            at && !inCode ? applyInput(at.doc, at.range, 'insertFromPaste', plainText) : null;
           if (at && typed) {
             e.preventDefault();
             commit(typed, 'other');
+            const literalDoc = latest.current.value;
             // A parent that refused the literal text gets no conversion either.
-            if (latest.current.value !== at.doc)
+            if (literalDoc === at.doc) return;
+            const convert = (m: MarkdownModule | null) => {
+              // Unmounted, or the doc moved on (typing, undo, a remote edit) while the
+              // parser loaded: the literal text stays.
+              if (!m || !live || latest.current.value !== literalDoc) return;
+              const autolink = latest.current.autolink !== false;
+              const fragment = degradePasted(
+                m.markdownFragment(plainText, { autolink }),
+                latest.current.enabled,
+              );
+              const only = fragment.blocks.length === 1 ? fragment.blocks[0] : null;
+              // A plain paragraph: nothing to convert.
+              if (only?.type === 'paragraph' && only.inlines.every((r) => !r.marks.length)) return;
+              if (isEmptyDoc(fragment)) return;
               commit(
                 adoptFirstType(at, fragment, insertFragment(at.doc, at.range, fragment)),
                 'other',
-                {
-                  ownStep: true,
-                },
+                { ownStep: true },
               );
+            };
+            // Already loaded: convert now; else once the chunk arrives.
+            if (markdownModule !== undefined) convert(markdownModule);
+            else void loadMarkdown().then(convert);
             return;
           }
         }
@@ -2291,6 +2317,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
         e.preventDefault();
         commit(insertFragment(latest.current.value, range, fragment));
       };
+      let live = true;
       // Shift+⌘/Ctrl+V ("paste as plain text") stays literal: the keydown before the paste
       // flags it; any other key clears it.
       const onKeyDown = (e: KeyboardEvent) => {
@@ -2299,6 +2326,7 @@ export const RichTextEditor = forwardRef<HTMLDivElement, RichTextEditorProps>(
       root.addEventListener('keydown', onKeyDown);
       root.addEventListener('paste', onPaste);
       return () => {
+        live = false;
         root.removeEventListener('keydown', onKeyDown);
         root.removeEventListener('paste', onPaste);
       };

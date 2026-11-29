@@ -31,12 +31,12 @@ function setup(initial: RichDoc, props: Partial<RichTextEditorProps> = {}) {
       />
     );
   }
-  render(
+  const { unmount } = render(
     <I18nProvider locale="en">
       <Harness />
     </I18nProvider>,
   );
-  return { editor: screen.getByRole('textbox'), docs, edits, last: () => docs.at(-1)! };
+  return { editor: screen.getByRole('textbox'), docs, edits, last: () => docs.at(-1)!, unmount };
 }
 
 function caretIn(editor: HTMLElement, id: string, offset = 0) {
@@ -50,7 +50,10 @@ function caretIn(editor: HTMLElement, id: string, offset = 0) {
     document.dispatchEvent(new Event('selectionchange'));
   });
 }
-function paste(editor: HTMLElement, plain: string, html = '') {
+// The converter chunk's import, then a macrotask: the editor's own `.then` has run.
+const flush = () =>
+  act(() => import('./pasteMarkdown').then(() => new Promise((r) => setTimeout(r))));
+async function paste(editor: HTMLElement, plain: string, html = '') {
   let prevented = false;
   act(() => {
     prevented = !fireEvent.paste(editor, {
@@ -60,6 +63,7 @@ function paste(editor: HTMLElement, plain: string, html = '') {
       },
     });
   });
+  await flush();
   return prevented;
 }
 const undo = (editor: HTMLElement) =>
@@ -69,11 +73,11 @@ const undo = (editor: HTMLElement) =>
 const types = (d: RichDoc) => d.blocks.map((b) => b.type);
 const text = (d: RichDoc) => d.blocks.map((b) => b.inlines.map((r) => r.text).join(''));
 
-describe('RichTextEditor pasteMarkdown', () => {
-  it("'auto' converts Markdown: literal text, then the conversion as its own 'other' step", () => {
+describe('RichTextEditor pasteMarkdown', async () => {
+  it("'auto' converts Markdown: literal text, then the conversion as its own 'other' step", async () => {
     const { editor, docs, edits, last } = setup({ blocks: [p('a')] });
     caretIn(editor, 'a');
-    expect(paste(editor, MD)).toBe(true);
+    expect(await paste(editor, MD)).toBe(true);
     expect(edits).toEqual(['other', 'other']);
     expect(docs).toHaveLength(2);
     expect(text(docs[0]).join('\n')).toContain('## Plan');
@@ -87,81 +91,108 @@ describe('RichTextEditor pasteMarkdown', () => {
     expect(text(last())).toEqual(['']);
   });
 
-  it("'auto' leaves non-Markdown text to the native path", () => {
+  it("'auto' leaves non-Markdown text to the native path", async () => {
     const { editor, docs } = setup({ blocks: [p('a')] });
     caretIn(editor, 'a');
-    expect(paste(editor, 'This is **really** nice.\nThanks')).toBe(false);
+    expect(await paste(editor, 'This is **really** nice.\nThanks')).toBe(false);
     expect(docs).toHaveLength(0);
   });
 
-  it('true converts any plain-text Markdown, even one line', () => {
+  it('true converts any plain-text Markdown, even one line', async () => {
     const { editor, last } = setup({ blocks: [p('a')] }, { pasteMarkdown: true });
     caretIn(editor, 'a');
-    expect(paste(editor, '# Title')).toBe(true);
+    expect(await paste(editor, '# Title')).toBe(true);
     expect(types(last())).toEqual(['heading']);
   });
 
-  it('true leaves plain prose (nothing to convert) to the native path', () => {
-    const { editor, docs } = setup({ blocks: [p('a')] }, { pasteMarkdown: true });
+  it('true with plain prose (nothing to convert) lands only the literal step', async () => {
+    const { editor, edits, last } = setup({ blocks: [p('a')] }, { pasteMarkdown: true });
     caretIn(editor, 'a');
-    expect(paste(editor, 'just words')).toBe(false);
-    expect(docs).toHaveLength(0);
+    expect(await paste(editor, 'just words')).toBe(true);
+    expect(edits).toEqual(['other']);
+    expect(text(last())).toEqual(['just words']);
   });
 
-  it('off (the default) pastes literally', () => {
+  it('autolinks bare URLs in converted Markdown, unless autolink is off', async () => {
+    const md = '- see https://example.com/a\n- two';
+    const on = setup({ blocks: [p('a')] });
+    caretIn(on.editor, 'a');
+    await paste(on.editor, md);
+    expect(on.last().blocks[0].inlines[1]).toMatchObject({
+      text: 'https://example.com/a',
+      marks: [{ type: 'link', href: 'https://example.com/a' }],
+    });
+    on.unmount();
+    const off = setup({ blocks: [p('a')] }, { autolink: false });
+    caretIn(off.editor, 'a');
+    await paste(off.editor, md);
+    expect(off.last().blocks[0].inlines).toEqual([
+      { text: 'see https://example.com/a', marks: [] },
+    ]);
+  });
+
+  it('HTML pasted into an empty paragraph keeps its first block type', async () => {
+    const { editor, last } = setup({ blocks: [p('a')] });
+    caretIn(editor, 'a');
+    await paste(editor, 'Title', '<h1>Title</h1><p>body</p>');
+    expect(types(last())).toEqual(['heading', 'paragraph']);
+    expect(last().blocks[0].id).toBe('a');
+  });
+
+  it('off (the default) pastes literally', async () => {
     const { editor, docs } = setup({ blocks: [p('a')] }, { pasteMarkdown: undefined });
     caretIn(editor, 'a');
-    expect(paste(editor, MD)).toBe(false);
+    expect(await paste(editor, MD)).toBe(false);
     expect(docs).toHaveLength(0);
   });
 
-  it('HTML on the clipboard takes the rich-paste path unchanged', () => {
+  it('HTML on the clipboard takes the rich-paste path unchanged', async () => {
     const { editor, edits, last } = setup({ blocks: [p('a')] });
     caretIn(editor, 'a');
-    paste(editor, MD, '<p>from <b>html</b></p>');
+    await paste(editor, MD, '<p>from <b>html</b></p>');
     expect(edits).toEqual(['other']);
     expect(text(last())).toEqual(['from html']);
   });
 
-  it('never converts inside a code block', () => {
+  it('never converts inside a code block', async () => {
     const { editor, docs } = setup({ blocks: [createBlock('code_block', '', { id: 'c' })] });
     caretIn(editor, 'c');
-    expect(paste(editor, MD)).toBe(false);
+    expect(await paste(editor, MD)).toBe(false);
     expect(docs).toHaveLength(0);
   });
 
-  it('Shift+⌘/Ctrl+V stays literal; a later plain ⌘V converts again', () => {
+  it('Shift+⌘/Ctrl+V stays literal; a later plain ⌘V converts again', async () => {
     const { editor, docs } = setup({ blocks: [p('a')] });
     caretIn(editor, 'a');
     fireEvent.keyDown(editor, { key: 'V', code: 'KeyV', ctrlKey: true, shiftKey: true });
-    expect(paste(editor, MD)).toBe(false);
+    expect(await paste(editor, MD)).toBe(false);
     expect(docs).toHaveLength(0);
     fireEvent.keyDown(editor, { key: 'v', code: 'KeyV', ctrlKey: true });
-    expect(paste(editor, MD)).toBe(true);
+    expect(await paste(editor, MD)).toBe(true);
   });
 
-  it('a lone URL still opens the Link / Card / Embed chooser', () => {
+  it('a lone URL still opens the Link / Card / Embed chooser', async () => {
     const linkPreview = { resolve: () => new Promise<LinkPreviewData | null>(() => {}) };
     const { editor } = setup({ blocks: [p('a')] }, { pasteMarkdown: true, linkPreview });
     caretIn(editor, 'a');
-    paste(editor, 'https://example.com/post');
+    await paste(editor, 'https://example.com/post');
     expect(screen.getByRole('toolbar', { name: 'Paste as' })).toBeInTheDocument();
   });
 
-  it('tables and callouts degrade to text when `blocks` is off', () => {
+  it('tables and callouts degrade to text when `blocks` is off', async () => {
     const { editor, last } = setup({ blocks: [p('a')] });
     caretIn(editor, 'a');
-    paste(editor, '| a | b |\n|---|---|\n| 1 | 2 |');
+    await paste(editor, '| a | b |\n|---|---|\n| 1 | 2 |');
     expect(types(last())).not.toContain('table');
     expect(text(last()).join(' ')).toContain('1');
   });
 
-  it('a paste inside a table cell lands no nested table', () => {
+  it('a paste inside a table cell lands no nested table', async () => {
     const t = createTable({ blocks: [p('a')] }, { blockId: 'a', offset: 0 }, 2, 2, false).doc;
     const cell = t.blocks.find((b) => b.cell && b.type === 'paragraph')!;
     const { editor, last } = setup(t, { blocks: { table: true } });
     caretIn(editor, cell.id);
-    paste(editor, '- x\n- y\n\n| a | b |\n|---|---|\n| 1 | 2 |');
+    await paste(editor, '- x\n- y\n\n| a | b |\n|---|---|\n| 1 | 2 |');
     expect(types(last()).filter((x) => x === 'table')).toHaveLength(1);
     expect(types(last())).toContain('bullet_item');
   });
