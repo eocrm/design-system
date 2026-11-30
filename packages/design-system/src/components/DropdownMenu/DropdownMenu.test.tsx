@@ -2751,6 +2751,47 @@ describe('DropdownMenu — anchorPoint', () => {
     expect(screen.getByRole('menu').style.left).toBe('500px');
   });
 
+  it('retakes the offset on every open, and falls back to the point when the Trigger is hidden', async () => {
+    const html = document.documentElement;
+    vi.spyOn(html, 'clientWidth', 'get').mockReturnValue(1000);
+    vi.spyOn(html, 'clientHeight', 'get').mockReturnValue(800);
+    let rect = new DOMRect(500, 100, 40, 20);
+    function Menu({ open }: { open: boolean }) {
+      return (
+        <DropdownMenu open={open} onOpenChange={() => {}} anchorPoint={{ x: 120, y: 240 }}>
+          <DropdownMenu.Trigger>
+            <button
+              type="button"
+              ref={(el) => {
+                if (el) el.getBoundingClientRect = () => rect;
+              }}
+            >
+              Open
+            </button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="start" sideOffset={0}>
+            <DropdownMenu.Item onSelect={() => {}}>Edit</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu>
+      );
+    }
+    const { rerender } = render(<Menu open={false} />);
+    rerender(<Menu open />);
+    await waitFor(() => expect(screen.getByRole('menu').style.top).toBe('240px'));
+    rerender(<Menu open={false} />);
+    rect = new DOMRect(500, 50, 40, 20); // scrolled while closed
+    rerender(<Menu open />); // right-click at the same pixel
+    await waitFor(() => expect(screen.getByRole('menu').style.top).toBe('240px'));
+    rect = new DOMRect(500, 30, 40, 20); // scrolls 20px more while open: the menu follows
+    fireEvent.scroll(window);
+    await waitFor(() => expect(screen.getByRole('menu').style.top).toBe('220px'));
+    rect = new DOMRect(0, 0, 0, 0); // Trigger display:none
+    fireEvent.scroll(window);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByRole('menu').style.top).toBe('240px');
+    expect(screen.getByRole('menu').style.left).toBe('120px');
+  });
+
   it("does not leak a host's internal overrides into a DropdownMenu nested inside it", async () => {
     const elsewhere = createRef<HTMLButtonElement>();
     render(

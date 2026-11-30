@@ -1381,4 +1381,45 @@ describe('TreeView rowActions', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     await waitFor(() => expect(document.activeElement).toHaveAttribute('role', 'treeitem'));
   });
+
+  it('clicking outside the open menu lets go of tree focus (a later refresh does not pull focus back)', async () => {
+    const tree = (ids: string[]) => (
+      <TreeView
+        aria-label="Pages"
+        roots={ids.map((id) => n(id))}
+        childrenOf={() => []}
+        expandedIds={new Set()}
+        onExpandedChange={() => {}}
+        rowActions={() => [{ id: 'x', label: 'Rename', onSelect: () => {} }]}
+      />
+    );
+    const { rerender } = render(tree(['A', 'B', 'C']));
+    act(() => item('B').focus());
+    press('F10', { shiftKey: true });
+    await waitFor(() => expect(screen.getByRole('menuitem')).toHaveFocus());
+    fireEvent.pointerDown(document.body); // outside click: closes without returning focus
+    expect(screen.queryByRole('menu')).toBeNull();
+    await act(() => Promise.resolve());
+    expect(document.activeElement).toBe(document.body);
+    rerender(tree(['A', 'C']));
+    await act(() => Promise.resolve());
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('a contextmenu from the keyboard opens like Shift+F10, with or without coordinates', async () => {
+    render(<Harness rowActions={actions} />);
+    act(() => item('Company').focus());
+    // VoiceOver may send the row's centre: a keyboard contextmenu has an empty pointerType.
+    const ev = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 40,
+      clientY: 12,
+    });
+    Object.defineProperty(ev, 'pointerType', { value: '' });
+    act(() => {
+      row('Company').dispatchEvent(ev);
+    });
+    await waitFor(() => expect(screen.getAllByRole('menuitem')[0]).toHaveFocus());
+  });
 });

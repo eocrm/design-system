@@ -146,6 +146,7 @@ function RowActions({
   menu,
   setMenu,
   itemEls,
+  onClose,
 }: {
   itemKey: string;
   label: string;
@@ -153,6 +154,8 @@ function RowActions({
   menu: RowMenu;
   setMenu: Dispatch<SetStateAction<RowMenu>>;
   itemEls: RefObject<Map<string, HTMLDivElement>>;
+  /** The menu closed (Escape, an item, an outside click); not called when the row unmounts. */
+  onClose: () => void;
 }) {
   const t = useTranslation();
   const menuOpen = menu?.key === itemKey;
@@ -213,9 +216,10 @@ function RowActions({
       <DropdownMenuInternalContext.Provider value={internal}>
         <DropdownMenu
           open={menuOpen}
-          onOpenChange={(open) =>
-            setMenu((m) => (open ? { key: itemKey } : m?.key === itemKey ? null : m))
-          }
+          onOpenChange={(open) => {
+            setMenu((m) => (open ? { key: itemKey } : m?.key === itemKey ? null : m));
+            if (!open) onClose();
+          }}
           anchorPoint={menuOpen ? menu.point : null}
         >
           <DropdownMenu.Trigger>
@@ -510,6 +514,14 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
     }
   }, [flat, focusKey, inTree]);
 
+  // A row menu closed. Escape / an item return focus to the row; an outside click leaves it wherever the click
+  // put it (often body), and no blur reaches the tree root from the unmounted menu: let go of tree focus then,
+  // or a later refresh would pull focus back. (A row unmounting with its menu open doesn't come here.)
+  const menuClosed = () =>
+    queueMicrotask(() => {
+      if (!rootEl.current?.contains(document.activeElement)) hadFocus.current = false;
+    });
+
   const announce = (text: string) => {
     setAnnounceKey((k) => k + 1);
     setMessage(text);
@@ -707,7 +719,9 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
               focusKey(item.key);
               // No coordinates: a keyboard / screen-reader contextmenu (VoiceOver VO+Shift+M, macOS has no
               // Shift+F10). Open it like Shift+F10: at the row, first item focused.
-              const keyboard = e.clientX === 0 && e.clientY === 0;
+              const keyboard =
+                (e.nativeEvent as PointerEvent).pointerType === '' ||
+                (e.clientX === 0 && e.clientY === 0);
               setMenu({
                 key: item.key,
                 point: keyboard ? undefined : { x: e.clientX, y: e.clientY },
@@ -747,6 +761,7 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
               menu={menu}
               setMenu={setMenu}
               itemEls={itemEls}
+              onClose={menuClosed}
             />
           )}
         </>

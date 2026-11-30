@@ -78,12 +78,14 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
   const ax = ctx.anchorPoint?.x;
   const ay = ctx.anchorPoint?.y;
   // A zero-size virtual element at the anchor point (context menus), stable per point for Floating UI. It is
-  // pinned to the trigger: the point's offset from the trigger is taken once, and `contextElement` lets
-  // autoUpdate watch the trigger's scroll ancestors, so the menu moves with the content when it scrolls.
+  // pinned to the trigger: the point's offset from the trigger is taken on every open, and `contextElement`
+  // lets autoUpdate watch the trigger's scroll ancestors, so the menu moves with the content when it scrolls.
+  // No trigger (not mounted, detached or display:none): the fixed viewport point.
   const point = useMemo(() => {
     if (ax === undefined || ay === undefined) return null;
+    const fixed = () => new DOMRect(ax, ay, 0, 0);
     const trigger = ctx.triggerRef.current;
-    if (!trigger) return { getBoundingClientRect: () => new DOMRect(ax, ay, 0, 0) };
+    if (!ctx.open || !trigger) return { getBoundingClientRect: fixed };
     const at = trigger.getBoundingClientRect();
     const dx = ax - at.left;
     const dy = ay - at.top;
@@ -91,11 +93,12 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
       contextElement: trigger,
       getBoundingClientRect: () => {
         const r = trigger.getBoundingClientRect();
-        return new DOMRect(r.left + dx, r.top + dy, 0, 0);
+        const hidden = !trigger.isConnected || (r.width === 0 && r.height === 0);
+        return hidden ? fixed() : new DOMRect(r.left + dx, r.top + dy, 0, 0);
       },
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per point: the offset is taken when it is set
-  }, [ax, ay]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per open and point: the offset is taken then
+  }, [ax, ay, ctx.open]);
   const placement: Placement = (align === 'center' ? side : `${side}-${align}`) as Placement;
 
   const {
