@@ -1459,4 +1459,54 @@ describe('TreeView rowActions', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     fireEvent.touchEnd(row('Company'));
   });
+
+  /** A contextmenu carrying a `pointerType` (Chrome sends a PointerEvent; jsdom has none). */
+  const typedContextMenu = (el: Element, pointerType: string, clientX = 40, clientY = 12) => {
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY });
+    Object.defineProperty(ev, 'pointerType', { value: pointerType });
+    act(() => {
+      el.dispatchEvent(ev);
+    });
+  };
+
+  it.each(['touch', 'pen', 'mouse'])(
+    'a %s contextmenu without a right press is a pointer open (non-movable row long press)',
+    async (pointerType) => {
+      render(<Harness rowActions={actions} />);
+      typedContextMenu(row('Company'), pointerType);
+      await waitFor(() => expect(screen.getByRole('menu')).toHaveFocus());
+    },
+  );
+
+  it('a Mac Ctrl+click is a pointer open', async () => {
+    render(<Harness rowActions={actions} />);
+    fireEvent.mouseDown(row('Company'), { button: 0, ctrlKey: true });
+    fireEvent.contextMenu(row('Company'), { clientX: 40, clientY: 12 });
+    await waitFor(() => expect(screen.getByRole('menu')).toHaveFocus());
+  });
+
+  it('a right press older than the window, or already used, makes the next contextmenu a keyboard open', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      render(<Harness rowActions={actions} />);
+      act(() => item('Company').focus());
+      fireEvent.mouseDown(row('Company'), { button: 2 });
+      vi.setSystemTime(Date.now() + 3500);
+      fireEvent.contextMenu(row('Company'), { clientX: 40, clientY: 12 });
+      await waitFor(() => expect(screen.getAllByRole('menuitem')[0]).toHaveFocus());
+      fireEvent.keyDown(document, { key: 'Escape' });
+      // Windows fires contextmenu on mouseup: a long-held right press still counts...
+      fireEvent.mouseDown(row('Company'), { button: 2 });
+      vi.setSystemTime(Date.now() + 2000);
+      fireEvent.contextMenu(row('Company'), { clientX: 40, clientY: 12 });
+      await waitFor(() => expect(screen.getByRole('menu')).toHaveFocus());
+      fireEvent.keyDown(document, { key: 'Escape' });
+      // ...but only once: a later keyboard contextmenu doesn't reuse it.
+      await waitFor(() => expect(item('Company')).toHaveFocus());
+      fireEvent.contextMenu(row('Company'), { clientX: 40, clientY: 12 });
+      await waitFor(() => expect(screen.getAllByRole('menuitem')[0]).toHaveFocus());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

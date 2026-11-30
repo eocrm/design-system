@@ -343,8 +343,8 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
   const [menu, setMenu] = useState<RowMenu>(null);
   // A finger is down on a row: Android fires contextmenu on the long press that also starts a touch drag.
   const touching = useRef(false);
-  // The last right-button press (or Mac Ctrl+click) on a row: a contextmenu without one is keyboard-initiated
-  // (Shift+F10 on a non-tree element, VoiceOver's VO+Shift+M, which Safari sends with the row's centre).
+  // The last right-button press (or Mac Ctrl+click) on a row. A contextmenu with no pointerType (Safari) and
+  // no recent press is keyboard-initiated (VoiceOver's VO+Shift+M, which Safari sends at the row's centre).
   const rightPress = useRef<{ key: string; at: number } | null>(null);
   useEffect(() => {
     const ta = typeahead.current;
@@ -728,13 +728,21 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
               // A long press on a movable row is a drag (pending or active), not a menu request.
               if (dnd && (touching.current || drag.dragging)) return;
               focusKey(item.key);
-              // No coordinates: a keyboard / screen-reader contextmenu (VoiceOver VO+Shift+M, macOS has no
-              // Shift+F10). Open it like Shift+F10: at the row, first item focused.
+              // Pointer or keyboard? A typed pointer (Chrome: mouse, or a touch / pen long press on a row
+              // that isn't movable) opens at the point. Without a pointerType (Safari's MouseEvent) it is a
+              // pointer open only after a right press (or Mac Ctrl+click) on this row in the last 3 s (Windows
+              // fires contextmenu on mouseup). Otherwise it is keyboard-initiated (Shift+F10 elsewhere,
+              // VoiceOver's VO+Shift+M, macOS has no Shift+F10): open it like Shift+F10, at the row, first
+              // item focused.
+              const type = (e.nativeEvent as globalThis.PointerEvent).pointerType;
               const press = rightPress.current;
+              rightPress.current = null; // one press, one menu
               const keyboard =
-                !(press?.key === item.key && Date.now() - press.at < 1000) ||
-                (e.nativeEvent as globalThis.PointerEvent).pointerType === '' ||
-                (e.clientX === 0 && e.clientY === 0);
+                type === 'mouse' || type === 'touch' || type === 'pen'
+                  ? false
+                  : type === '' ||
+                    (e.clientX === 0 && e.clientY === 0) ||
+                    !(press?.key === item.key && Date.now() - press.at < 3000);
               setMenu({
                 key: item.key,
                 point: keyboard ? undefined : { x: e.clientX, y: e.clientY },

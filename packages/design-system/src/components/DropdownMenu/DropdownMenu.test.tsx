@@ -2819,10 +2819,14 @@ describe('DropdownMenu — anchorPoint', () => {
     rerender(<Menu open />);
     await waitFor(() => expect(screen.getByRole('menu').style.top).toBe('240px'));
     rect = new DOMRect(500, 100, 40, 20); // the Trigger becomes visible while open
-    fireEvent.scroll(window);
+    // autoUpdate's scroll listener recomputes; computePosition settles in microtasks, so a macrotask
+    // later the new position (if any) is in the DOM. Plain expects: waitFor would pass on its first try.
+    await act(async () => {
+      fireEvent.scroll(window);
+      await new Promise((r) => setTimeout(r, 0));
+    });
     // No jump to trigger + (ax, ay) = (620, 340).
-    await new Promise((r) => requestAnimationFrame(() => r(null)));
-    await waitFor(() => expect(screen.getByRole('menu').style.top).toBe('240px'));
+    expect(screen.getByRole('menu').style.top).toBe('240px');
     expect(screen.getByRole('menu').style.left).toBe('120px');
   });
 
