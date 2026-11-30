@@ -2787,8 +2787,42 @@ describe('DropdownMenu — anchorPoint', () => {
     await waitFor(() => expect(screen.getByRole('menu').style.top).toBe('220px'));
     rect = new DOMRect(0, 0, 0, 0); // Trigger display:none
     fireEvent.scroll(window);
-    await new Promise((r) => setTimeout(r, 20));
-    expect(screen.getByRole('menu').style.top).toBe('240px');
+    await waitFor(() => expect(screen.getByRole('menu').style.top).toBe('240px'));
+    expect(screen.getByRole('menu').style.left).toBe('120px');
+  });
+
+  it('keeps the fixed point when the Trigger was 0×0 at open, even if it shows up later', async () => {
+    const html = document.documentElement;
+    vi.spyOn(html, 'clientWidth', 'get').mockReturnValue(1000);
+    vi.spyOn(html, 'clientHeight', 'get').mockReturnValue(800);
+    let rect = new DOMRect(0, 0, 0, 0); // display:none at open
+    function Menu({ open }: { open: boolean }) {
+      return (
+        <DropdownMenu open={open} onOpenChange={() => {}} anchorPoint={{ x: 120, y: 240 }}>
+          <DropdownMenu.Trigger>
+            <button
+              type="button"
+              ref={(el) => {
+                if (el) el.getBoundingClientRect = () => rect;
+              }}
+            >
+              Open
+            </button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="start" sideOffset={0}>
+            <DropdownMenu.Item onSelect={() => {}}>Edit</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu>
+      );
+    }
+    const { rerender } = render(<Menu open={false} />);
+    rerender(<Menu open />);
+    await waitFor(() => expect(screen.getByRole('menu').style.top).toBe('240px'));
+    rect = new DOMRect(500, 100, 40, 20); // the Trigger becomes visible while open
+    fireEvent.scroll(window);
+    // No jump to trigger + (ax, ay) = (620, 340).
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    await waitFor(() => expect(screen.getByRole('menu').style.top).toBe('240px'));
     expect(screen.getByRole('menu').style.left).toBe('120px');
   });
 

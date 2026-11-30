@@ -13,6 +13,7 @@ import {
   type HTMLAttributes,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent,
   type ReactNode,
   type RefObject,
   type SetStateAction,
@@ -342,6 +343,9 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
   const [menu, setMenu] = useState<RowMenu>(null);
   // A finger is down on a row: Android fires contextmenu on the long press that also starts a touch drag.
   const touching = useRef(false);
+  // The last right-button press (or Mac Ctrl+click) on a row: a contextmenu without one is keyboard-initiated
+  // (Shift+F10 on a non-tree element, VoiceOver's VO+Shift+M, which Safari sends with the row's centre).
+  const rightPress = useRef<{ key: string; at: number } | null>(null);
   useEffect(() => {
     const ta = typeahead.current;
     return () => {
@@ -513,6 +517,11 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
       pendingFocus.current = null;
     }
   }, [flat, focusKey, inTree]);
+
+  const noteRightPress = (e: MouseEvent<HTMLDivElement>, key: string) => {
+    if (e.button === 2 || (e.button === 0 && e.ctrlKey))
+      rightPress.current = { key, at: Date.now() };
+  };
 
   // A row menu closed. Escape / an item return focus to the row; an outside click leaves it wherever the click
   // put it (often body), and no blur reaches the tree root from the unmounted menu: let go of tree focus then,
@@ -711,6 +720,8 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
               window.addEventListener('touchcancel', end, true);
             }
           : undefined,
+        onPointerDownCapture: (e: PointerEvent<HTMLDivElement>) => noteRightPress(e, item.key),
+        onMouseDownCapture: (e: MouseEvent<HTMLDivElement>) => noteRightPress(e, item.key),
         onContextMenu: acts.length
           ? (e: MouseEvent<HTMLDivElement>) => {
               e.preventDefault();
@@ -719,8 +730,10 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
               focusKey(item.key);
               // No coordinates: a keyboard / screen-reader contextmenu (VoiceOver VO+Shift+M, macOS has no
               // Shift+F10). Open it like Shift+F10: at the row, first item focused.
+              const press = rightPress.current;
               const keyboard =
-                (e.nativeEvent as PointerEvent).pointerType === '' ||
+                !(press?.key === item.key && Date.now() - press.at < 1000) ||
+                (e.nativeEvent as globalThis.PointerEvent).pointerType === '' ||
                 (e.clientX === 0 && e.clientY === 0);
               setMenu({
                 key: item.key,

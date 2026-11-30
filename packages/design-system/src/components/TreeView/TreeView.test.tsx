@@ -1142,6 +1142,12 @@ describe('TreeView rowActions', () => {
         ];
   const press = (key: string, init: object = {}) =>
     fireEvent.keyDown(document.activeElement!, { key, ...init });
+  /** A real mouse right-click: the right-button press, then contextmenu at the pointer. */
+  const rightClick = (el: Element, clientX = 5, clientY = 5) => {
+    fireEvent.pointerDown(el, { button: 2, clientX, clientY });
+    fireEvent.mouseDown(el, { button: 2, clientX, clientY });
+    return fireEvent.contextMenu(el, { clientX, clientY });
+  };
   const menuItems = () =>
     within(screen.getByRole('menu'))
       .getAllByRole('menuitem')
@@ -1173,7 +1179,7 @@ describe('TreeView rowActions', () => {
 
   it('pointer opens (⋯, right-click) focus the menu itself, not an item', async () => {
     render(<Harness rowActions={actions} />);
-    fireEvent.contextMenu(row('Company'), { clientX: 5, clientY: 5 });
+    rightClick(row('Company'));
     await waitFor(() => expect(screen.getByRole('menu')).toHaveFocus());
   });
 
@@ -1421,5 +1427,36 @@ describe('TreeView rowActions', () => {
       row('Company').dispatchEvent(ev);
     });
     await waitFor(() => expect(screen.getAllByRole('menuitem')[0]).toHaveFocus());
+  });
+
+  it('a contextmenu with coordinates but no right-button press is a keyboard open (Safari VoiceOver)', async () => {
+    render(<Harness rowActions={actions} />);
+    act(() => item('Company').focus());
+    // Safari: a MouseEvent (no pointerType) at the row's centre, with no right-button press before it.
+    fireEvent.contextMenu(row('Company'), { clientX: 40, clientY: 12 });
+    await waitFor(() => expect(screen.getAllByRole('menuitem')[0]).toHaveFocus());
+  });
+
+  it('a right mousedown then contextmenu is a pointer open at the point', async () => {
+    render(<Harness rowActions={actions} />);
+    rightClick(row('Company'), 40, 12);
+    // Pointer open: the menu itself is focused, no item pre-selected (jsdom can't check the position).
+    await waitFor(() => expect(screen.getByRole('menu')).toHaveFocus());
+  });
+
+  it('a right press on another row does not make this contextmenu a pointer open', async () => {
+    render(<Harness rowActions={actions} initial={['Company']} />);
+    fireEvent.mouseDown(row('Sales'), { button: 2 });
+    act(() => item('Company').focus());
+    fireEvent.contextMenu(row('Company'), { clientX: 40, clientY: 12 });
+    await waitFor(() => expect(screen.getAllByRole('menuitem')[0]).toHaveFocus());
+  });
+
+  it('a touch long press on a movable row still opens no menu', () => {
+    render(<Harness rowActions={actions} onMove={() => {}} />);
+    fireEvent.touchStart(row('Company'), { touches: [{ clientX: 40, clientY: 12 }] });
+    fireEvent.contextMenu(row('Company'), { clientX: 40, clientY: 12 });
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.touchEnd(row('Company'));
   });
 });

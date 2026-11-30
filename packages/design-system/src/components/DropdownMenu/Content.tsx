@@ -87,6 +87,9 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
     const trigger = ctx.triggerRef.current;
     if (!ctx.open || !trigger) return { getBoundingClientRect: fixed };
     const at = trigger.getBoundingClientRect();
+    // A 0×0 Trigger (display:none) has no position to pin to: keep the fixed point for this open, so a
+    // Trigger that shows up later doesn't make the menu jump to trigger + (ax, ay).
+    if (at.width === 0 && at.height === 0) return { getBoundingClientRect: fixed };
     const dx = ax - at.left;
     const dy = ay - at.top;
     return {
