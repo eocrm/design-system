@@ -1469,7 +1469,7 @@ describe('TreeView rowActions', () => {
     });
   };
 
-  it.each(['touch', 'pen', 'mouse'])(
+  it.each(['touch', 'pen'])(
     'a %s contextmenu without a right press is a pointer open (non-movable row long press)',
     async (pointerType) => {
       render(<Harness rowActions={actions} />);
@@ -1477,6 +1477,20 @@ describe('TreeView rowActions', () => {
       await waitFor(() => expect(screen.getByRole('menu')).toHaveFocus());
     },
   );
+
+  it("a 'mouse' contextmenu without a right press is a keyboard open (Safari 18.2+ VoiceOver)", async () => {
+    render(<Harness rowActions={actions} />);
+    act(() => item('Company').focus());
+    typedContextMenu(row('Company'), 'mouse');
+    await waitFor(() => expect(screen.getAllByRole('menuitem')[0]).toHaveFocus());
+  });
+
+  it("a 'mouse' contextmenu after a right press is a pointer open", async () => {
+    render(<Harness rowActions={actions} />);
+    fireEvent.pointerDown(row('Company'), { button: 2 });
+    typedContextMenu(row('Company'), 'mouse');
+    await waitFor(() => expect(screen.getByRole('menu')).toHaveFocus());
+  });
 
   it('a Mac Ctrl+click is a pointer open', async () => {
     render(<Harness rowActions={actions} />);

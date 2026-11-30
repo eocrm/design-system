@@ -728,20 +728,21 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
               // A long press on a movable row is a drag (pending or active), not a menu request.
               if (dnd && (touching.current || drag.dragging)) return;
               focusKey(item.key);
-              // Pointer or keyboard? A typed pointer (Chrome: mouse, or a touch / pen long press on a row
-              // that isn't movable) opens at the point. Without a pointerType (Safari's MouseEvent) it is a
-              // pointer open only after a right press (or Mac Ctrl+click) on this row in the last 3 s (Windows
-              // fires contextmenu on mouseup). Otherwise it is keyboard-initiated (Shift+F10 elsewhere,
-              // VoiceOver's VO+Shift+M, macOS has no Shift+F10): open it like Shift+F10, at the row, first
-              // item focused.
+              // Pointer or keyboard? A touch / pen contextmenu (a long press on a row that isn't movable)
+              // opens at the point. 'mouse', '' or no pointerType can't be trusted: Safari 18.2+ sends a
+              // PointerEvent (WebKit bug 218665) whose pointerType is 'mouse' even for non-mouse input
+              // (WebKit bug 282988), and older Safari a MouseEvent. Those are a pointer open only after a right
+              // press (or Mac Ctrl+click) on this row in the last 3 s (Windows fires contextmenu on mouseup);
+              // a real right-click always records one first. Otherwise it is keyboard-initiated (Shift+F10
+              // elsewhere, VoiceOver's VO+Shift+M; macOS has no Shift+F10): open it like Shift+F10, at the row,
+              // first item focused.
               const type = (e.nativeEvent as globalThis.PointerEvent).pointerType;
               const press = rightPress.current;
               rightPress.current = null; // one press, one menu
               const keyboard =
-                type === 'mouse' || type === 'touch' || type === 'pen'
+                type === 'touch' || type === 'pen'
                   ? false
-                  : type === '' ||
-                    (e.clientX === 0 && e.clientY === 0) ||
+                  : (e.clientX === 0 && e.clientY === 0) ||
                     !(press?.key === item.key && Date.now() - press.at < 3000);
               setMenu({
                 key: item.key,
