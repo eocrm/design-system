@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { createRef, useState, type ReactNode } from 'react';
 import axe from 'axe-core';
 import { DropdownMenu } from './DropdownMenu';
+import { DropdownMenuInternalContext } from './context';
 import { Avatar } from '../Avatar';
 import { ConfirmationPopover } from '../ConfirmationPopover';
 import { addTourLayer, markTourTarget } from '../_internal/overlay/tourHold.testutil';
@@ -2703,6 +2704,83 @@ describe('DropdownMenu — anchorPoint', () => {
     );
     await waitFor(() => expect(screen.getByRole('menu').style.top).toBe('244px'));
     expect(screen.getByRole('menu').style.left).toBe('120px');
+  });
+
+  it('follows the trigger when its scroll container scrolls, and re-anchors to the Trigger on null', async () => {
+    const html = document.documentElement;
+    vi.spyOn(html, 'clientWidth', 'get').mockReturnValue(1000);
+    vi.spyOn(html, 'clientHeight', 'get').mockReturnValue(800);
+    let top = 100; // the trigger's viewport top; "scrolling" moves it
+    const rect = () => new DOMRect(500, top, 40, 20);
+    function Menu({
+      point,
+      open = true,
+    }: {
+      point: { x: number; y: number } | null;
+      open?: boolean;
+    }) {
+      return (
+        <DropdownMenu open={open} onOpenChange={() => {}} anchorPoint={point}>
+          <DropdownMenu.Trigger>
+            <button
+              type="button"
+              ref={(el) => {
+                if (el) el.getBoundingClientRect = rect;
+              }}
+            >
+              Open
+            </button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="start" sideOffset={0}>
+            <DropdownMenu.Item onSelect={() => {}}>Edit</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu>
+      );
+    }
+    // Opened after the trigger mounted, as a right-click on it would.
+    const { rerender } = render(<Menu point={null} open={false} />);
+    rerender(<Menu point={{ x: 120, y: 240 }} />);
+    await waitFor(() => expect(screen.getByRole('menu').style.top).toBe('240px'));
+    top = 50; // scrolled up by 50px
+    fireEvent.scroll(window);
+    await waitFor(() => expect(screen.getByRole('menu').style.top).toBe('190px'));
+    expect(screen.getByRole('menu').style.left).toBe('120px');
+    rerender(<Menu point={null} />);
+    // Under the trigger again: its bottom edge (50 + 20) and its left edge.
+    await waitFor(() => expect(screen.getByRole('menu').style.top).toBe('70px'));
+    expect(screen.getByRole('menu').style.left).toBe('500px');
+  });
+
+  it("does not leak a host's internal overrides into a DropdownMenu nested inside it", async () => {
+    const elsewhere = createRef<HTMLButtonElement>();
+    render(
+      <>
+        <button type="button" ref={elsewhere}>
+          Elsewhere
+        </button>
+        <DropdownMenuInternalContext.Provider value={{ returnFocusRef: elsewhere }}>
+          <DropdownMenu>
+            <DropdownMenu.Trigger>
+              <button type="button">Outer</button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content>
+              <DropdownMenu.Item onSelect={() => {}}>Edit</DropdownMenu.Item>
+            </DropdownMenu.Content>
+            <DropdownMenu>
+              <DropdownMenu.Trigger>
+                <button type="button">Inner</button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Content>
+                <DropdownMenu.Item onSelect={() => {}}>Copy</DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu>
+          </DropdownMenu>
+        </DropdownMenuInternalContext.Provider>
+      </>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Inner' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Inner' })).toHaveFocus();
   });
 
   it('a context menu at the pointer returns focus to the Trigger on Escape', async () => {

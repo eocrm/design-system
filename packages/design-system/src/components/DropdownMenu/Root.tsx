@@ -116,5 +116,12 @@ export function DropdownMenuRoot({
     returnFocus,
   };
 
-  return <DropdownMenuContext.Provider value={value}>{children}</DropdownMenuContext.Provider>;
+  return (
+    <DropdownMenuContext.Provider value={value}>
+      {/* A host's internal overrides apply to this menu only, never to a DropdownMenu nested inside it. */}
+      <DropdownMenuInternalContext.Provider value={null}>
+        {children}
+      </DropdownMenuInternalContext.Provider>
+    </DropdownMenuContext.Provider>
+  );
 }

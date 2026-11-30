@@ -1200,6 +1200,19 @@ describe('TreeView rowActions', () => {
     expect(screen.getByRole('menu')).toBeInTheDocument();
   });
 
+  it('ignores contextmenu while a pointer drag is active', async () => {
+    render(<Harness rowActions={actions} onMove={() => {}} />);
+    fireEvent.pointerDown(row('Other'), { clientX: 50, clientY: 10, button: 0, isPrimary: true });
+    fireEvent.pointerMove(document, { clientX: 50, clientY: 16 });
+    fireEvent.pointerMove(document, { clientX: 50, clientY: 40 });
+    expect(item('Other')).toHaveAttribute('data-dragging');
+    fireEvent.contextMenu(row('Company'), { clientX: 5, clientY: 5 });
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' });
+    // dnd-kit keeps swallowing clicks for 50ms after a drag ends: let that pass so later tests' clicks land.
+    await act(() => new Promise((r) => setTimeout(r, 60)));
+  });
+
   it('a menu item fires its onSelect and returns focus to the row', async () => {
     render(<Harness rowActions={actions} />);
     act(() => item('Company').focus());
@@ -1273,15 +1286,99 @@ describe('TreeView rowActions', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  // Last in this block: dnd-kit's post-drag click suppression would swallow a later userEvent click.
-  it('ignores contextmenu while a pointer drag is active', () => {
-    render(<Harness rowActions={actions} onMove={() => {}} />);
-    fireEvent.pointerDown(row('Other'), { clientX: 50, clientY: 10, button: 0, isPrimary: true });
-    fireEvent.pointerMove(document, { clientX: 50, clientY: 16 });
-    fireEvent.pointerMove(document, { clientX: 50, clientY: 40 });
-    expect(item('Other')).toHaveAttribute('data-dragging');
-    fireEvent.contextMenu(row('Company'), { clientX: 5, clientY: 5 });
+  it('a touch long press on ⋯ or on an open menu item never starts a row drag', () => {
+    vi.useFakeTimers();
+    try {
+      render(<Harness rowActions={actions} onMove={() => {}} />);
+      const more = row('Company').querySelector<HTMLElement>('[data-row-more]')!;
+      const touch = (y: number) => ({ touches: [{ clientX: 50, clientY: y }] });
+      fireEvent.touchStart(more, touch(10));
+      act(() => vi.advanceTimersByTime(300));
+      fireEvent.touchMove(more, touch(40));
+      expect(document.querySelector('[data-dragging]')).toBeNull();
+      fireEvent.touchEnd(more, { changedTouches: [{ clientX: 50, clientY: 40 }] });
+      act(() => item('Company').focus());
+      press('F10', { shiftKey: true });
+      const first = screen.getAllByRole('menuitem')[0];
+      fireEvent.touchStart(first, touch(10));
+      act(() => vi.advanceTimersByTime(300));
+      fireEvent.touchMove(first, touch(40));
+      expect(document.querySelector('[data-dragging]')).toBeNull();
+      fireEvent.touchEnd(first, { changedTouches: [{ clientX: 50, clientY: 40 }] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('forgets the open menu when its row unmounts (parent collapsed)', () => {
+    render(<Harness initial={['Company']} rowActions={actions} />);
+    act(() => item('Sales').focus());
+    press('F10', { shiftKey: true });
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    act(() => item('Company').focus());
+    press('ArrowLeft'); // collapse Company: Sales unmounts
     expect(screen.queryByRole('menu')).toBeNull();
-    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' });
+    press('ArrowRight'); // re-expand
+    expect(item('Sales')).toBeInTheDocument();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('keyboard-less contextmenu (VoiceOver VO+Shift+M: no coordinates) anchors to the row', async () => {
+    render(<Harness rowActions={actions} />);
+    act(() => item('Company').focus());
+    fireEvent.contextMenu(row('Company'), { clientX: 0, clientY: 0 });
+    // Treated as a keyboard open: no pointer point, first item focused.
+    await waitFor(() => expect(screen.getAllByRole('menuitem')[0]).toHaveFocus());
+  });
+
+  it('archiving the focused row from its menu keeps focus in the tree', async () => {
+    function Archivable() {
+      const [roots, setRoots] = useState(['A', 'B', 'C']);
+      return (
+        <TreeView
+          aria-label="Pages"
+          roots={roots.map((id) => n(id))}
+          childrenOf={() => []}
+          expandedIds={new Set()}
+          onExpandedChange={() => {}}
+          rowActions={(node) => [
+            {
+              id: 'archive',
+              label: 'Archive',
+              onSelect: () => setRoots((r) => r.filter((x) => x !== node.id)),
+            },
+          ]}
+        />
+      );
+    }
+    render(<Archivable />);
+    act(() => item('B').focus());
+    press('F10', { shiftKey: true });
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Archive' })).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('treeitem', { name: 'B' })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('role', 'treeitem'));
+  });
+
+  it('focus stays with the tree when the row whose menu has focus disappears (data refresh)', async () => {
+    const roots = ['A', 'B', 'C'];
+    const tree = (ids: string[]) => (
+      <TreeView
+        aria-label="Pages"
+        roots={ids.map((id) => n(id))}
+        childrenOf={() => []}
+        expandedIds={new Set()}
+        onExpandedChange={() => {}}
+        rowActions={() => [{ id: 'x', label: 'Rename', onSelect: () => {} }]}
+      />
+    );
+    const { rerender } = render(tree(roots));
+    act(() => item('B').focus());
+    press('F10', { shiftKey: true });
+    await waitFor(() => expect(screen.getByRole('menuitem')).toHaveFocus());
+    await act(() => Promise.resolve()); // let the row's blur settle
+    rerender(tree(['A', 'C'])); // B removed by the app while its menu is focused
+    expect(screen.queryByRole('menu')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('role', 'treeitem'));
   });
 });

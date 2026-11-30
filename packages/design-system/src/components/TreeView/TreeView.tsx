@@ -4,14 +4,18 @@ import {
   useId,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type Dispatch,
   type FocusEvent,
   type HTMLAttributes,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
+  type SetStateAction,
 } from 'react';
 import clsx from 'clsx';
 import { DndContext, DragOverlay } from '@dnd-kit/core';
@@ -132,6 +136,121 @@ const BOUNDARY = {
   outdent: 'treeView.moveBoundaryOut',
 } as const;
 
+type RowMenu = { key: string; point?: { x: number; y: number }; keyboard?: boolean } | null;
+
+/** A row's inline action buttons and its "⋯" menu (rowActions). */
+function RowActions({
+  itemKey,
+  label,
+  acts,
+  menu,
+  setMenu,
+  itemEls,
+}: {
+  itemKey: string;
+  label: string;
+  acts: TreeViewRowAction[];
+  menu: RowMenu;
+  setMenu: Dispatch<SetStateAction<RowMenu>>;
+  itemEls: RefObject<Map<string, HTMLDivElement>>;
+}) {
+  const t = useTranslation();
+  const menuOpen = menu?.key === itemKey;
+  const keyboard = menuOpen && !!menu.keyboard;
+  // On close, focus goes straight back to the row (its treeitem), never to the hidden "⋯".
+  const returnFocusRef = useMemo(
+    () => ({
+      get current() {
+        return itemEls.current.get(itemKey) ?? null;
+      },
+    }),
+    [itemEls, itemKey],
+  );
+  // Shift+F10 is a keyboard open: focus the first item, as a Trigger keyboard open does.
+  const internal = useMemo(
+    () => ({ openIntent: keyboard ? ('first' as const) : undefined, returnFocusRef }),
+    [keyboard, returnFocusRef],
+  );
+  // The row unmounted (its parent collapsed, or it was removed): forget its menu, so re-expanding the
+  // parent doesn't reopen it.
+  useEffect(() => () => setMenu((m) => (m?.key === itemKey ? null : m)), [itemKey, setMenu]);
+  return (
+    <span
+      className={styles.actions}
+      aria-hidden="true"
+      onPointerDown={(e) => e.stopPropagation()}
+      // dnd-kit's TouchSensor starts on touchstart: a long press here (or on the open menu) is not a drag.
+      onTouchStart={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        // A right-click inside our open menu (or on its buttons) does nothing: no re-anchor,
+        // and no native browser menu stacked over ours.
+        e.stopPropagation();
+        e.preventDefault();
+      }}
+      // Own buttons only: the portaled menu's events bubble here through React too.
+      onMouseDown={(e) => {
+        if (e.currentTarget.contains(e.target as Node)) e.preventDefault();
+      }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {acts
+        .filter((a) => a.inline)
+        .map((a) => (
+          <Button
+            key={a.id}
+            size="xs"
+            variant="ghost"
+            iconOnly
+            tabIndex={-1}
+            aria-label={a.label}
+            title={a.label}
+            disabled={a.disabled}
+            onClick={a.onSelect}
+          >
+            {a.icon}
+          </Button>
+        ))}
+      <DropdownMenuInternalContext.Provider value={internal}>
+        <DropdownMenu
+          open={menuOpen}
+          onOpenChange={(open) =>
+            setMenu((m) => (open ? { key: itemKey } : m?.key === itemKey ? null : m))
+          }
+          anchorPoint={menuOpen ? menu.point : null}
+        >
+          <DropdownMenu.Trigger>
+            <Button
+              size="xs"
+              variant="ghost"
+              iconOnly
+              tabIndex={-1}
+              aria-label={t('treeView.moreActions', { label })}
+              title={t('treeView.moreActions', { label })}
+              data-row-more=""
+            >
+              <Ellipsis />
+            </Button>
+          </DropdownMenu.Trigger>
+          {/* A right-click menu opens from the pointer; "⋯" / Shift+F10 align it to the row end. */}
+          <DropdownMenu.Content align={menuOpen && menu.point ? 'start' : 'end'}>
+            {acts.map((a) => (
+              <DropdownMenu.Item
+                key={a.id}
+                icon={a.icon}
+                tone={a.tone}
+                disabled={a.disabled}
+                onSelect={a.onSelect}
+              >
+                {a.label}
+              </DropdownMenu.Item>
+            ))}
+          </DropdownMenu.Content>
+        </DropdownMenu>
+      </DropdownMenuInternalContext.Provider>
+    </span>
+  );
+}
+
 const has = (flat: TreeItem[], key: string | null) =>
   key !== null && flat.some((i) => i.key === key);
 
@@ -216,11 +335,7 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
   // The node a keyboard move is carrying: re-focused once the app renders it in its new place.
   const pendingFocus = useRef<string | null>(null);
   // The open row menu: its item key, the pointer point for a right-click, and whether the keyboard opened it.
-  const [menu, setMenu] = useState<{
-    key: string;
-    point?: { x: number; y: number };
-    keyboard?: boolean;
-  } | null>(null);
+  const [menu, setMenu] = useState<RowMenu>(null);
   // A finger is down on a row: Android fires contextmenu on the long press that also starts a touch drag.
   const touching = useRef(false);
   useEffect(() => {
@@ -590,7 +705,14 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
               // A long press on a movable row is a drag (pending or active), not a menu request.
               if (dnd && (touching.current || drag.dragging)) return;
               focusKey(item.key);
-              setMenu({ key: item.key, point: { x: e.clientX, y: e.clientY } });
+              // No coordinates: a keyboard / screen-reader contextmenu (VoiceOver VO+Shift+M, macOS has no
+              // Shift+F10). Open it like Shift+F10: at the row, first item focused.
+              const keyboard = e.clientX === 0 && e.clientY === 0;
+              setMenu({
+                key: item.key,
+                point: keyboard ? undefined : { x: e.clientX, y: e.clientY },
+                keyboard,
+              });
             }
           : undefined,
         onPointerEnter: () => onHoverChange?.(node.id),
@@ -618,91 +740,14 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
           </span>
           <span className={styles.content}>{node.content ?? node.label}</span>
           {acts.length > 0 && (
-            // Pointer-only: hidden from AT (the menu, via Shift+F10, holds every action). A press must not
-            // focus, select, toggle or drag the row. contextmenu stops here too: React bubbles it from the
-            // portaled menu, and the row would re-anchor the open menu.
-            <span
-              className={styles.actions}
-              aria-hidden="true"
-              onPointerDown={(e) => e.stopPropagation()}
-              onContextMenu={(e) => {
-                // A right-click inside our open menu (or on its buttons) does nothing: no re-anchor,
-                // and no native browser menu stacked over ours.
-                e.stopPropagation();
-                e.preventDefault();
-              }}
-              // Own buttons only: the portaled menu's events bubble here through React too.
-              onMouseDown={(e) => {
-                if (e.currentTarget.contains(e.target as Node)) e.preventDefault();
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {acts
-                .filter((a) => a.inline)
-                .map((a) => (
-                  <Button
-                    key={a.id}
-                    size="xs"
-                    variant="ghost"
-                    iconOnly
-                    tabIndex={-1}
-                    aria-label={a.label}
-                    title={a.label}
-                    disabled={a.disabled}
-                    onClick={a.onSelect}
-                  >
-                    {a.icon}
-                  </Button>
-                ))}
-              <DropdownMenuInternalContext.Provider
-                value={{
-                  // Shift+F10 is a keyboard open: focus the first item, as a Trigger keyboard open does.
-                  openIntent: menuOpen && menu.keyboard ? 'first' : undefined,
-                  // On close, focus goes straight back to the row, never to the hidden "⋯".
-                  returnFocusRef: {
-                    get current() {
-                      return itemEls.current.get(item.key) ?? null;
-                    },
-                  },
-                }}
-              >
-                <DropdownMenu
-                  open={menuOpen}
-                  onOpenChange={(open) =>
-                    setMenu((m) => (open ? { key: item.key } : m?.key === item.key ? null : m))
-                  }
-                  anchorPoint={menuOpen ? menu.point : null}
-                >
-                  <DropdownMenu.Trigger>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      iconOnly
-                      tabIndex={-1}
-                      aria-label={t('treeView.moreActions', { label: node.label })}
-                      title={t('treeView.moreActions', { label: node.label })}
-                      data-row-more=""
-                    >
-                      <Ellipsis />
-                    </Button>
-                  </DropdownMenu.Trigger>
-                  {/* A right-click menu opens from the pointer; "⋯" / Shift+F10 align it to the row end. */}
-                  <DropdownMenu.Content align={menuOpen && menu.point ? 'start' : 'end'}>
-                    {acts.map((a) => (
-                      <DropdownMenu.Item
-                        key={a.id}
-                        icon={a.icon}
-                        tone={a.tone}
-                        disabled={a.disabled}
-                        onSelect={a.onSelect}
-                      >
-                        {a.label}
-                      </DropdownMenu.Item>
-                    ))}
-                  </DropdownMenu.Content>
-                </DropdownMenu>
-              </DropdownMenuInternalContext.Provider>
-            </span>
+            <RowActions
+              itemKey={item.key}
+              label={node.label}
+              acts={acts}
+              menu={menu}
+              setMenu={setMenu}
+              itemEls={itemEls}
+            />
           )}
         </>
       );
@@ -816,7 +861,11 @@ export const TreeView = forwardRef<HTMLDivElement, TreeViewProps>(function TreeV
         hadFocus.current = true;
       }, onFocus)}
       onBlur={chain((e: FocusEvent<HTMLDivElement>) => {
-        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        const to = e.relatedTarget as Element | null;
+        if (e.currentTarget.contains(to)) return;
+        // Into a row's open menu (portaled, so outside the root): focus is still the tree's. React bubbles
+        // the menu's own focus / blur here too; a blur from the menu to outside the tree resets as usual.
+        if (menu && to?.closest('[data-dropdown-menu-content]')) return;
         // Some browsers blur a focused row as it unmounts; that is not focus leaving the tree.
         const left = e.target;
         queueMicrotask(() => {

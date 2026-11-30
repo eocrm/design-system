@@ -291,7 +291,7 @@
 
 #### Context menu at the pointer (`anchorPoint`)
 
-Control `open` and take the point from `onContextMenu`. The point is in viewport coordinates (`clientX` / `clientY`) and Floating UI's `autoUpdate` re-anchors it on scroll and resize; `flip` and `shift` still apply, so the menu stays on screen. Use `align="start"` so the menu grows away from the pointer (`end` puts its far edge at the pointer). The Trigger still owns the ARIA and gets focus back on close, so keep a real, keyboard-reachable Trigger (or another way to open the same menu).
+Control `open` and take the point from `onContextMenu`. Pass viewport coordinates (`clientX` / `clientY`). When the point is set, the menu stores its offset from the Trigger and from then on anchors to the Trigger plus that offset, so it moves with the content when the page or a scroll container scrolls (the Trigger must sit in the right-clicked content, e.g. a row's ⋯ button). `flip` and `shift` still apply, so the menu stays on screen. Setting `anchorPoint` back to `null` anchors it under the Trigger again. Use `align="start"` so the menu grows away from the pointer (`end` puts its far edge at the pointer). The Trigger still owns the ARIA and gets focus back on close, so keep a real, keyboard-reachable Trigger (or another way to open the same menu).
 
 ```tsx
 const [open, setOpen] = useState(false);

@@ -77,14 +77,25 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
 
   const ax = ctx.anchorPoint?.x;
   const ay = ctx.anchorPoint?.y;
-  // A zero-size virtual element at the anchor point (context menus); stable per point for Floating UI.
-  const point = useMemo(
-    () =>
-      ax === undefined || ay === undefined
-        ? null
-        : { getBoundingClientRect: () => new DOMRect(ax, ay, 0, 0) },
-    [ax, ay],
-  );
+  // A zero-size virtual element at the anchor point (context menus), stable per point for Floating UI. It is
+  // pinned to the trigger: the point's offset from the trigger is taken once, and `contextElement` lets
+  // autoUpdate watch the trigger's scroll ancestors, so the menu moves with the content when it scrolls.
+  const point = useMemo(() => {
+    if (ax === undefined || ay === undefined) return null;
+    const trigger = ctx.triggerRef.current;
+    if (!trigger) return { getBoundingClientRect: () => new DOMRect(ax, ay, 0, 0) };
+    const at = trigger.getBoundingClientRect();
+    const dx = ax - at.left;
+    const dy = ay - at.top;
+    return {
+      contextElement: trigger,
+      getBoundingClientRect: () => {
+        const r = trigger.getBoundingClientRect();
+        return new DOMRect(r.left + dx, r.top + dy, 0, 0);
+      },
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per point: the offset is taken when it is set
+  }, [ax, ay]);
   const placement: Placement = (align === 'center' ? side : `${side}-${align}`) as Placement;
 
   const {
