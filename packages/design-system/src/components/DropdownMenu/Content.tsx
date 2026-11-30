@@ -2,6 +2,7 @@ import {
   forwardRef,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   type HTMLAttributes,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -74,6 +75,33 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
   const ctx = useDropdownMenuContext('Content');
   const inOverlay = ctx.inOverlay;
 
+  const ax = ctx.anchorPoint?.x;
+  const ay = ctx.anchorPoint?.y;
+  // A zero-size virtual element at the anchor point (context menus), stable per point for Floating UI. It is
+  // pinned to the trigger: the point's offset from the trigger is taken on every open, and `contextElement`
+  // lets autoUpdate watch the trigger's scroll ancestors, so the menu moves with the content when it scrolls.
+  // No trigger (not mounted, detached or display:none): the fixed viewport point.
+  const point = useMemo(() => {
+    if (ax === undefined || ay === undefined) return null;
+    const fixed = () => new DOMRect(ax, ay, 0, 0);
+    const trigger = ctx.triggerRef.current;
+    if (!ctx.open || !trigger) return { getBoundingClientRect: fixed };
+    const at = trigger.getBoundingClientRect();
+    // A 0×0 Trigger (display:none) has no position to pin to: keep the fixed point for this open, so a
+    // Trigger that shows up later doesn't make the menu jump to trigger + (ax, ay).
+    if (at.width === 0 && at.height === 0) return { getBoundingClientRect: fixed };
+    const dx = ax - at.left;
+    const dy = ay - at.top;
+    return {
+      contextElement: trigger,
+      getBoundingClientRect: () => {
+        const r = trigger.getBoundingClientRect();
+        const hidden = !trigger.isConnected || (r.width === 0 && r.height === 0);
+        return hidden ? fixed() : new DOMRect(r.left + dx, r.top + dy, 0, 0);
+      },
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per open and point: the offset is taken then
+  }, [ax, ay, ctx.open]);
   const placement: Placement = (align === 'center' ? side : `${side}-${align}`) as Placement;
 
   const {
@@ -106,7 +134,7 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
       }),
     ],
     whileElementsMounted: autoUpdate,
-    elements: { reference: ctx.triggerRef.current },
+    elements: { reference: point ?? ctx.triggerRef.current },
   });
 
   const [resolvedSide, resolvedAlign = 'center'] = resolvedPlacement.split('-') as [
@@ -198,7 +226,7 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
           e.stopImmediatePropagation();
         }
         ctx.setOpen(false);
-        ctx.triggerRef.current?.focus({ preventScroll: true });
+        ctx.returnFocus();
         return;
       }
       if (e.key === 'Tab') {
@@ -209,7 +237,7 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
         // (now-focused) trigger to the next focusable element (WAI-ARIA menu pattern).
         if (content && activeEl && content.contains(activeEl)) {
           ctx.setOpen(false);
-          ctx.triggerRef.current?.focus({ preventScroll: true });
+          ctx.returnFocus();
         }
       }
     };
@@ -281,7 +309,7 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
     if (e.key === 'Escape') {
       e.preventDefault();
       ctx.setOpen(false);
-      ctx.triggerRef.current?.focus({ preventScroll: true });
+      ctx.returnFocus();
       return;
     }
     if (e.key === 'Tab') {
@@ -289,14 +317,14 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
       // traversal from the (now-focused) trigger to the next focusable element
       // (the WAI-ARIA menu pattern).
       ctx.setOpen(false);
-      ctx.triggerRef.current?.focus({ preventScroll: true });
+      ctx.returnFocus();
       return;
     }
 
     if (e.key === 'ArrowLeft' && ctx.depth > 0) {
       e.preventDefault();
       ctx.setOpen(false);
-      ctx.triggerRef.current?.focus({ preventScroll: true });
+      ctx.returnFocus();
       return;
     }
 

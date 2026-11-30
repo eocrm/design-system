@@ -152,6 +152,48 @@
   min-width: 0;
 }
 
+// ---- rowActions -------------------------------------------------------------
+// Inline end of the row; the label takes the slack. Hidden (not removed) until the row is hovered / focused /
+// its menu is open, so revealing them never shifts the label and "⋯" stays focusable for the menu's focus return.
+.row[data-actions] > .content {
+  flex: 1 1 auto;
+}
+
+.actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--tree-view-actions-gap);
+  opacity: var(--tree-view-actions-opacity-hidden);
+  pointer-events: none;
+}
+
+// Consumer icons arrive at any size (lucide defaults to 24px): fit them to the xs button.
+.actions svg {
+  inline-size: var(--tree-view-actions-icon-size);
+  block-size: var(--tree-view-actions-icon-size);
+  flex: none;
+}
+
+.row:hover > .actions,
+.item:focus-visible > .row > .actions,
+.row[data-menu-open] > .actions {
+  opacity: var(--tree-view-actions-opacity-visible);
+  pointer-events: auto;
+}
+
+// No hover on touch: "⋯" is always visible; ＋ and every action are in the menu.
+@media (pointer: coarse) {
+  .actions {
+    pointer-events: auto;
+    opacity: var(--tree-view-actions-opacity-visible);
+  }
+
+  .row:not(:hover, [data-menu-open]) > .actions > :not([data-row-more]) {
+    display: none;
+  }
+}
+
 .status {
   color: var(--tree-view-status-fg);
   font-size: var(--tree-view-status-size);

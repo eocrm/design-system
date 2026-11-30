@@ -577,6 +577,8 @@ export const en: Messages = {
     dragOverBefore: ({ name, target }) => `${name as string}: before ${target as string}`,
     dragOverAfter: ({ name, target }) => `${name as string}: after ${target as string}`,
     dragOverInside: ({ name, target }) => `${name as string}: inside ${target as string}`,
+    actionsHint: 'Shift+F10 opens the actions menu.',
+    moreActions: ({ label }) => `More actions for ${label as string}`,
   },
   catalogPicker: {
     search: 'Search…',

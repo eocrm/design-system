@@ -587,6 +587,8 @@ export const ru: Messages = {
     dragOverBefore: ({ name, target }) => `«${name as string}»: перед «${target as string}»`,
     dragOverAfter: ({ name, target }) => `«${name as string}»: после «${target as string}»`,
     dragOverInside: ({ name, target }) => `«${name as string}»: в «${target as string}»`,
+    actionsHint: 'Shift+F10 открывает меню действий.',
+    moreActions: ({ label }) => `Ещё действия: ${label as string}`,
   },
   catalogPicker: {
     search: 'Поиск…',

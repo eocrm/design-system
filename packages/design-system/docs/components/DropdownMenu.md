@@ -31,6 +31,7 @@
 | `open` | `boolean` | no | Controlled open state. Provide alongside `onOpenChange` to drive open externally. Omit both to let DropdownMenu own its own state (the common case). |
 | `onOpenChange` | `((open: boolean) => void)` | no | Fired whenever DropdownMenu wants to change open state. Required when `open` is provided. |
 | `defaultOpen` | `boolean` | no | Default open state for uncontrolled usage. Defaults to `false`. |
+| `anchorPoint` | `{ x: number; y: number; } \| null` | no | Viewport point (`clientX` / `clientY`) to open the menu at instead of under the trigger — a context menu at the pointer. The Trigger still owns ARIA and receives focus on close. Default: the trigger. |
 
 ### `DropdownMenuCheckboxItemProps`
 
@@ -286,6 +287,41 @@
 // Item with both trailing slots: `meta` qualifies the item and joins the accessible name
 // ("Duplicate 3 files"); `shortcut` is a keyboard hint.
 <DropdownMenu.Item onSelect={onDuplicate} meta="3 files" shortcut="⌘D">Duplicate</DropdownMenu.Item>
+```
+
+#### Context menu at the pointer (`anchorPoint`)
+
+Control `open` and take the point from `onContextMenu`. Pass viewport coordinates (`clientX` / `clientY`). Each time the menu opens, it stores the point's offset from the Trigger and from then on anchors to the Trigger plus that offset, so it moves with the content when the page or a scroll container scrolls (the Trigger must sit in the right-clicked content, e.g. a row's ⋯ button). `flip` and `shift` still apply, so the menu stays on screen. Setting `anchorPoint` back to `null` anchors it under the Trigger again. If the Trigger is hidden (`display: none`) or detached while the menu is open, the menu falls back to the stored point; without a mounted Trigger the point is a fixed viewport point that does not follow scrolling. Use `align="start"` so the menu grows away from the pointer (`end` puts its far edge at the pointer). The Trigger still owns the ARIA and gets focus back on close, so keep a real, keyboard-reachable Trigger (or another way to open the same menu).
+
+```tsx
+const [open, setOpen] = useState(false);
+const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+
+<div
+  onContextMenu={(e) => {
+    e.preventDefault(); // replaces the browser menu
+    setPoint({ x: e.clientX, y: e.clientY });
+    setOpen(true);
+  }}
+>
+  <DropdownMenu
+    open={open}
+    onOpenChange={(next) => {
+      setOpen(next);
+      if (next) setPoint(null); // opened from the Trigger: anchor to it again
+    }}
+    anchorPoint={point}
+  >
+    <DropdownMenu.Trigger>
+      <Button variant="ghost" iconOnly aria-label="File actions">
+        ⋯
+      </Button>
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Content align="start">
+      <DropdownMenu.Item onSelect={rename}>Rename</DropdownMenu.Item>
+    </DropdownMenu.Content>
+  </DropdownMenu>
+</div>;
 ```
 
 #### When NOT to use

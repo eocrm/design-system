@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
 import {
   ButtonGroup,
   Card,
@@ -11,6 +12,7 @@ import {
   type TreeViewMove,
   type TreeViewNode,
   type TreeViewOverflow,
+  type TreeViewRowAction,
   type TreeViewView,
 } from '@eocrm/design-system';
 import { DemoLayout } from './DemoLayout';
@@ -280,6 +282,22 @@ function pageNode(tree: Record<string, string[]>, id: string): TreeViewNode {
   };
 }
 
+/** Wiki demo: append a new page under `parent`, or drop `id` and its subtree. */
+function addPage(tree: Record<string, string[]>, parent: string, id: string) {
+  return { ...tree, [parent]: [...(tree[parent] ?? []), id] };
+}
+function removePage(tree: Record<string, string[]>, id: string) {
+  const next = { ...tree };
+  const drop = (p: string) => {
+    (next[p] ?? []).forEach(drop);
+    delete next[p];
+  };
+  drop(id);
+  const from = pageParent(tree, id);
+  next[from] = next[from].filter((c) => c !== id);
+  return next;
+}
+
 export function TreeViewDemo() {
   const [listExpanded, setListExpanded] = useState<ReadonlySet<string>>(() => new Set(['company']));
   const [listSelected, setListSelected] = useState<string | null>('sales');
@@ -313,6 +331,56 @@ export function TreeViewDemo() {
     () => new Set(['docs', 'guides']),
   );
   const [lastMove, setLastMove] = useState<TreeViewMove | null>(null);
+  const [wiki, setWiki] = useState(PAGE_TREE);
+  const [wikiLabels, setWikiLabels] = useState<Record<string, string>>(PAGE_LABELS);
+  const [wikiExpanded, setWikiExpanded] = useState<ReadonlySet<string>>(() => new Set(['docs']));
+  const [wikiSelected, setWikiSelected] = useState<string | null>(null);
+  const [wikiView, setWikiView] = useState<TreeViewView>('list');
+  const [wikiLog, setWikiLog] = useState('No action yet.');
+  const wikiNode = (id: string): TreeViewNode => ({
+    id,
+    label: wikiLabels[id],
+    hasChildren: (wiki[id]?.length ?? 0) > 0,
+  });
+  const wikiActions = (node: TreeViewNode): TreeViewRowAction[] =>
+    node.id === READ_ONLY
+      ? []
+      : [
+          {
+            id: 'new',
+            label: `New page in ${node.label}`,
+            icon: <Plus />,
+            inline: true,
+            onSelect: () => {
+              const id = `page-${Date.now()}`;
+              setWikiLabels((l) => ({ ...l, [id]: 'Untitled' }));
+              setWiki((t) => addPage(t, node.id, id));
+              setWikiExpanded((s) => toggle(s, node.id, true));
+              setWikiLog(`New page in ${node.label}`);
+            },
+          },
+          {
+            id: 'move',
+            label: 'Move…',
+            onSelect: () => setWikiLog(`Move… ${node.label} (open your move dialog here)`),
+          },
+          {
+            id: 'archive',
+            label: 'Archive',
+            tone: 'danger',
+            onSelect: () => {
+              setWiki((t) => removePage(t, node.id));
+              // The selected page goes with it when it is the archived page or one of its descendants.
+              setWikiSelected((sel) => {
+                for (let p = sel; p !== null && p !== 'root'; p = pageParent(wiki, p)) {
+                  if (p === node.id) return null;
+                }
+                return sel;
+              });
+              setWikiLog(`Archived ${node.label}`);
+            },
+          },
+        ];
   const [refExpanded, setRefExpanded] = useState<ReadonlySet<string>>(
     () => new Set(['company', 'r-d']),
   );
@@ -612,6 +680,56 @@ function pathTo(id: string | null) {
           />
           <Text size="sm" tone="muted">
             {lastMove ? `Last move: ${JSON.stringify(lastMove)}` : 'No move yet.'}
+          </Text>
+        </Stack>
+      </Example>
+      <Example
+        title="Row actions (wiki)"
+        description="rowActions: a ＋ inline button and a ⋯ menu per row, shown on hover / focus. Shift+F10 (or the ContextMenu key) on a focused row and right-click open the same menu; the tree stays one Tab stop. A button press never selects or drags the row. The read-only Archive space has no actions, so right-click there keeps the browser menu."
+        code={`<TreeView
+  aria-label="Wiki"
+  roots={children('root')}
+  childrenOf={children}
+  expandedIds={expanded}
+  onExpandedChange={(id, open) => setExpanded((s) => toggle(s, id, open))}
+  selectedId={selected}
+  onSelect={openPage}
+  rowActions={(node) => [
+    { id: 'new', label: \`New page in \${node.label}\`, icon: <Plus />, inline: true,
+      onSelect: () => createPage(node.id) },
+    { id: 'move', label: 'Move…', onSelect: () => openMoveDialog(node.id) },
+    { id: 'archive', label: 'Archive', tone: 'danger', onSelect: () => archive(node.id) },
+  ]}
+/>`}
+      >
+        <Stack gap="md">
+          <ButtonGroup
+            aria-label="Wiki demo view"
+            value={wikiView}
+            onValueChange={(v) => setWikiView(v as TreeViewView)}
+          >
+            {views.map((v) => (
+              <ButtonGroup.Item key={v.value} value={v.value}>
+                {v.label}
+              </ButtonGroup.Item>
+            ))}
+          </ButtonGroup>
+          <Card>
+            <TreeView
+              view={wikiView}
+              aria-label="Wiki"
+              roots={(wiki.root ?? []).map(wikiNode)}
+              childrenOf={(id) => (wiki[id] ?? []).map(wikiNode)}
+              expandedIds={wikiExpanded}
+              onExpandedChange={(id, open) => setWikiExpanded((s) => toggle(s, id, open))}
+              selectedId={wikiSelected}
+              onSelect={setWikiSelected}
+              onMove={(move) => setWiki((tree) => applyMove(tree, move))}
+              rowActions={wikiActions}
+            />
+          </Card>
+          <Text size="sm" tone="muted">
+            {wikiLog}
           </Text>
         </Stack>
       </Example>

@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { DropdownMenuContext, type DropdownMenuContextValue, type RegisteredItem } from './context';
+import { useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  DropdownMenuContext,
+  DropdownMenuInternalContext,
+  type DropdownMenuContextValue,
+  type RegisteredItem,
+} from './context';
 import { sanitizeId } from '../_internal/refs';
 import { useFloatingSurface, useInOverlay } from '../_internal/overlay';
 
@@ -16,6 +21,11 @@ export interface DropdownMenuProps {
   onOpenChange?: (open: boolean) => void;
   /** Default open state for uncontrolled usage. Defaults to `false`. */
   defaultOpen?: boolean;
+  /**
+   * Viewport point (`clientX` / `clientY`) to open the menu at instead of under the trigger — a context
+   * menu at the pointer. The Trigger still owns ARIA and receives focus on close. Default: the trigger.
+   */
+  anchorPoint?: { x: number; y: number } | null;
 }
 
 /**
@@ -27,6 +37,7 @@ export function DropdownMenuRoot({
   open: controlledOpen,
   onOpenChange,
   defaultOpen = false,
+  anchorPoint = null,
 }: DropdownMenuProps) {
   const isControlled = controlledOpen !== undefined;
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
@@ -71,20 +82,27 @@ export function DropdownMenuRoot({
     }
   }, [open]);
 
+  const internal = useContext(DropdownMenuInternalContext);
+  const returnFocusRef = internal?.returnFocusRef;
+  // preventScroll: focus() on the trigger after close shouldn't trigger
+  // browser auto-scroll if the page happens to be scrolled (trigger is
+  // already visible since the user just interacted with it).
+  const returnFocus = useCallback(
+    () => (returnFocusRef?.current ?? triggerRef.current)?.focus({ preventScroll: true }),
+    [returnFocusRef],
+  );
+
   const closeAll = useCallback(() => {
     setOpen(false);
-    // preventScroll: focus() on the trigger after close shouldn't trigger
-    // browser auto-scroll if the page happens to be scrolled (trigger is
-    // already visible since the user just interacted with it).
-    triggerRef.current?.focus({ preventScroll: true });
-  }, [setOpen]);
+    returnFocus();
+  }, [setOpen, returnFocus]);
 
   const value: DropdownMenuContextValue = {
     open,
     setOpen,
     triggerRef,
     contentId,
-    openIntent,
+    openIntent: internal?.openIntent ?? openIntent,
     setOpenIntent,
     registerItem,
     itemsRef,
@@ -94,7 +112,16 @@ export function DropdownMenuRoot({
     depth: 0,
     inOverlay,
     floatingId,
+    anchorPoint,
+    returnFocus,
   };
 
-  return <DropdownMenuContext.Provider value={value}>{children}</DropdownMenuContext.Provider>;
+  return (
+    <DropdownMenuContext.Provider value={value}>
+      {/* A host's internal overrides apply to this menu only, never to a DropdownMenu nested inside it. */}
+      <DropdownMenuInternalContext.Provider value={null}>
+        {children}
+      </DropdownMenuInternalContext.Provider>
+    </DropdownMenuContext.Provider>
+  );
 }

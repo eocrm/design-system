@@ -2835,6 +2835,13 @@
           "required": false,
           "default": "",
           "description": "Default open state for uncontrolled usage. Defaults to `false`."
+        },
+        {
+          "name": "anchorPoint",
+          "type": "{ x: number; y: number; } | null",
+          "required": false,
+          "default": "",
+          "description": "Viewport point (`clientX` / `clientY`) to open the menu at instead of under the trigger — a context\nmenu at the pointer. The Trigger still owns ARIA and receives focus on close. Default: the trigger."
         }
       ]
     },
@@ -8310,6 +8317,13 @@
           "required": false,
           "default": "",
           "description": "App veto for a candidate new parent (`null` = root level), checked for every move. Default: allow."
+        },
+        {
+          "name": "rowActions",
+          "type": "((node: TreeViewNode) => TreeViewRowAction[])",
+          "required": false,
+          "default": "",
+          "description": "Per-row actions (both views), called per rendered node; `[]` = none. Every action is in the row menu, opened\nby the row's \"⋯\" button, a right-click on the row, or Shift+F10 / the ContextMenu key on the focused row\n(the tree stays one Tab stop). `inline` actions also show as icon buttons on hover / focus. The buttons are\npointer-only conveniences, hidden from assistive tech; the menu holds them all. A button press never\nselects, toggles or drags the row."
         }
       ]
     },

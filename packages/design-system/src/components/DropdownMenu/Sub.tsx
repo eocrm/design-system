@@ -128,6 +128,7 @@ export function Sub({
     depth: parentCtx.depth + 1,
     inOverlay: parentCtx.inOverlay,
     floatingId: parentCtx.floatingId,
+    returnFocus: () => triggerRef.current?.focus({ preventScroll: true }),
   };
 
   return (
