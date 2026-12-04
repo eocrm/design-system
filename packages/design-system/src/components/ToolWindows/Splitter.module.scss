@@ -9,7 +9,7 @@
 
   &:hover,
   &:active {
-    border-color: var(--color-accent);
+    border-color: var(--tool-windows-splitter-line-active);
   }
 
   &:focus-visible {
@@ -18,13 +18,13 @@
 }
 
 .vertical {
-  padding-inline: var(--space-1);
-  border-inline-start: var(--border-width) solid var(--color-border);
+  padding-inline: var(--tool-windows-splitter-hit);
+  border-inline-start: var(--border-width) solid var(--tool-windows-splitter-line);
   cursor: col-resize;
 }
 
 .horizontal {
-  padding-block: var(--space-1);
-  border-block-start: var(--border-width) solid var(--color-border);
+  padding-block: var(--tool-windows-splitter-hit);
+  border-block-start: var(--border-width) solid var(--tool-windows-splitter-line);
   cursor: row-resize;
 }

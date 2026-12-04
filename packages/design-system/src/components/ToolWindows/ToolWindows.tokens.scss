@@ -1,5 +1,5 @@
 // ToolWindows.tokens.scss — Component-scoped tokens for <ToolWindows>: strip,
-// strip buttons, panel surface and header.
+// strip buttons, panel surface and header, splitters.
 :root,
 :where(:root [data-theme='light'], :root [data-theme='dark']) {
   // Strip
@@ -31,6 +31,11 @@
   --tool-windows-header-gap: var(--space-2);
   --tool-windows-title-font-size: var(--font-size-sm);
   --tool-windows-title-font-weight: var(--font-weight-semibold);
+
+  // Splitter: the 1px line, its hover/drag colour, and the padding that widens the hit area.
+  --tool-windows-splitter-line: var(--color-border);
+  --tool-windows-splitter-line-active: var(--color-accent);
+  --tool-windows-splitter-hit: var(--space-1);
 
   // Narrow-mode sheet: largest share of the frame it may cover, and its shadow.
   --tool-windows-sheet-max: 85%;

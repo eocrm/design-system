@@ -31,13 +31,16 @@ const tools: ToolWindow[] = [
   },
 ];
 
-// The frame fills its parent: give the parent a height.
-<div style={{ height: '100vh' }}>
+// The frame fills its parent (height: 100%), so give the parent a definite
+// height with a class from your own stylesheet (Workspace.module.scss).
+<div className={styles.workspace}>
   <ToolWindows tools={tools} defaultOpen={{ start: 'catalog' }} collapseBelow="md">
     <Viewport3D />
   </ToolWindows>
 </div>;
 ```
+
+Never give the frame or its parent a raw inline `style` height.
 
 <!-- props:start -->
 
@@ -68,7 +71,8 @@ const tools: ToolWindow[] = [
 - **`onSizeChange`** fires only on a committed resize (keyboard step, pointer release), never during a drag, with every key's **rendered (clamped)** value. While dragging, a controlled panel follows the pointer; on release your `sizes` apply again, so update them from `onSizeChange`. Incoming `sizes` are clamped at render and not echoed back.
 - **Mounting.** A panel's content mounts on first open and stays mounted (hidden) after closing, so search text, scroll and form state survive a toggle. Main is never remounted.
 - **Focus.** Focus moves **into** a panel only when the user opens it from its strip button: to the first focusable in the panel body (else the panel). An `open` change from props never takes focus into a panel — an app shortcut that wants focus there focuses it itself. Focus returns **to the strip button** on Hide, on Escape in a panel (wide mode: the panel stays open; narrow: the sheet closes), and on closing the sheet by an outside pointer-down while focus was inside it. When a panel holding focus closes or hides any other way (an `open` prop change, its tool removed, the frame going narrow and showing another tool), focus is rescued to its strip button (for a removed tool, the Tab stop of the strip on its side) instead of dropping to `body`.
-- **Strips** are vertical toolbars with one Tab stop each (arrows, Home/End inside); buttons carry `aria-expanded` / `aria-controls`. Labels are caller-translated; the icon is decorative.
+- **Strips** are vertical toolbars with one Tab stop each (arrows, Home/End inside); buttons carry `aria-expanded` / `aria-controls`. Labels are caller-translated; the icon is decorative. Each panel's Hide button is named "Hide" plus the tool's label (e.g. "Hide Catalog").
+- **Inside a Modal or Drawer.** An Escape the frame acts on (wide: focus back to the strip; narrow: close the sheet) does not also close the host; the next Escape, with focus on the strip, does. An overlay opened from a panel (menu, Select, Popover) still takes Escape first.
 
 ## Narrow mode (`collapseBelow`)
 
@@ -79,12 +83,20 @@ The sheet is **non-modal**: focus is not trapped, so Tab from the sheet continue
 ## Persisting sizes and open tools
 
 ```tsx
-const [sizes, setSizes] = useState<Partial<ToolWindowSizes>>(() =>
-  JSON.parse(localStorage.getItem('vp.toolWindows.sizes') ?? '{}'),
-);
-const [open, setOpen] = useState<Partial<ToolWindowsOpen>>(() =>
-  JSON.parse(localStorage.getItem('vp.toolWindows.open') ?? '{}'),
-);
+// Stored JSON can be missing, corrupt or from an older shape: fall back to {}.
+function readStored<T extends object>(key: string): Partial<T> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? '{}');
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Partial<T>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+const [sizes, setSizes] = useState(() => readStored<ToolWindowSizes>('vp.toolWindows.sizes'));
+const [open, setOpen] = useState(() => readStored<ToolWindowsOpen>('vp.toolWindows.open'));
 
 <ToolWindows
   tools={tools}
@@ -103,7 +115,7 @@ const [open, setOpen] = useState<Partial<ToolWindowsOpen>>(() =>
 </ToolWindows>;
 ```
 
-A non-finite stored size falls back to the default (280 / 280 / 240 / 0.5).
+A non-finite stored size falls back to the default (280 / 280 / 240 / 0.5); an unknown stored `open` id counts as `null`.
 
 ## Layout exception
 

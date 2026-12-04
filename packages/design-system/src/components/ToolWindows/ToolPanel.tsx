@@ -12,6 +12,8 @@ interface ToolPanelProps {
   tool: ToolWindow;
   open: boolean;
   ids: { panel: string; title: string };
+  /** The frame's Escape-yield registration (ToolWindows), left out of the open-surface check. */
+  escapeId: string;
   onHide: () => void;
   /** Escape inside the panel (not already handled by an inner control or overlay). */
   onEscape: () => void;
@@ -26,6 +28,7 @@ export function ToolPanel({
   tool,
   open,
   ids,
+  escapeId,
   onHide,
   onEscape,
   onUnmountWithFocus,
@@ -48,7 +51,8 @@ export function ToolPanel({
     if (e.key !== 'Escape' || e.defaultPrevented) return;
     // Escape bubbling through a portal (an overlay opened from the panel) is the overlay's.
     if (!e.currentTarget.contains(e.target as Node)) return;
-    if (overlayStack.hasOpenFloating() || overlayStack.wasEscapeConsumed(e.nativeEvent)) return;
+    if (overlayStack.hasOpenFloating(escapeId) || overlayStack.wasEscapeConsumed(e.nativeEvent))
+      return;
     e.preventDefault();
     onEscape();
   };
@@ -73,7 +77,7 @@ export function ToolPanel({
           variant="ghost"
           size="xs"
           iconOnly
-          aria-label={t('toolWindows.hide')}
+          aria-label={`${t('toolWindows.hide')} ${tool.label}`}
           onClick={onHide}
         >
           <Minus size={16} aria-hidden="true" />

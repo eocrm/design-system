@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { createRef, useEffect, useState, type KeyboardEvent } from 'react';
 import { ToolWindows, type ToolWindow, type ToolWindowsOpen } from './ToolWindows';
 import { DropdownMenu } from '../DropdownMenu';
+import { Modal } from '../Modal';
+import { overlayStack } from '../_internal/overlay';
 
 const tools: ToolWindow[] = [
   {
@@ -200,7 +202,9 @@ describe('ToolWindows', () => {
     );
     await userEvent.click(btn('Properties'));
     expect(within(panel('Properties')).getByRole('button', { name: 'Pin' })).toBeInTheDocument();
-    await userEvent.click(within(panel('Properties')).getByRole('button', { name: 'Hide' }));
+    await userEvent.click(
+      within(panel('Properties')).getByRole('button', { name: 'Hide Properties' }),
+    );
     expect(btn('Properties')).toHaveAttribute('aria-expanded', 'false');
     expect(btn('Properties')).toHaveFocus();
   });
@@ -282,6 +286,53 @@ describe('ToolWindows', () => {
     expect(screen.queryByRole('region', { name: 'Catalog' })).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'Search catalog' })).toBeNull();
     expect(btn('Layers')).toHaveFocus();
+  });
+
+  it('lost-focus recovery ignores toolbars inside main', async () => {
+    const endOnly = tools.filter((tool) => tool.side === 'end');
+    function Harness() {
+      const [list, setList] = useState(endOnly);
+      return (
+        <ToolWindows
+          tools={list}
+          defaultOpen={{ end: 'props' }}
+          onKeyDown={(e) => e.key === 'Delete' && setList([])}
+        >
+          <div role="toolbar" aria-label="Main toolbar">
+            <button type="button" tabIndex={0}>
+              Bold
+            </button>
+          </div>
+        </ToolWindows>
+      );
+    }
+    render(<Harness />);
+    within(panel('Properties')).getByRole('button', { name: 'Pin' }).focus();
+    await userEvent.keyboard('{Delete}');
+    expect(screen.queryByRole('region', { name: 'Properties' })).toBeNull();
+    expect(btn('Bold')).not.toHaveFocus();
+  });
+
+  it('inside a Modal, Escape in a panel focuses the strip; the next Escape closes the Modal', async () => {
+    function Host() {
+      const [open, setOpen] = useState(true);
+      return (
+        <Modal open={open} onOpenChange={setOpen} aria-label="Host">
+          <ToolWindows tools={tools} defaultOpen={{ start: 'catalog' }}>
+            <div />
+          </ToolWindows>
+        </Modal>
+      );
+    }
+    render(<Host />);
+    // Click, not .focus(): the Modal's initial-focus microtask would steal a sync focus.
+    await userEvent.click(screen.getByRole('textbox', { name: 'Search catalog' }));
+    await userEvent.keyboard('{Escape}');
+    expect(btn('Catalog')).toHaveFocus();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(overlayStack.hasOpenFloating()).toBe(false);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('forwards the ref, merges className and spreads native props', () => {

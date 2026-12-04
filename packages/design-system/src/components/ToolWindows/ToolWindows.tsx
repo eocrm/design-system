@@ -180,7 +180,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
   // Panels mount on first open and stay mounted while their tool exists.
   const [mounted, setMounted] = useState<ReadonlySet<string>>(() => new Set(openIds));
   const nextMounted = new Set(
-    [...mounted, ...openIds].filter((id) => tools.some((t) => t.id === id)),
+    [...mounted, ...openIds].filter((id) => tools.some((tool) => tool.id === id)),
   );
   if (nextMounted.size !== mounted.size || [...nextMounted].some((id) => !mounted.has(id))) {
     setMounted(nextMounted); // render-phase update: React re-renders before committing
@@ -260,8 +260,9 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     const side = lostFocus.current;
     lostFocus.current = null;
     if (side !== null && rootRef.current) {
+      // This frame's own strips only, not toolbars inside main or a nested frame.
       const stops = rootRef.current.querySelectorAll<HTMLElement>(
-        '[role="toolbar"] button[tabindex="0"]',
+        ':scope > [role="toolbar"] button[tabindex="0"]',
       );
       const sameSide = Array.from(stops).find((b) => b.closest(`[data-side="${side}"]`));
       (sameSide ?? stops[0])?.focus();
@@ -271,7 +272,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     const active = document.activeElement;
     const hiddenPanel = active?.closest('section[hidden]');
     if (hiddenPanel && rootRef.current?.contains(hiddenPanel)) {
-      const tool = tools.find((t) => ids(t.id).panel === hiddenPanel.id);
+      const tool = tools.find((candidate) => ids(candidate.id).panel === hiddenPanel.id);
       if (tool) focusButton(tool);
     }
   });
@@ -317,7 +318,8 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
 
   // Outside pointer-down closes the sheet. The sheet marks its own pointer-downs
   // (React bubbles them from portals too, so an overlay opened from the sheet
-  // counts as inside); any strip button is ignored, so its click toggles once.
+  // counts as inside); this frame's own strip buttons are ignored, so their click
+  // toggles once (a toolbar inside main or a nested frame is outside).
   // Outside the frame, an open overlay or floating surface takes the
   // pointer-down instead; inside the frame (e.g. a frame in a Modal) it closes.
   const visibleTool = tools.find((tool) => tool.id === visible);
@@ -329,8 +331,8 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     const onPointerDown = (e: PointerEvent) => {
       if (e === sheetPointerDown.current) return;
       const target = e.target instanceof Element ? e.target : null;
-      const button = target?.closest('[role="toolbar"] button');
-      if (button && rootRef.current?.contains(button)) return;
+      const strip = target?.closest('[role="toolbar"]');
+      if (strip && strip.parentElement === rootRef.current && target?.closest('button')) return;
       const inFrame = target !== null && rootRef.current?.contains(target);
       if (!inFrame && (overlayStack.hasOpenFloating() || overlayStack.topDepth() > 0)) return;
       closeSheetRef.current();
@@ -339,15 +341,43 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [visible]);
 
+  // Escape contract (#274): a host Modal / Drawer closes from a document-capture
+  // listener, before the panel's bubble-phase handler runs. An Escape aimed at one
+  // of this frame's panels registers the frame as a floating surface for that one
+  // dispatch (window capture runs before any document listener), so the host
+  // yields and the panel acts — or an inner control that handles Escape keeps it.
+  // Not while another surface is open: that one wins, and the panel yields too.
+  // Registered only during the dispatch, so it never counts as an open surface
+  // for pointer-downs (including this frame's own outside check).
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || overlayStack.hasOpenFloating()) return;
+      const panel = e.target instanceof Element ? e.target.closest(`.${styles.panel}`) : null;
+      // The innermost panel must be this frame's (a nested frame's handles its own).
+      if (!panel || !panel.id.startsWith(`${baseId}panel-`)) return;
+      overlayStack.registerFloating(baseId);
+      clearTimeout(timer);
+      timer = setTimeout(() => overlayStack.unregisterFloating(baseId), 0);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      clearTimeout(timer);
+      overlayStack.unregisterFloating(baseId);
+    };
+  }, [baseId]);
+
   const panelsOf = (area: ToolWindowArea) =>
     tools
-      .filter((t) => areaOf(t) === area && nextMounted.has(t.id))
+      .filter((tool) => areaOf(tool) === area && nextMounted.has(tool.id))
       .map((tool) => (
         <ToolPanel
           key={tool.id}
           tool={tool}
           open={isShown(tool)}
           ids={ids(tool.id)}
+          escapeId={baseId}
           onHide={() => {
             pendingFocus.current = null;
             focusButton(tool);
@@ -365,15 +395,15 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
       ));
 
   const strip = (side: 'start' | 'end') => {
-    const sideTools = tools.filter((t) => t.side === side);
+    const sideTools = tools.filter((tool) => tool.side === side);
     if (sideTools.length === 0) return null;
     return (
       <ToolStrip
         side={side}
         tools={sideTools}
         isOpen={isShown}
-        controls={(t) => (nextMounted.has(t.id) ? ids(t.id).panel : undefined)}
-        buttonId={(t) => ids(t.id).button}
+        controls={(tool) => (nextMounted.has(tool.id) ? ids(tool.id).panel : undefined)}
+        buttonId={(tool) => ids(tool.id).button}
         onToggle={toggle}
       />
     );

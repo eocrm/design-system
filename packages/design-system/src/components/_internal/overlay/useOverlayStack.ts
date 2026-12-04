@@ -93,9 +93,10 @@ export const overlayStack = {
   unregisterFloating(id: string): void {
     floating.delete(id);
   },
-  /** True while any floating surface is open — hosts yield Escape to it. */
-  hasOpenFloating(): boolean {
-    return floating.size > 0;
+  /** True while any floating surface is open — hosts yield Escape to it.
+   *  `except` leaves one registration out (a caller asking about the others). */
+  hasOpenFloating(except?: string): boolean {
+    return floating.size > (except !== undefined && floating.has(except) ? 1 : 0);
   },
   /** A closing surface marks its Escape so hosts yield even when the
    *  surface's listener ran first (registration order is not stable). */

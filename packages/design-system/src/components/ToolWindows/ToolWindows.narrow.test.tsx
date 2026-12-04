@@ -230,7 +230,7 @@ describe('ToolWindows narrow mode', () => {
     onOpenChange.mockClear();
     render(frame({ defaultOpen: both, onOpenChange }));
     resize(400);
-    await userEvent.click(screen.getByRole('button', { name: 'Hide' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Hide Log' }));
     expect(onOpenChange).toHaveBeenCalledTimes(1);
     expect(onOpenChange).toHaveBeenCalledWith(ALL_CLOSED);
     expect(screen.queryAllByRole('region')).toHaveLength(0);
@@ -256,6 +256,41 @@ describe('ToolWindows narrow mode', () => {
     resize(400);
     fireEvent.pointerDown(screen.getByRole('textbox', { name: 'Main field' }));
     expect(onOpenChange).toHaveBeenCalledWith(ALL_CLOSED);
+  });
+
+  it('a pointer-down on a toolbar button inside main closes the sheet', () => {
+    const onOpenChange = vi.fn();
+    render(
+      <ToolWindows
+        tools={tools}
+        collapseBelow="md"
+        defaultOpen={{ start: 'catalog' }}
+        onOpenChange={onOpenChange}
+      >
+        <div role="toolbar" aria-label="Main toolbar">
+          <button type="button">Bold</button>
+        </div>
+      </ToolWindows>,
+    );
+    resize(400);
+    fireEvent.pointerDown(btn('Bold'));
+    expect(onOpenChange).toHaveBeenCalledWith(ALL_CLOSED);
+  });
+
+  it('inside a Modal, Escape closes the sheet and leaves the Modal open', async () => {
+    const onModal = vi.fn();
+    render(
+      <Modal open onOpenChange={onModal} aria-label="Dialog">
+        {frame({ defaultOpen: { start: 'catalog' } })}
+      </Modal>,
+    );
+    resize(400);
+    // Click, not .focus(): the Modal's initial-focus microtask would steal a sync focus.
+    await userEvent.click(screen.getByRole('textbox', { name: 'Search catalog' }));
+    await userEvent.keyboard('{Escape}');
+    expect(isShown('Catalog')).toBe(false);
+    expect(btn('Catalog')).toHaveFocus();
+    expect(onModal).not.toHaveBeenCalled();
   });
 
   it('focus in a panel that narrow mode hides moves to its strip button', async () => {
