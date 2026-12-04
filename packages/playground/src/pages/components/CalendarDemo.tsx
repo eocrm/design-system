@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Calendar,
   I18nProvider,
+  Select,
   Stack,
   Text,
   type CalendarBackgroundInterval,
@@ -450,6 +451,35 @@ function DayActionDemo() {
   );
 }
 
+const ZONE_OPTIONS = [
+  { value: '', label: 'Browser default' },
+  { value: 'Europe/London', label: 'Europe/London' },
+  { value: 'America/New_York', label: 'America/New_York' },
+  { value: 'Asia/Kolkata', label: 'Asia/Kolkata' },
+];
+
+function TimeZoneCalendarDemo() {
+  const [zone, setZone] = useState('');
+  const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return (
+    <Stack gap="sm">
+      <Select
+        aria-label="Time zone"
+        options={ZONE_OPTIONS}
+        value={zone}
+        onChange={(v) => setZone(v as string)}
+      />
+      <Text>Browser zone: {browserZone}</Text>
+      <Calendar
+        defaultValue={TODAY}
+        defaultView="week"
+        events={SAMPLE_EVENTS}
+        timeZone={zone || undefined}
+      />
+    </Stack>
+  );
+}
+
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export function CalendarDemo() {
@@ -460,6 +490,25 @@ export function CalendarDemo() {
       description="Month view with continuous event bars. Multi-day events span across days; week boundaries split into separate bars with flattened edges."
       files={getComponentFiles('Calendar')}
     >
+      <Example
+        title="Time zone"
+        description="timeZone draws the calendar in an IANA zone. Events are real instants, so the same booking moves across hour rows as the zone changes. Day-valued dates from callbacks are zone-midnight instants."
+        code={`import { useState } from 'react';
+import { Calendar, Select } from '@eocrm/design-system';
+
+export function Demo() {
+  const [displayZone, setDisplayZone] = useState('Europe/London');
+  return (
+    <>
+      <Select options={ZONE_OPTIONS} value={displayZone} onChange={(v) => setDisplayZone(v as string)} />
+      <Calendar defaultView="week" events={events} timeZone={displayZone} />
+    </>
+  );
+}`}
+      >
+        <TimeZoneCalendarDemo />
+      </Example>
+
       <Example
         title="Default (empty)"
         description="Bare shell with prev/next/today navigation. No events yet."

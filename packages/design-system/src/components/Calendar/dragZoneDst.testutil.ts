@@ -81,6 +81,9 @@ export function describeZoneDragDst(c: ZoneDstCase) {
         ev(spring((c.gapHour - 1) * H), spring((c.gapHour + 2) * H)),
         5,
       );
+      // Dragged 5 rows from (gap-1):00 wall, the start lands on (gap+4):00 wall,
+      // which is (gap+3) hours after midnight elapsed.
+      expect(p.start).toBe(spring((c.gapHour + 3) * H).getTime());
       expect(p.end - p.start).toBe(3 * H);
     });
 
