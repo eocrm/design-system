@@ -8,6 +8,7 @@ process.env.TZ = 'America/New_York';
 import { zoneOps, type DateOps } from '../../calendar/dateOps';
 import type { Day, Week } from '../../calendar/types';
 import type { CalendarEvent } from './types';
+import { buildDayGroups } from './AgendaView';
 import {
   formatEventDuration,
   layoutBackgroundIntervals,
@@ -215,4 +216,77 @@ describe('needsUnassignedColumn / formatEventDuration in a zone', () => {
       ),
     ).toBe('1d');
   });
+});
+
+describe('zone layouts skip events outside the view cheaply', () => {
+  // Growth, not wall-clock (see RichText fromHtml.test.ts): 4× the events must
+  // cost well under 16× the time. Best of 3 per size; a slow runner gets 30 s.
+  const SLOW_RUNNER_MS = 30_000;
+  const best = (f: () => unknown): number => {
+    let ms = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now();
+      f();
+      ms = Math.min(ms, performance.now() - t0);
+    }
+    return ms;
+  };
+  const scalesLinearly = (make: (n: number) => () => unknown) => {
+    make(2000)(); // warm-up (JIT)
+    const small = best(make(5000));
+    const large = best(make(20000));
+    expect(large / Math.max(small, 1)).toBeLessThan(8);
+  };
+
+  // 20 events in Dec 2026, the rest spread over 2020–2025 (outside the view).
+  const viewStart = Date.parse('2026-11-30T00:00:00Z');
+  const events = (n: number): CalendarEvent[] =>
+    Array.from({ length: n }, (_, i) => {
+      const t =
+        i < 20
+          ? viewStart + i * 3_600_000 * 30
+          : Date.parse('2020-01-01T00:00:00Z') + i * 9_000_000;
+      return {
+        id: `e${i}`,
+        title: 'e',
+        startsAt: new Date(t),
+        endsAt: new Date(t + 3_600_000),
+        allDay: i % 3 === 0,
+      };
+    });
+  const grid = days(london, '2026-11-30', 42);
+  const weeks = Array.from({ length: 6 }, (_, w) =>
+    grid.slice(w * 7, w * 7 + 7),
+  ) as unknown as Week[];
+
+  it(
+    'month layout',
+    () => {
+      scalesLinearly((n) => {
+        const evs = events(n);
+        return () => layoutEventsForMonth(evs, weeks, 3, london);
+      });
+      // Only the in-view events are normalized: zone `startOfDay` calls don't grow with n.
+      let calls = 0;
+      const counted: DateOps = { ...london, startOfDay: (d) => (calls++, london.startOfDay(d)) };
+      layoutEventsForMonth(events(20000), weeks, 3, counted);
+      expect(calls).toBeLessThan(200);
+    },
+    SLOW_RUNNER_MS,
+  );
+
+  it(
+    'agenda grouping',
+    () => {
+      scalesLinearly((n) => {
+        const evs = events(n);
+        return () => buildDayGroups(grid, evs, london);
+      });
+      let calls = 0;
+      const counted: DateOps = { ...london, startOfDay: (d) => (calls++, london.startOfDay(d)) };
+      buildDayGroups(grid, events(20000), counted);
+      expect(calls).toBeLessThan(200);
+    },
+    SLOW_RUNNER_MS,
+  );
 });

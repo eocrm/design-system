@@ -7,7 +7,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { formatDayLong, formatTime } from '../../calendar';
 import type { DateOps } from '../../calendar/dateOps';
 import type { Day } from '../../calendar/types';
-import { dayStartLookup, formatEventDuration } from './utils';
+import { dayStartLookup, formatEventDuration, overlapsRaw } from './utils';
 import { useCalendarDateOps } from './dateOpsContext';
 import type { CalendarDayAction, CalendarEvent, RenderEvent } from './types';
 import { resolveEventColor } from './eventColor';
@@ -184,8 +184,9 @@ function AgendaRowItem({
  * Group events by day across the agenda window. Multi-day events appear
  * under every day they span. Empty days are dropped. Within a day rows
  * are sorted: all-day first (by startsAt), then timed events by startsAt.
+ * Exported for the perf test only; not public API.
  */
-function buildDayGroups(
+export function buildDayGroups(
   days: readonly Day[],
   events: readonly CalendarEvent[],
   ops: DateOps,
@@ -204,21 +205,25 @@ function buildDayGroups(
     isAllDay: boolean;
     isMultiDay: boolean;
   }
-  const normalized: Normalized[] = events.map((ev) => {
-    const startDayMs = startOfDay(ev.startsAt).getTime();
-    const endDayMs = ev.endsAt ? startOfDay(ev.endsAt).getTime() : startDayMs;
-    const isAllDayProp = ev.allDay === true;
-    const isMultiDay = endDayMs > startDayMs;
-    // Multi-day events render with an "All day" gutter regardless of allDay
-    // flag — there's no single time that's meaningful across the span.
-    return {
-      event: ev,
-      startDayMs,
-      endDayMs,
-      isAllDay: isAllDayProp || isMultiDay,
-      isMultiDay,
-    };
-  });
+  const firstMs = days[0].date.getTime();
+  const lastMs = days[days.length - 1].date.getTime();
+  const normalized: Normalized[] = events
+    .filter((ev) => overlapsRaw(ev, firstMs, lastMs))
+    .map((ev) => {
+      const startDayMs = startOfDay(ev.startsAt).getTime();
+      const endDayMs = ev.endsAt ? startOfDay(ev.endsAt).getTime() : startDayMs;
+      const isAllDayProp = ev.allDay === true;
+      const isMultiDay = endDayMs > startDayMs;
+      // Multi-day events render with an "All day" gutter regardless of allDay
+      // flag — there's no single time that's meaningful across the span.
+      return {
+        event: ev,
+        startDayMs,
+        endDayMs,
+        isAllDay: isAllDayProp || isMultiDay,
+        isMultiDay,
+      };
+    });
 
   const groups: DayGroup[] = [];
   for (const day of days) {

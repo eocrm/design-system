@@ -112,6 +112,30 @@ describe('zoneOps(Asia/Kolkata)', () => {
   });
 });
 
+describe('zoneOps(Australia/Lord_Howe) — half-hour DST', () => {
+  // +10:30 standard, +11:00 summer; 2026 transitions 5 Apr 02:00 → 01:30 and 4 Oct 02:00 → 02:30.
+  const ops = zoneOps('Australia/Lord_Howe');
+  const wall = (month: number, day: number, hour: number, minute: number) =>
+    ops.fromWall({ year: 2026, month, day, hour, minute });
+
+  it('moves a time in the 30-minute gap forward by the gap (02:15 → 02:45)', () => {
+    const t = wall(9, 4, 2, 15);
+    expect(iso(t)).toBe('2026-10-03T15:45:00.000Z');
+    expect(ops.wall(t)).toMatchObject({ hour: 2, minute: 45 });
+  });
+
+  it('takes the earlier instant in the 30-minute overlap', () => {
+    expect(iso(wall(3, 5, 1, 45))).toBe('2026-04-04T14:45:00.000Z');
+  });
+
+  it('makes the spring-forward day 23.5h and the fall-back day 24.5h long', () => {
+    const oct = ops.fromDateKey('2026-10-04');
+    const apr = ops.fromDateKey('2026-04-05');
+    expect(ops.addDays(oct, 1).getTime() - oct.getTime()).toBe(23.5 * HOUR);
+    expect(ops.addDays(apr, 1).getTime() - apr.getTime()).toBe(24.5 * HOUR);
+  });
+});
+
 describe('zoneOps cache', () => {
   it('returns the same ops per zone', () => {
     expect(zoneOps('Europe/London')).toBe(zoneOps('Europe/London'));

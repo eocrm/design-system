@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Calendar,
+  Field,
   I18nProvider,
   Select,
   Stack,
@@ -458,22 +459,24 @@ const ZONE_OPTIONS = [
   { value: 'Asia/Kolkata', label: 'Asia/Kolkata' },
 ];
 
+// Timed events only: SAMPLE_EVENTS' all-day events are browser-local midnights,
+// which a zone west of the browser would draw a day early. Zone all-day events
+// must be zone-midnight instants.
+const TIMED_SAMPLE_EVENTS = SAMPLE_EVENTS.filter((e) => !e.allDay);
+
 function TimeZoneCalendarDemo() {
   const [zone, setZone] = useState('');
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return (
     <Stack gap="sm">
-      <Select
-        aria-label="Time zone"
-        options={ZONE_OPTIONS}
-        value={zone}
-        onChange={(v) => setZone(v as string)}
-      />
+      <Field label="Time zone">
+        <Select options={ZONE_OPTIONS} value={zone} onChange={(v) => setZone(v as string)} />
+      </Field>
       <Text>Browser zone: {browserZone}</Text>
       <Calendar
         defaultValue={TODAY}
         defaultView="week"
-        events={SAMPLE_EVENTS}
+        events={TIMED_SAMPLE_EVENTS}
         timeZone={zone || undefined}
       />
     </Stack>
@@ -490,25 +493,6 @@ export function CalendarDemo() {
       description="Month view with continuous event bars. Multi-day events span across days; week boundaries split into separate bars with flattened edges."
       files={getComponentFiles('Calendar')}
     >
-      <Example
-        title="Time zone"
-        description="timeZone draws the calendar in an IANA zone. Events are real instants, so the same booking moves across hour rows as the zone changes. Day-valued dates from callbacks are zone-midnight instants."
-        code={`import { useState } from 'react';
-import { Calendar, Select } from '@eocrm/design-system';
-
-export function Demo() {
-  const [displayZone, setDisplayZone] = useState('Europe/London');
-  return (
-    <>
-      <Select options={ZONE_OPTIONS} value={displayZone} onChange={(v) => setDisplayZone(v as string)} />
-      <Calendar defaultView="week" events={events} timeZone={displayZone} />
-    </>
-  );
-}`}
-      >
-        <TimeZoneCalendarDemo />
-      </Example>
-
       <Example
         title="Default (empty)"
         description="Bare shell with prev/next/today navigation. No events yet."
@@ -539,6 +523,44 @@ export function Demo() {
 }`}
       >
         <Calendar defaultValue={TODAY} events={SAMPLE_EVENTS} />
+      </Example>
+
+      <Example
+        title="Time zone"
+        description="timeZone draws the calendar in an IANA zone. Events are real instants, so the same booking moves across hour rows as the zone changes. Day-valued dates from callbacks are zone-midnight instants, and all-day events must be zone midnights too (this example shows timed events only)."
+        code={`import { useState } from 'react';
+import { Calendar, Field, Select, Stack, type CalendarEvent } from '@eocrm/design-system';
+
+const ZONE_OPTIONS = [
+  { value: 'Europe/London', label: 'Europe/London' },
+  { value: 'America/New_York', label: 'America/New_York' },
+  { value: 'Asia/Kolkata', label: 'Asia/Kolkata' },
+];
+
+// Real instants. All-day events would need zone-midnight instants for the display zone.
+const events: CalendarEvent[] = [
+  { id: '1', title: 'Team standup', startsAt: new Date('2026-12-04T09:30:00Z'), endsAt: new Date('2026-12-04T10:00:00Z') },
+  { id: '2', title: 'Customer call', startsAt: new Date('2026-12-04T16:00:00Z'), endsAt: new Date('2026-12-04T17:00:00Z') },
+];
+
+export function Demo() {
+  const [displayZone, setDisplayZone] = useState('Europe/London');
+  return (
+    <Stack gap="sm">
+      <Field label="Time zone">
+        <Select options={ZONE_OPTIONS} value={displayZone} onChange={(v) => setDisplayZone(v as string)} />
+      </Field>
+      <Calendar
+        defaultValue={new Date('2026-12-04T12:00:00Z')}
+        defaultView="week"
+        events={events}
+        timeZone={displayZone}
+      />
+    </Stack>
+  );
+}`}
+      >
+        <TimeZoneCalendarDemo />
       </Example>
 
       <Example

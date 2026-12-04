@@ -175,7 +175,7 @@ Each `<Name>` below is documented in `docs/components/<Name>.md`.
 - `Pagination` — numbered nav with windowing
 - `CursorPagination` — prev / next for streams without total
 - `LocaleProvider` — locale Context
-- `Calendar` — month / week / day / agenda views
+- `Calendar` — month / week / day / agenda views (optional `timeZone`)
 - `DatePicker` — single-date input + popover
 - `DateRangePicker` — date-range input + two-month popover
 - `RelativeDateInput` — editor for a relative date / date-range expression string (`today+7d`, `last:30d`)
@@ -184,7 +184,7 @@ Each `<Name>` below is documented in `docs/components/<Name>.md`.
 - `DateStrip` — week of selectable day tiles
 - `SlotGrid` — grouped time-slot tiles
 - `TimeField` — standalone time-of-day input
-- `useMonth` — `useMonth`, `useWeek`, `useDay`, `useAgenda`
+- `useMonth` — `useMonth`, `useWeek`, `useDay`, `useAgenda` (optional `timeZone`; exported date-math helpers are browser-zone only)
 - `useBelowBreakpoint` — viewport breakpoint hook
 - `VisuallyHidden` — content for assistive tech only
 - `LiveRegion` — announcement region for consumer-level outcomes

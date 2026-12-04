@@ -62,6 +62,18 @@ function normalize(event: CalendarEvent, startOfDay: (d: Date) => Date): Normali
 }
 
 /**
+ * Cheap raw-instant prefilter before day normalization: false only for events
+ * that cannot touch the days from `firstDayMs` to `lastDayMs` (both midnights,
+ * last inclusive) on any clock. The slack covers a 25-hour last day and any
+ * swapped `startsAt`/`endsAt`; the exact day test still runs afterwards.
+ */
+export function overlapsRaw(ev: CalendarEvent, firstDayMs: number, lastDayMs: number): boolean {
+  const a = ev.startsAt.getTime();
+  const b = (ev.endsAt ?? ev.startsAt).getTime();
+  return Math.max(a, b) >= firstDayMs - MS_PER_DAY && Math.min(a, b) <= lastDayMs + 2 * MS_PER_DAY;
+}
+
+/**
  * Convert a flat events list into placed bars on a month grid.
  *
  * - Multi-day events are sliced at week boundaries — they appear as multiple
@@ -92,6 +104,7 @@ export function layoutEventsForMonth(
     weeks.flatMap((w) => w.map((d) => d.date)),
   );
   const normalized = events
+    .filter((ev) => overlapsRaw(ev, gridStart.getTime(), gridEnd.getTime()))
     .map((ev) => normalize(ev, startOfDay))
     .filter((n) => n.end.getTime() >= gridStart.getTime() && n.start.getTime() <= gridEnd.getTime())
     .sort((a, b) => {
@@ -534,17 +547,22 @@ export function needsUnassignedColumn(
   resourceIds: ReadonlySet<string>,
   ops: DateOps = localOps,
 ): boolean {
-  const dayStartMs = ops.startOfDay(date).getTime();
+  const dayStart = ops.startOfDay(date);
+  const dayStartMs = dayStart.getTime();
+  // Next midnight, not `+ 86_400_000` — a DST day is 23 or 25 hours. An instant
+  // is on this day exactly when dayStartMs <= t < dayEndMs, so no per-event
+  // `startOfDay` (~5 `Intl` calls each on a zone) is needed.
+  const dayEndMs = ops.startOfDay(ops.addDays(dayStart, 1)).getTime();
   for (const ev of events) {
+    const startMs = ev.startsAt.getTime();
     // Timed events are matched on their START day — the same rule
     // `findColumnIndex` places them by. Using instant-overlap here instead
     // would add an empty "Unassigned" column for a 23:00→01:00 event that the
     // placement pass then drops.
     const occupiesDay =
       ev.allDay === true
-        ? ops.startOfDay(ev.endsAt ?? ev.startsAt).getTime() >= dayStartMs &&
-          ops.startOfDay(ev.startsAt).getTime() <= dayStartMs
-        : ops.startOfDay(ev.startsAt).getTime() === dayStartMs;
+        ? (ev.endsAt ?? ev.startsAt).getTime() >= dayStartMs && startMs < dayEndMs
+        : startMs >= dayStartMs && startMs < dayEndMs;
     if (!occupiesDay) continue;
     if (ev.resourceId !== undefined) {
       if (!resourceIds.has(ev.resourceId)) return true;

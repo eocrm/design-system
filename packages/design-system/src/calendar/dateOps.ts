@@ -216,19 +216,20 @@ export function zoneOps(timeZone: string): DateOps {
   return ops;
 }
 
-const reportedInvalidZones = new Set<string>();
+/** Zone strings already known to be invalid, so the fallback isn't rebuilt (and caught) per call. */
+const invalidZones = new Set<string>();
 
 /**
  * Ops for an optional zone: `undefined` → `localOps`. An unknown zone falls
  * back to `localOps` and logs a dev-mode `console.error` once per zone string.
  */
 export function getDateOps(timeZone?: string): DateOps {
-  if (timeZone === undefined) return localOps;
+  if (timeZone === undefined || invalidZones.has(timeZone)) return localOps;
   try {
     return zoneOps(timeZone);
   } catch {
-    if (process.env.NODE_ENV !== 'production' && !reportedInvalidZones.has(timeZone)) {
-      reportedInvalidZones.add(timeZone);
+    invalidZones.add(timeZone);
+    if (process.env.NODE_ENV !== 'production') {
       console.error(
         `Calendar: unknown timeZone "${timeZone}"; falling back to the browser time zone.`,
       );
