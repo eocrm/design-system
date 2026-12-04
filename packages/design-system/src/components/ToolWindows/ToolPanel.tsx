@@ -1,0 +1,81 @@
+import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+import clsx from 'clsx';
+import { Minus } from 'lucide-react';
+import { useTranslation } from '../../i18n/useTranslation';
+import { overlayStack } from '../_internal/overlay';
+import { Button } from '../Button';
+import { areaOf } from './layout';
+import type { ToolWindow } from './ToolWindows';
+import styles from './ToolWindows.module.scss';
+
+interface ToolPanelProps {
+  tool: ToolWindow;
+  open: boolean;
+  ids: { panel: string; title: string };
+  onHide: () => void;
+  /** Escape inside the panel (not already handled by an inner control or overlay). */
+  onEscape: () => void;
+  /** The panel is being removed while focus is inside it. */
+  onUnmountWithFocus: () => void;
+}
+
+/** A tool's panel: header (title, actions, Hide) and scrolling body. Internal to ToolWindows. */
+export function ToolPanel({
+  tool,
+  open,
+  ids,
+  onHide,
+  onEscape,
+  onUnmountWithFocus,
+}: ToolPanelProps) {
+  const t = useTranslation();
+  const sectionRef = useRef<HTMLElement>(null);
+  const unmountRef = useRef(onUnmountWithFocus);
+  unmountRef.current = onUnmountWithFocus;
+
+  // Layout cleanup runs while the section is still attached, so focus can be checked.
+  useLayoutEffect(() => {
+    const section = sectionRef.current;
+    return () => {
+      if (section?.contains(document.activeElement)) unmountRef.current();
+    };
+  }, []);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    // Escape bubbling through a portal (an overlay opened from the panel) is the overlay's.
+    if (!e.currentTarget.contains(e.target as Node)) return;
+    if (overlayStack.hasOpenFloating() || overlayStack.wasEscapeConsumed(e.nativeEvent)) return;
+    e.preventDefault();
+    onEscape();
+  };
+
+  return (
+    <section
+      ref={sectionRef}
+      id={ids.panel}
+      aria-labelledby={ids.title}
+      tabIndex={-1}
+      hidden={!open}
+      className={clsx(styles.panel, styles[areaOf(tool)])}
+      onKeyDown={onKeyDown}
+    >
+      <div className={styles.header}>
+        <span id={ids.title} className={styles.title}>
+          {tool.label}
+        </span>
+        {tool.actions != null && <div className={styles.actions}>{tool.actions}</div>}
+        <Button
+          variant="ghost"
+          size="xs"
+          iconOnly
+          aria-label={t('toolWindows.hide')}
+          onClick={onHide}
+        >
+          <Minus size={16} aria-hidden="true" />
+        </Button>
+      </div>
+      <div className={styles.body}>{tool.content}</div>
+    </section>
+  );
+}

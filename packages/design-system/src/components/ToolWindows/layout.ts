@@ -1,10 +1,20 @@
+/**
+ * Where a tool's panel opens: `start` / `end` side panels (top group of that
+ * side's strip) or `bottomStart` / `bottomEnd` under main (bottom group).
+ */
 export type ToolWindowArea = 'start' | 'end' | 'bottomStart' | 'bottomEnd';
+/** Panel sizes of a ToolWindows frame. */
 export interface ToolWindowSizes {
+  /** Start side panel width, px. */
   start: number;
+  /** End side panel width, px. */
   end: number;
+  /** Bottom area height, px. */
   bottom: number;
+  /** `bottomStart`'s share (0..1) of the bottom area when both bottom panels are open. */
   bottomSplit: number;
 }
+/** Open tool id per area (`null` = that area is closed). */
 export type ToolWindowsOpen = Record<ToolWindowArea, string | null>;
 export interface Range {
   min: number;

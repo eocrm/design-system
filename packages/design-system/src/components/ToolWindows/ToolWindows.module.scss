@@ -1,0 +1,213 @@
+@use '../../styles/mixins' as *;
+@use './ToolWindows.tokens';
+
+// Layout frame (documented exception, like Split / AppLayout): it owns its
+// internal grid and fills a parent that has a height.
+//   [strip] [start panel] [main]   [end panel] [strip]
+//   [strip] [bottom ............................] [strip]
+// A panel track is `auto` (0 with its panels hidden) until its area opens; the
+// open size comes from the --tool-windows-* sizes set inline on the root.
+.root {
+  display: grid;
+  height: 100%;
+  min-height: 0;
+  grid-template-columns:
+    auto var(--tool-windows-start-track, auto) minmax(0, 1fr)
+    var(--tool-windows-end-track, auto) auto;
+  grid-template-rows: minmax(0, 1fr) var(--tool-windows-bottom-track, auto);
+  grid-template-areas:
+    'stripStart start main end stripEnd'
+    'stripStart bottom bottom bottom stripEnd';
+  background: var(--tool-windows-panel-bg);
+}
+
+.startOpen {
+  --tool-windows-start-track: var(--tool-windows-start);
+}
+
+.endOpen {
+  --tool-windows-end-track: var(--tool-windows-end);
+}
+
+.bottomOpen {
+  --tool-windows-bottom-track: var(--tool-windows-bottom);
+}
+
+// The consumer's content decides how main scrolls.
+.main {
+  grid-area: main;
+  min-width: 0;
+  min-height: 0;
+}
+
+// ---- Strips -------------------------------------------------------------
+
+.strip {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'top' '.' 'bottom';
+  width: var(--tool-windows-strip-width);
+  min-height: 0;
+  padding: var(--tool-windows-strip-padding);
+  overflow-y: auto;
+  background: var(--tool-windows-strip-bg);
+}
+
+.stripStart {
+  grid-area: stripStart;
+  border-inline-end: var(--border-width) solid var(--tool-windows-border-color);
+}
+
+.stripEnd {
+  grid-area: stripEnd;
+  border-inline-start: var(--border-width) solid var(--tool-windows-border-color);
+}
+
+.groupTop,
+.groupBottom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tool-windows-strip-gap);
+}
+
+.groupTop {
+  grid-area: top;
+}
+
+.groupBottom {
+  grid-area: bottom;
+}
+
+// Divider only when both groups render.
+.groupTop ~ .groupBottom {
+  padding-block-start: var(--tool-windows-strip-gap);
+  border-block-start: var(--border-width) solid var(--tool-windows-border-color);
+}
+
+.toolButton {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--tool-windows-button-gap);
+  width: 100%;
+  padding-block: var(--tool-windows-button-padding-y);
+  padding-inline: 0;
+  border: none;
+  border-radius: var(--tool-windows-button-radius);
+  background: transparent;
+  color: var(--tool-windows-button-fg);
+  font: inherit;
+  font-size: var(--tool-windows-button-font-size);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--tool-windows-button-bg-hover);
+    color: var(--tool-windows-button-fg-hover);
+  }
+
+  // Inset: the strip scrolls, so an outset ring would be clipped.
+  &:focus-visible {
+    @include focus-ring(var(--tool-windows-ring), $offset: calc(-1 * var(--ring-offset)));
+  }
+}
+
+.selected,
+.selected:hover {
+  background: var(--tool-windows-button-bg-selected);
+  color: var(--tool-windows-button-fg-selected);
+}
+
+.toolIcon {
+  display: inline-flex;
+}
+
+.toolLabel {
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+}
+
+// ---- Panels -------------------------------------------------------------
+
+.panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--tool-windows-panel-bg);
+
+  &[hidden] {
+    display: none;
+  }
+
+  &:focus-visible {
+    @include focus-ring(var(--tool-windows-ring), $offset: calc(-1 * var(--ring-offset)));
+  }
+}
+
+.start {
+  grid-area: start;
+  border-inline-end: var(--border-width) solid var(--tool-windows-border-color);
+}
+
+.end {
+  grid-area: end;
+  border-inline-start: var(--border-width) solid var(--tool-windows-border-color);
+}
+
+// Bottom area: the open bottom panels side by side (one open = full width).
+.bottom {
+  display: grid;
+  grid-area: bottom;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  border-block-start: var(--border-width) solid var(--tool-windows-border-color);
+}
+
+.bottomSplit {
+  grid-template-columns:
+    minmax(0, calc(var(--tool-windows-bottom-split) * 100%))
+    minmax(0, 1fr);
+}
+
+.bottomSplit > .bottomEnd {
+  border-inline-start: var(--border-width) solid var(--tool-windows-border-color);
+}
+
+.bottomStart,
+.bottomEnd {
+  min-width: 0;
+}
+
+.header {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-columns: auto;
+  align-items: center;
+  gap: var(--tool-windows-header-gap);
+  padding-block: var(--tool-windows-header-padding-y);
+  padding-inline: var(--tool-windows-header-padding-x);
+  border-block-end: var(--border-width) solid var(--tool-windows-border-color);
+}
+
+.title {
+  overflow: hidden;
+  font-size: var(--tool-windows-title-font-size);
+  font-weight: var(--tool-windows-title-font-weight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--tool-windows-header-gap);
+}
+
+.body {
+  min-height: 0;
+  overflow: auto;
+}

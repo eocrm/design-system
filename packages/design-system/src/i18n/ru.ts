@@ -621,6 +621,13 @@ export const ru: Messages = {
     searchResults: ({ count }) =>
       `${count as number} ${ruPlural(count as number, ['результат', 'результата', 'результатов'])}`,
   },
+  toolWindows: {
+    startStrip: 'Панели инструментов в начале',
+    endStrip: 'Панели инструментов в конце',
+    hide: 'Скрыть',
+    resize: 'Изменить размер',
+    resizeSplit: 'Изменить размер нижних панелей',
+  },
   field: {
     optional: '(необязательно)',
   },
