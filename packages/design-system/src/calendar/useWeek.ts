@@ -48,12 +48,13 @@ export function useWeek(anchor: Date, options: UseWeekOptions = {}): WeekResult 
     const days: Day[] = [];
     for (let i = 0; i < 7; i++) {
       const date = ops.addDays(start, i);
+      const { day, weekday } = ops.wall(date);
       days.push({
         date,
-        dayOfMonth: ops.wall(date).day,
+        dayOfMonth: day,
         isCurrentMonth: ops.isSameMonth(date, anchor),
         isToday: ops.isSameDay(date, now),
-        isWeekend: (weekendDays as readonly number[]).includes(ops.wall(date).weekday),
+        isWeekend: (weekendDays as readonly number[]).includes(weekday),
         weekday: i,
         key: ops.toDateKey(date),
       });

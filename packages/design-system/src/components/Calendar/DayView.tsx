@@ -4,6 +4,7 @@ import { useLocale } from '../../i18n/useLocale';
 import { useTranslation } from '../../i18n/useTranslation';
 import { AllDayBand } from './AllDayBand';
 import { Cluster } from '../Cluster';
+import { useCalendarDateOps } from './dateOpsContext';
 import { DayActionButton } from './DayActionButton';
 import { HourGrid, HOUR_GUTTER_WIDTH, type HourGridColumn } from './HourGrid';
 import { layoutBackgroundIntervals, layoutEventsForHourGrid, needsUnassignedColumn } from './utils';
@@ -86,7 +87,8 @@ export function DayView({
   const contextLocale = useLocale();
   const locale = localeOverride ?? contextLocale;
   const t = useTranslation();
-  const day = useDay(cursor, { locale });
+  const ops = useCalendarDateOps();
+  const day = useDay(cursor, { locale, timeZone: ops.timeZone });
   const unassignedLabel = t('calendar.unassigned');
 
   const { columns, headers } = useMemo(() => {
@@ -107,7 +109,7 @@ export function DayView({
     // Only rendered when something actually needs it — see
     // `needsUnassignedColumn`.
     const ids = new Set(resources.map((r) => r.id));
-    if (needsUnassignedColumn(events, date, ids)) {
+    if (needsUnassignedColumn(events, date, ids, ops)) {
       cols.push({
         date,
         key: `${day.day.key}-unassigned`,
@@ -117,7 +119,7 @@ export function DayView({
       labels.push(<span key="__unassigned">{unassignedLabel}</span>);
     }
     return { columns: cols, headers: labels };
-  }, [day.day.date, day.day.key, day.day.isWeekend, events, resources, unassignedLabel]);
+  }, [day.day.date, day.day.key, day.day.isWeekend, events, resources, unassignedLabel, ops]);
 
   // Built outside the memo so an inline `dayAction` object doesn't re-run the
   // event layout on every render. Resource columns get no action.
@@ -131,13 +133,13 @@ export function DayView({
   const columnHeaderLabelIds = headers ? undefined : [headerLabelId];
 
   const layout = useMemo(
-    () => layoutEventsForHourGrid(events, columns, hourRange),
-    [events, columns, hourRange],
+    () => layoutEventsForHourGrid(events, columns, hourRange, ops),
+    [events, columns, hourRange, ops],
   );
 
   const backgroundBlocks = useMemo(
-    () => layoutBackgroundIntervals(backgroundIntervals ?? [], columns, hourRange),
-    [backgroundIntervals, columns, hourRange],
+    () => layoutBackgroundIntervals(backgroundIntervals ?? [], columns, hourRange, ops),
+    [backgroundIntervals, columns, hourRange, ops],
   );
 
   return (

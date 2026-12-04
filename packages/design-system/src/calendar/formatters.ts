@@ -5,8 +5,11 @@ const cache = new Map<string, Intl.DateTimeFormat>();
 function getFormatter(
   locale: string,
   options: Intl.DateTimeFormatOptions,
-  timeZone?: string,
+  requestedZone?: string,
 ): Intl.DateTimeFormat {
+  // An unknown zone falls back to the browser zone (with getDateOps' one-time
+  // dev error) instead of letting Intl throw RangeError.
+  const timeZone = getDateOps(requestedZone).timeZone;
   const key = `${locale}|${timeZone ?? ''}|${JSON.stringify(options)}`;
   let f = cache.get(key);
   if (!f) {

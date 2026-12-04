@@ -1,4 +1,4 @@
-import { addDays, startOfDay, toDateKey } from '../../calendar/dateMath';
+import { localOps, type DateOps } from '../../calendar/dateOps';
 import type { Week } from '../../calendar/types';
 import type {
   AllDayBar,
@@ -13,17 +13,45 @@ import type {
 
 const MS_PER_DAY = 86_400_000;
 
+/**
+ * `ops.startOfDay`, answered by lookup for instants inside the contiguous run
+ * of `days` (a view's own dates) so a zone layout doesn't pay ~5 `Intl` calls
+ * per event per render. Anything outside the run, and every local-time call,
+ * goes straight to `ops.startOfDay`.
+ */
+export function dayStartLookup(ops: DateOps, days: readonly Date[]): (d: Date) => Date {
+  if (ops.timeZone === undefined || days.length === 0) return ops.startOfDay;
+  const starts: number[] = [];
+  for (const day of days) {
+    const ms = ops.startOfDay(day).getTime();
+    if (starts.length === 0 || starts[starts.length - 1] !== ms) starts.push(ms);
+  }
+  const endMs = ops.startOfDay(ops.addDays(new Date(starts[starts.length - 1]), 1)).getTime();
+  return (d) => {
+    const t = d.getTime();
+    if (t < starts[0] || t >= endMs) return ops.startOfDay(d);
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= t) lo = mid;
+      else hi = mid - 1;
+    }
+    return new Date(starts[lo]);
+  };
+}
+
 interface NormalizedEvent {
   event: CalendarEvent;
-  /** Local midnight of the first day. */
+  /** Midnight (local, or zone) of the first day. */
   start: Date;
-  /** Local midnight of the last day (inclusive). */
+  /** Midnight (local, or zone) of the last day (inclusive). */
   end: Date;
   /** Day-count duration (end - start). 0 for single-day. */
   duration: number;
 }
 
-function normalize(event: CalendarEvent): NormalizedEvent {
+function normalize(event: CalendarEvent, startOfDay: (d: Date) => Date): NormalizedEvent {
   let start = startOfDay(event.startsAt);
   let end = startOfDay(event.endsAt ?? event.startsAt);
   if (end.getTime() < start.getTime()) {
@@ -44,11 +72,13 @@ function normalize(event: CalendarEvent): NormalizedEvent {
  *   already-placed segment in the same week.
  * - Bars in lanes >= `maxLanes` are dropped from `bars` and contribute to
  *   `hiddenCounts` for every day they cover.
+ * - Days are read on `ops`'s clock (default: the browser zone).
  */
 export function layoutEventsForMonth(
   events: readonly CalendarEvent[],
   weeks: readonly Week[],
   maxLanes: number,
+  ops: DateOps = localOps,
 ): MonthLayout {
   if (events.length === 0 || weeks.length === 0) {
     return { bars: [], hiddenCounts: new Map() };
@@ -57,8 +87,12 @@ export function layoutEventsForMonth(
   const gridStart = weeks[0][0].date;
   const gridEnd = weeks[weeks.length - 1][6].date;
 
+  const startOfDay = dayStartLookup(
+    ops,
+    weeks.flatMap((w) => w.map((d) => d.date)),
+  );
   const normalized = events
-    .map(normalize)
+    .map((ev) => normalize(ev, startOfDay))
     .filter((n) => n.end.getTime() >= gridStart.getTime() && n.start.getTime() <= gridEnd.getTime())
     .sort((a, b) => {
       const startDiff = a.start.getTime() - b.start.getTime();
@@ -129,7 +163,7 @@ export function layoutEventsForMonth(
       } else {
         for (let col = seg.startCol; col <= seg.endCol; col++) {
           const date = week[col - 1].date;
-          const key = toDateKey(date);
+          const key = ops.toDateKey(date);
           hiddenCounts.set(key, (hiddenCounts.get(key) ?? 0) + 1);
         }
       }
@@ -174,16 +208,17 @@ export function isResourceGrid(columns: readonly HourGridColumnRef[]): boolean {
  */
 function findColumnIndex(
   columns: readonly HourGridColumnRef[],
+  columnDayMs: readonly number[],
   eventStartDayMs: number,
   resourceId: string | undefined,
   resourceMode: boolean,
 ): number {
-  const onDay = (c: HourGridColumnRef) => startOfDay(c.date).getTime() === eventStartDayMs;
-  if (!resourceMode) return columns.findIndex(onDay);
+  const onDay = (i: number) => columnDayMs[i] === eventStartDayMs;
+  if (!resourceMode) return columns.findIndex((_, i) => onDay(i));
   const wanted = resourceId ?? null;
-  const exact = columns.findIndex((c) => onDay(c) && c.resourceId === wanted);
+  const exact = columns.findIndex((c, i) => onDay(i) && c.resourceId === wanted);
   if (exact !== -1) return exact;
-  return columns.findIndex((c) => onDay(c) && c.resourceId === null);
+  return columns.findIndex((c, i) => onDay(i) && c.resourceId === null);
 }
 
 interface NormalizedTimed {
@@ -205,19 +240,31 @@ interface NormalizedTimed {
  * - Events outside the day range are dropped; events partially outside the
  *   hour range keep their natural `startMinutes`/`endMinutes` (may be
  *   negative or past the range) so the renderer can clip visually.
+ * - Days and minutes are read on `ops`'s wall clock (default: the browser
+ *   zone). Minutes are wall-clock readings, not time elapsed since the day
+ *   began: a DST day keeps its 24 rows, and on a day whose 00:00 doesn't
+ *   exist an event at 01:00 still sits on the 01:00 row.
  */
 export function layoutEventsForHourGrid(
   events: readonly CalendarEvent[],
   days: readonly HourGridColumnRef[],
   hourRange: readonly [number, number],
+  ops: DateOps = localOps,
 ): HourGridLayout {
   if (events.length === 0 || days.length === 0) {
     return { timedBlocks: [], allDayBars: [] };
   }
 
   const resourceMode = isResourceGrid(days);
-  const viewStart = startOfDay(days[0].date).getTime();
-  const viewEnd = startOfDay(days[days.length - 1].date).getTime() + MS_PER_DAY;
+  const startOfDay = dayStartLookup(
+    ops,
+    days.map((d) => d.date),
+  );
+  const columnDayMs = days.map((d) => startOfDay(d.date).getTime());
+  const viewStart = columnDayMs[0];
+  // Next midnight after the last column, not `+ 86_400_000`: a DST day is 23 or 25 hours.
+  const lastDay = new Date(columnDayMs[columnDayMs.length - 1]);
+  const viewEnd = ops.startOfDay(ops.addDays(lastDay, 1)).getTime();
   const baseHourMinutes = hourRange[0] * 60;
 
   const timedNormalized: NormalizedTimed[] = [];
@@ -232,13 +279,13 @@ export function layoutEventsForHourGrid(
       continue;
     }
     const eventStartDay = startOfDay(start).getTime();
-    const dayIndex = findColumnIndex(days, eventStartDay, ev.resourceId, resourceMode);
+    const dayIndex = findColumnIndex(days, columnDayMs, eventStartDay, ev.resourceId, resourceMode);
     if (dayIndex === -1) continue;
-    const startMinutes = start.getHours() * 60 + start.getMinutes() - baseHourMinutes;
+    const startMinutes = ops.minutesIntoDay(start) - baseHourMinutes;
     // If the event ends on a later day, clamp to end-of-day so the block extends
     // to the bottom of the visible column rather than collapsing to negative height.
     const endsOnSameDay = startOfDay(end).getTime() === eventStartDay;
-    const rawEndMinutes = end.getHours() * 60 + end.getMinutes() - baseHourMinutes;
+    const rawEndMinutes = ops.minutesIntoDay(end) - baseHourMinutes;
     const endMinutes = endsOnSameDay ? rawEndMinutes : 24 * 60 - baseHourMinutes;
     timedNormalized.push({ event: ev, dayIndex, startMinutes, endMinutes });
   }
@@ -299,19 +346,21 @@ export function layoutEventsForHourGrid(
     }
   }
 
-  const allDayBars = layoutAllDayBars(allDayInput, days, resourceMode);
+  const allDayBars = layoutAllDayBars(allDayInput, columnDayMs, startOfDay, resourceMode, days);
   return { timedBlocks, allDayBars };
 }
 
 function layoutAllDayBars(
   events: readonly CalendarEvent[],
+  columnDayMs: readonly number[],
+  startOfDay: (d: Date) => Date,
+  resourceMode: boolean,
   days: readonly HourGridColumnRef[],
-  resourceMode = false,
 ): readonly AllDayBar[] {
   if (events.length === 0) return [];
-  if (resourceMode) return layoutAllDayBarsByResource(events, days);
-  const viewStartMs = startOfDay(days[0].date).getTime();
-  const viewEndMs = startOfDay(days[days.length - 1].date).getTime();
+  if (resourceMode) return layoutAllDayBarsByResource(events, days, columnDayMs[0], startOfDay);
+  const viewStartMs = columnDayMs[0];
+  const viewEndMs = columnDayMs[columnDayMs.length - 1];
 
   interface NormalizedAllDay {
     event: CalendarEvent;
@@ -381,8 +430,9 @@ function layoutAllDayBars(
 function layoutAllDayBarsByResource(
   events: readonly CalendarEvent[],
   columns: readonly HourGridColumnRef[],
+  dayStartMs: number,
+  startOfDay: (d: Date) => Date,
 ): readonly AllDayBar[] {
-  const dayStartMs = startOfDay(columns[0].date).getTime();
   const unassignedCol = columns.findIndex((c) => c.resourceId === null);
 
   interface Placed {
@@ -475,12 +525,16 @@ function layoutAllDayBarsByResource(
  *
  * The column is conditional on purpose: an always-present empty lane is
  * noise in the common case where every booking has a resource.
+ *
+ * Days are read on `ops`'s clock (default: the browser zone).
  */
 export function needsUnassignedColumn(
   events: readonly CalendarEvent[],
   date: Date,
   resourceIds: ReadonlySet<string>,
+  ops: DateOps = localOps,
 ): boolean {
+  const startOfDay = dayStartLookup(ops, [date]);
   const dayStartMs = startOfDay(date).getTime();
   for (const ev of events) {
     // Timed events are matched on their START day — the same rule
@@ -518,11 +572,14 @@ export function needsUnassignedColumn(
  * Intervals are laid out independently of the events and of each other: they
  * take no part in the collision cascade, and overlapping intervals simply
  * paint over one another in array order.
+ *
+ * Days and minutes are read on `ops`'s wall clock (default: the browser zone).
  */
 export function layoutBackgroundIntervals(
   intervals: readonly CalendarBackgroundInterval[],
   columns: readonly HourGridColumnRef[],
   hourRange: readonly [number, number],
+  ops: DateOps = localOps,
 ): readonly BackgroundBlock[] {
   if (intervals.length === 0 || columns.length === 0) return [];
 
@@ -535,10 +592,10 @@ export function layoutBackgroundIntervals(
 
   for (let c = 0; c < columns.length; c++) {
     const column = columns[c];
-    const dayStart = startOfDay(column.date);
+    const dayStart = ops.startOfDay(column.date);
     const dayStartMs = dayStart.getTime();
-    // Next local midnight, not `+ 86_400_000` — a DST day is 23 or 25 hours.
-    const dayEndMs = startOfDay(addDays(dayStart, 1)).getTime();
+    // Next midnight, not `+ 86_400_000` — a DST day is 23 or 25 hours.
+    const dayEndMs = ops.startOfDay(ops.addDays(dayStart, 1)).getTime();
 
     for (let i = 0; i < intervals.length; i++) {
       const interval = intervals[i];
@@ -559,8 +616,8 @@ export function layoutBackgroundIntervals(
 
       // Wall-clock minutes (matching how timed events are placed), with the
       // day's own end pinned to 24:00 rather than read back as 00:00.
-      const startOfDayMinutes = minutesIntoDay(clippedStartMs, dayEndMs);
-      const endOfDayMinutes = minutesIntoDay(clippedEndMs, dayEndMs);
+      const startOfDayMinutes = wallMinutes(ops, clippedStartMs, dayEndMs);
+      const endOfDayMinutes = wallMinutes(ops, clippedEndMs, dayEndMs);
 
       const startMinutes = Math.max(0, startOfDayMinutes - baseMinutes);
       const endMinutes = Math.min(visibleMinutes, endOfDayMinutes - baseMinutes);
@@ -579,11 +636,9 @@ export function layoutBackgroundIntervals(
   return blocks;
 }
 
-/** Wall-clock minutes since local midnight, with the next midnight read as 24:00. */
-function minutesIntoDay(ms: number, dayEndMs: number): number {
-  if (ms === dayEndMs) return 24 * 60;
-  const d = new Date(ms);
-  return d.getHours() * 60 + d.getMinutes();
+/** Wall-clock minutes on `ops`'s clock, with the next midnight read as 24:00. */
+function wallMinutes(ops: DateOps, ms: number, dayEndMs: number): number {
+  return ms === dayEndMs ? 24 * 60 : ops.minutesIntoDay(new Date(ms));
 }
 
 /**
@@ -594,16 +649,18 @@ function minutesIntoDay(ms: number, dayEndMs: number): number {
  * day — so an event from `May 11` to `May 27` reads as `17d`, matching the
  * visual span of the bar across the calendar grid (the user sees 17 days
  * highlighted). Otherwise (timed events), it's a raw `end - start` diff:
- * `9:00 → 9:30` reads as `30m`.
+ * `9:00 → 9:30` reads as `30m`. All-day days are counted on `ops`'s clock
+ * (default: the browser zone).
  */
 export function formatEventDuration(
   startsAt: Date,
   endsAt: Date | undefined,
   allDay = false,
+  ops: DateOps = localOps,
 ): string {
   if (allDay) {
-    const startDayMs = startOfDay(startsAt).getTime();
-    const endDayMs = startOfDay(endsAt ?? startsAt).getTime();
+    const startDayMs = ops.startOfDay(startsAt).getTime();
+    const endDayMs = ops.startOfDay(endsAt ?? startsAt).getTime();
     const dayDiff = Math.round((endDayMs - startDayMs) / 86_400_000);
     const days = Math.max(1, dayDiff + 1);
     return `${days}d`;

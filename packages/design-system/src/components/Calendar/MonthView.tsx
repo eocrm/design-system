@@ -8,24 +8,20 @@ import {
 } from 'react';
 import clsx from 'clsx';
 import type { Day, MonthGrid } from '../../calendar/types';
-import { addDays, addMonths, isSameDay, startOfWeek } from '../../calendar/dateMath';
+import type { DateOps } from '../../calendar/dateOps';
 import { useTranslation } from '../../i18n/useTranslation';
 import type { CalendarDayAction, CalendarEvent, EventBar, RenderEvent } from './types';
 import { layoutEventsForMonth } from './utils';
 import { DayCell } from './DayCell';
+import { useCalendarDateOps } from './dateOpsContext';
 import { EventChip } from './EventChip';
 import styles from './MonthView.module.scss';
 
 /** Picks the initial (or re-derived) focused cell key for a given grid + cursor. */
-function pickInitialFocusKey(grid: MonthGrid, cursor: Date): string {
+function pickInitialFocusKey(grid: MonthGrid, cursor: Date, ops: DateOps): string {
   const allDays = grid.weeks.flat();
   // Prefer the cursor's own day if it's in the grid and in the current month.
-  const cursorDay = allDays.find(
-    (d) =>
-      d.date.getFullYear() === cursor.getFullYear() &&
-      d.date.getMonth() === cursor.getMonth() &&
-      d.date.getDate() === cursor.getDate(),
-  );
+  const cursorDay = allDays.find((d) => ops.isSameDay(d.date, cursor));
   if (cursorDay) return cursorDay.key;
   const today = allDays.find((d) => d.isToday && d.isCurrentMonth);
   const first = allDays.find((d) => d.isCurrentMonth);
@@ -93,12 +89,15 @@ export function MonthView({
 }: MonthViewProps) {
   const t = useTranslation();
   const moreEventsLabel = (count: number) => t('calendar.moreEvents', { count });
+  const ops = useCalendarDateOps();
   const layout = useMemo(
-    () => layoutEventsForMonth(events, grid.weeks, maxLanesPerWeek),
-    [events, grid.weeks, maxLanesPerWeek],
+    () => layoutEventsForMonth(events, grid.weeks, maxLanesPerWeek, ops),
+    [events, grid.weeks, maxLanesPerWeek, ops],
   );
 
-  const [focusedKey, setFocusedKey] = useState<string>(() => pickInitialFocusKey(grid, cursor));
+  const [focusedKey, setFocusedKey] = useState<string>(() =>
+    pickInitialFocusKey(grid, cursor, ops),
+  );
 
   // Re-sync focusedKey when the grid changes (e.g. after Prev/Next/Today nav).
   // Preserve the existing key if it still exists in the new grid; re-derive only
@@ -107,9 +106,9 @@ export function MonthView({
     setFocusedKey((prev) => {
       const allKeys = new Set(grid.weeks.flat().map((d) => d.key));
       if (allKeys.has(prev)) return prev;
-      return pickInitialFocusKey(grid, cursor);
+      return pickInitialFocusKey(grid, cursor, ops);
     });
-  }, [grid, cursor]);
+  }, [grid, cursor, ops]);
 
   const barsByWeekLane = useMemo(() => {
     const map = new Map<number, Map<number, EventBar[]>>();
@@ -129,7 +128,7 @@ export function MonthView({
     return map;
   }, [layout.bars]);
 
-  const weekStartsOn = grid.weeks[0][0].date.getDay() as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  const weekStartsOn = ops.wall(grid.weeks[0][0].date).weekday as 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>, date: Date) => {
@@ -138,31 +137,31 @@ export function MonthView({
 
       switch (e.key) {
         case 'ArrowLeft':
-          nextDate = addDays(date, -1);
+          nextDate = ops.addDays(date, -1);
           break;
         case 'ArrowRight':
-          nextDate = addDays(date, 1);
+          nextDate = ops.addDays(date, 1);
           break;
         case 'ArrowUp':
-          nextDate = addDays(date, -7);
+          nextDate = ops.addDays(date, -7);
           break;
         case 'ArrowDown':
-          nextDate = addDays(date, 7);
+          nextDate = ops.addDays(date, 7);
           break;
         case 'Home':
-          nextDate = startOfWeek(date, weekStartsOn);
+          nextDate = ops.startOfWeek(date, weekStartsOn);
           break;
         case 'End': {
-          const ws = startOfWeek(date, weekStartsOn);
-          nextDate = addDays(ws, 6);
+          const ws = ops.startOfWeek(date, weekStartsOn);
+          nextDate = ops.addDays(ws, 6);
           break;
         }
         case 'PageUp':
-          nextDate = addMonths(date, -1);
+          nextDate = ops.addMonths(date, -1);
           monthChange = true;
           break;
         case 'PageDown':
-          nextDate = addMonths(date, 1);
+          nextDate = ops.addMonths(date, 1);
           monthChange = true;
           break;
         case 'Enter':
@@ -182,7 +181,7 @@ export function MonthView({
           return;
         }
         const allDays = grid.weeks.flat();
-        const exactMatch = allDays.find((d) => isSameDay(d.date, nextDate!));
+        const exactMatch = allDays.find((d) => ops.isSameDay(d.date, nextDate!));
         if (exactMatch) {
           setFocusedKey(exactMatch.key);
           requestAnimationFrame(() => {
@@ -195,7 +194,7 @@ export function MonthView({
         }
       }
     },
-    [grid.weeks, onChange, onDayClick, weekStartsOn],
+    [grid.weeks, onChange, onDayClick, weekStartsOn, ops],
   );
 
   // DS-88: the DayCell only covers the day-number row (events sit in the lanes

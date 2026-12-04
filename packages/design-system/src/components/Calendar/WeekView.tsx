@@ -3,6 +3,7 @@ import { useWeek } from '../../calendar/useWeek';
 import { useLocale } from '../../i18n/useLocale';
 import { formatWeekdayShort } from '../../calendar/formatters';
 import { Cluster } from '../Cluster';
+import { useCalendarDateOps } from './dateOpsContext';
 import { DayActionButton } from './DayActionButton';
 import { AllDayBand } from './AllDayBand';
 import { HourGrid, HOUR_GUTTER_WIDTH, type HourGridColumn } from './HourGrid';
@@ -87,7 +88,8 @@ export function WeekView({
 }: WeekViewProps) {
   const contextLocale = useLocale();
   const locale = localeOverride ?? contextLocale;
-  const week = useWeek(cursor, { locale, weekStartsOn });
+  const ops = useCalendarDateOps();
+  const week = useWeek(cursor, { locale, weekStartsOn, timeZone: ops.timeZone });
 
   const columns: HourGridColumn[] = useMemo(
     () => week.days.map((d) => ({ date: d.date, key: d.key, isWeekend: d.isWeekend })),
@@ -95,13 +97,13 @@ export function WeekView({
   );
 
   const layout = useMemo(
-    () => layoutEventsForHourGrid(events, columns, hourRange),
-    [events, columns, hourRange],
+    () => layoutEventsForHourGrid(events, columns, hourRange, ops),
+    [events, columns, hourRange, ops],
   );
 
   const backgroundBlocks = useMemo(
-    () => layoutBackgroundIntervals(backgroundIntervals ?? [], columns, hourRange),
-    [backgroundIntervals, columns, hourRange],
+    () => layoutBackgroundIntervals(backgroundIntervals ?? [], columns, hourRange, ops),
+    [backgroundIntervals, columns, hourRange, ops],
   );
 
   // The columnheader is named by the date alone, not the action's label.
@@ -110,7 +112,7 @@ export function WeekView({
   const headers = week.days.map((d, i) => (
     <Cluster key={d.key} gap="xs" justify="center" align="center">
       <span id={headerLabelIds[i]}>
-        {formatWeekdayShort(d.date, locale)} <strong>{d.dayOfMonth}</strong>
+        {formatWeekdayShort(d.date, locale, ops.timeZone)} <strong>{d.dayOfMonth}</strong>
       </span>
       {dayAction && (
         <DayActionButton

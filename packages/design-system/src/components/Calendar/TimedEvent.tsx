@@ -5,6 +5,7 @@ import { formatTime } from '../../calendar';
 import { Tooltip } from '../Tooltip';
 import { resolveEventColor } from './eventColor';
 import { formatEventDuration } from './utils';
+import { useCalendarDateOps } from './dateOpsContext';
 import type { DragMode, DragPreview } from './useEventDrag';
 import type { CalendarEvent, CalendarView, RenderEvent, TimedEventBlock } from './types';
 import styles from './TimedEvent.module.scss';
@@ -67,6 +68,7 @@ export function TimedEvent({
   dragHintId,
 }: TimedEventProps) {
   const locale = useLocale();
+  const { timeZone } = useCalendarDateOps();
   const { toneClass, hasStripe, style: colorStyle } = resolveEventColor(block.event);
   const isDragging = preview !== null;
 
@@ -99,8 +101,8 @@ export function TimedEvent({
   const displayStart = preview ? preview.startsAt : block.event.startsAt;
   const displayEnd = preview ? preview.endsAt : block.event.endsAt;
 
-  const startLabel = formatTime(displayStart, locale);
-  const endLabel = displayEnd ? formatTime(displayEnd, locale) : null;
+  const startLabel = formatTime(displayStart, locale, timeZone);
+  const endLabel = displayEnd ? formatTime(displayEnd, locale, timeZone) : null;
 
   // For zero-duration events the start and end times are the same (or there's
   // no endsAt) — collapse to a single time label rather than "9:30 AM – 9:30 AM".

@@ -24,6 +24,15 @@ describe('formatters with timeZone', () => {
     expect(formatMonth(d, 'en-US')).toBe('December 2025');
     expect(formatMonth(d, 'en-US', 'Asia/Kolkata')).toBe('January 2026');
   });
+
+  it('an unknown zone formats in the browser zone and logs once instead of throwing', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const d = new Date('2026-12-04T23:30:00Z');
+    expect(formatTime(d, 'en-GB', 'Not/AFormatterZone')).toBe(formatTime(d, 'en-GB'));
+    expect(formatMonth(d, 'en-US', 'Not/AFormatterZone')).toBe('December 2026');
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+  });
 });
 
 describe('hooks with timeZone', () => {

@@ -5,9 +5,10 @@ import { DayActionButton } from './DayActionButton';
 import { useLocale } from '../../i18n/useLocale';
 import { useTranslation } from '../../i18n/useTranslation';
 import { formatDayLong, formatTime } from '../../calendar';
-import { startOfDay } from '../../calendar/dateMath';
+import type { DateOps } from '../../calendar/dateOps';
 import type { Day } from '../../calendar/types';
-import { formatEventDuration } from './utils';
+import { dayStartLookup, formatEventDuration } from './utils';
+import { useCalendarDateOps } from './dateOpsContext';
 import type { CalendarDayAction, CalendarEvent, RenderEvent } from './types';
 import { resolveEventColor } from './eventColor';
 import styles from './AgendaView.module.scss';
@@ -69,8 +70,10 @@ export function AgendaView({
   const contextLocale = useLocale();
   const locale = localeOverride ?? contextLocale;
   const t = useTranslation();
+  const ops = useCalendarDateOps();
+  const zone = ops.timeZone;
 
-  const groups = useMemo(() => buildDayGroups(days, events), [days, events]);
+  const groups = useMemo(() => buildDayGroups(days, events, ops), [days, events, ops]);
 
   if (groups.length === 0) {
     return (
@@ -89,7 +92,7 @@ export function AgendaView({
           className={clsx(styles.dayGroup, day.isToday && styles.todayGroup)}
         >
           <Cluster justify="between" align="center" className={styles.dayHeader}>
-            <h3 className={styles.dayTitle}>{formatDayLong(day.date, locale)}</h3>
+            <h3 className={styles.dayTitle}>{formatDayLong(day.date, locale, zone)}</h3>
             {dayAction && <DayActionButton action={dayAction} date={day.date} view="agenda" />}
           </Cluster>
           <div className={styles.rows}>
@@ -98,6 +101,7 @@ export function AgendaView({
                 key={`${day.key}-${row.event.id}`}
                 row={row}
                 locale={locale}
+                timeZone={zone}
                 allDayLabel={t('calendar.allDay')}
                 onClick={onEventClick}
                 renderEvent={renderEvent}
@@ -113,16 +117,25 @@ export function AgendaView({
 interface AgendaRowItemProps {
   row: AgendaRow;
   locale: string;
+  timeZone: string | undefined;
   allDayLabel: string;
   onClick?: (event: CalendarEvent) => void;
   renderEvent?: RenderEvent;
 }
 
-function AgendaRowItem({ row, locale, allDayLabel, onClick, renderEvent }: AgendaRowItemProps) {
+function AgendaRowItem({
+  row,
+  locale,
+  timeZone,
+  allDayLabel,
+  onClick,
+  renderEvent,
+}: AgendaRowItemProps) {
   const { event, isAllDay, duration } = row;
   const { toneClass, hasStripe, style: colorStyle } = resolveEventColor(event);
-  const startLabel = isAllDay ? undefined : formatTime(event.startsAt, locale);
-  const endLabel = !isAllDay && event.endsAt ? formatTime(event.endsAt, locale) : undefined;
+  const startLabel = isAllDay ? undefined : formatTime(event.startsAt, locale, timeZone);
+  const endLabel =
+    !isAllDay && event.endsAt ? formatTime(event.endsAt, locale, timeZone) : undefined;
   const timeLabel =
     !isAllDay && endLabel && endLabel !== startLabel ? `${startLabel} – ${endLabel}` : startLabel;
 
@@ -172,8 +185,16 @@ function AgendaRowItem({ row, locale, allDayLabel, onClick, renderEvent }: Agend
  * under every day they span. Empty days are dropped. Within a day rows
  * are sorted: all-day first (by startsAt), then timed events by startsAt.
  */
-function buildDayGroups(days: readonly Day[], events: readonly CalendarEvent[]): DayGroup[] {
+function buildDayGroups(
+  days: readonly Day[],
+  events: readonly CalendarEvent[],
+  ops: DateOps,
+): DayGroup[] {
   if (days.length === 0 || events.length === 0) return [];
+  const startOfDay = dayStartLookup(
+    ops,
+    days.map((d) => d.date),
+  );
 
   // Pre-normalize each event into row data once.
   interface Normalized {
@@ -214,7 +235,7 @@ function buildDayGroups(days: readonly Day[], events: readonly CalendarEvent[]):
     const rows: AgendaRow[] = dayEvents.map((n) => ({
       event: n.event,
       isAllDay: n.isAllDay,
-      duration: formatEventDuration(n.event.startsAt, n.event.endsAt, n.isAllDay),
+      duration: formatEventDuration(n.event.startsAt, n.event.endsAt, n.isAllDay, ops),
     }));
     groups.push({ day, rows });
   }

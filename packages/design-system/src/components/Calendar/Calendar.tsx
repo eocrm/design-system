@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '../Button';
 import { Cluster } from '../Cluster';
-import { addDays, addMonths, addWeeks, startOfWeek } from '../../calendar/dateMath';
+import { getDateOps } from '../../calendar/dateOps';
 import { useMonth } from '../../calendar/useMonth';
 import { useWeek } from '../../calendar/useWeek';
 import { useDay } from '../../calendar/useDay';
@@ -17,6 +17,7 @@ import { WeekView } from './WeekView';
 import { DayView } from './DayView';
 import { AgendaView } from './AgendaView';
 import { ViewSwitcher } from './ViewSwitcher';
+import { CalendarDateOpsContext } from './dateOpsContext';
 import type {
   CalendarBackgroundInterval,
   CalendarDayAction,
@@ -43,14 +44,18 @@ export interface CalendarProps extends Omit<
   defaultView?: CalendarView;
   /** Fires when the user clicks the view switcher. */
   onViewChange?: (view: CalendarView) => void;
-  /** Navigation cursor (controlled). */
+  /** Navigation cursor (controlled). With `timeZone` set, read as the zone date containing this instant. */
   value?: Date;
-  /** Initial cursor (uncontrolled). Defaults to `new Date()`. */
+  /** Initial cursor (uncontrolled). Defaults to `new Date()`. With `timeZone` set, read as the zone date containing this instant. */
   defaultValue?: Date;
-  /** Fires on prev/next/today/keyboard navigation. */
+  /**
+   * Fires on prev/next/today/keyboard navigation. With `timeZone` set, the
+   * date is the instant of 00:00 that day in the zone.
+   */
   onChange?: (date: Date) => void;
   /**
-   * Fires when the user clicks a day cell's empty space.
+   * Fires when the user clicks a day cell's empty space, with that day's local
+   * midnight — or its zone midnight when `timeZone` is set.
    * - Month view: empty space in a day cell, the "+N more" overflow chip, or
    *   keyboard activation (Enter/Space) on a focused cell.
    * - Week/Day view: empty hour-grid space inside that day's column —
@@ -68,6 +73,9 @@ export interface CalendarProps extends Omit<
    * - Day: in the date column header (not rendered in resource columns); always shown.
    * - Agenda: beside each day heading, always shown. Agenda lists only days that
    *   have events, so other days get no action.
+   *
+   * Its `label` / `onActivate` receive the day's midnight (zone midnight when
+   * `timeZone` is set).
    */
   dayAction?: CalendarDayAction;
   /** Fires when the user clicks an event chip. */
@@ -76,6 +84,22 @@ export interface CalendarProps extends Omit<
   locale?: string;
   /** Override locale-derived first day of week. */
   weekStartsOn?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  /**
+   * IANA time zone to draw the calendar in (e.g. `'Europe/London'`). Defaults
+   * to the browser's zone. Day, week and month boundaries, "today", the now
+   * line, event placement and every displayed time and date follow the zone's
+   * wall clock; hour rows stay 24 wall-clock rows on DST days.
+   *
+   * Day-valued dates are zone-midnight instants: `value` / `defaultValue` and
+   * all-day event `startsAt` / `endsAt` are read as the zone date containing
+   * the instant, and `onChange`, `onDayClick` and `dayAction` emit 00:00 in the
+   * zone (4 Dec in London is `2026-12-04T00:00:00Z`). Read them back with the
+   * same zone — local getters in another browser zone can show the previous day.
+   *
+   * An unknown zone logs a dev-mode `console.error` and falls back to the
+   * browser zone.
+   */
+  timeZone?: string;
   /** Lane cap per week (month view). Default 3. Events beyond it collapse into a "+N more" chip; clicking it fires `onDayClick(date)`. */
   maxLanesPerWeek?: number;
   /**
@@ -200,6 +224,7 @@ export const Calendar = forwardRef<HTMLDivElement, CalendarProps>(function Calen
     onEventClick,
     locale,
     weekStartsOn,
+    timeZone,
     maxLanesPerWeek = 3,
     hourRange = [7, 19],
     hourRowHeight = 48,
@@ -216,6 +241,9 @@ export const Calendar = forwardRef<HTMLDivElement, CalendarProps>(function Calen
   ref,
 ) {
   const t = useTranslation();
+  // Cached per zone, so the context value is stable across renders.
+  const ops = getDateOps(timeZone);
+  const zone = ops.timeZone;
   const [uncontrolled, setUncontrolled] = useState<Date>(() => defaultValue ?? new Date());
   const cursor = value ?? uncontrolled;
   const [uncontrolledView, setUncontrolledView] = useState<CalendarView>(
@@ -224,11 +252,13 @@ export const Calendar = forwardRef<HTMLDivElement, CalendarProps>(function Calen
   const view = viewProp ?? uncontrolledView;
 
   const handleChange = useCallback(
-    (next: Date) => {
+    (date: Date) => {
+      // Day-valued output is a zone-midnight instant; unset keeps today's exact Date.
+      const next = zone === undefined ? date : ops.startOfDay(date);
       if (value === undefined) setUncontrolled(next);
       onChange?.(next);
     },
-    [value, onChange],
+    [value, onChange, zone, ops],
   );
 
   const handleViewChange = useCallback(
@@ -242,14 +272,14 @@ export const Calendar = forwardRef<HTMLDivElement, CalendarProps>(function Calen
   const contextLocale = useLocale();
   const resolvedWeekStartsOn = weekStartsOn ?? getFirstDayOfWeek(locale ?? contextLocale);
 
-  const grid = useMonth(cursor, { locale, weekStartsOn });
-  const week = useWeek(cursor, { locale, weekStartsOn });
-  const day = useDay(cursor, { locale });
+  const grid = useMonth(cursor, { locale, weekStartsOn, timeZone: zone });
+  const week = useWeek(cursor, { locale, weekStartsOn, timeZone: zone });
+  const day = useDay(cursor, { locale, timeZone: zone });
   // Agenda window mirrors the cursor's current week (Sun-Sat or Mon-Sun
   // depending on locale). Prev/Next on agenda steps a week, same as week view.
-  const agendaFrom = startOfWeek(cursor, resolvedWeekStartsOn);
-  const agendaTo = addDays(agendaFrom, 6);
-  const agenda = useAgenda(agendaFrom, agendaTo, { locale, weekStartsOn });
+  const agendaFrom = ops.startOfWeek(cursor, resolvedWeekStartsOn);
+  const agendaTo = ops.addDays(agendaFrom, 6);
+  const agenda = useAgenda(agendaFrom, agendaTo, { locale, weekStartsOn, timeZone: zone });
 
   // Prev/Next step matches the active view: a month in month view, a week in
   // week or agenda view, a day in day view. Without this, multi-day events
@@ -257,13 +287,13 @@ export const Calendar = forwardRef<HTMLDivElement, CalendarProps>(function Calen
   // would skip over them.
   const stepBy =
     view === 'month'
-      ? (d: Date, n: number) => addMonths(d, n)
+      ? (d: Date, n: number) => ops.addMonths(d, n)
       : view === 'day'
-        ? (d: Date, n: number) => addDays(d, n)
-        : (d: Date, n: number) => addWeeks(d, n);
+        ? (d: Date, n: number) => ops.addDays(d, n)
+        : (d: Date, n: number) => ops.addWeeks(d, n);
   const goPrev = () => handleChange(stepBy(cursor, -1));
   const goNext = () => handleChange(stepBy(cursor, 1));
-  const goToday = () => handleChange(new Date());
+  const goToday = () => handleChange(ops.now());
 
   // View-aware title + prev/next aria-labels. Each view's label/range
   // formatter is locale-aware (Intl-driven inside the hooks).
@@ -383,5 +413,12 @@ export const Calendar = forwardRef<HTMLDivElement, CalendarProps>(function Calen
     </div>
   );
 
-  return locale !== undefined ? <LocaleProvider locale={locale}>{body}</LocaleProvider> : body;
+  const withOps = (
+    <CalendarDateOpsContext.Provider value={ops}>{body}</CalendarDateOpsContext.Provider>
+  );
+  return locale !== undefined ? (
+    <LocaleProvider locale={locale}>{withOps}</LocaleProvider>
+  ) : (
+    withOps
+  );
 });

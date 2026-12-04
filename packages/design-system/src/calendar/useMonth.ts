@@ -51,12 +51,13 @@ export function useMonth(anchor: Date, options: UseMonthOptions = {}): MonthGrid
       const week: Day[] = [];
       for (let d = 0; d < 7; d++) {
         const date = new Date(cursor);
+        const { day, weekday } = ops.wall(date);
         week.push({
           date,
-          dayOfMonth: ops.wall(date).day,
+          dayOfMonth: day,
           isCurrentMonth: ops.isSameMonth(date, anchor),
           isToday: ops.isSameDay(date, now),
-          isWeekend: (weekendDays as readonly number[]).includes(ops.wall(date).weekday),
+          isWeekend: (weekendDays as readonly number[]).includes(weekday),
           weekday: d,
           key: ops.toDateKey(date),
         });
@@ -70,9 +71,10 @@ export function useMonth(anchor: Date, options: UseMonthOptions = {}): MonthGrid
       weekdayLabels.push(formatWeekdayShort(ops.addDays(gridStart, d), locale, zone));
     }
 
+    const { year, month } = ops.wall(anchor);
     return {
-      year: ops.wall(anchor).year,
-      month: ops.wall(anchor).month,
+      year,
+      month,
       monthLabel: formatMonth(anchor, locale, zone),
       weekdayLabels,
       weeks,

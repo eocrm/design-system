@@ -12,8 +12,8 @@ import clsx from 'clsx';
 import { useLocale } from '../../i18n/useLocale';
 import { useTranslation } from '../../i18n/useTranslation';
 import { formatHour, formatTime } from '../../calendar';
-import { isSameDay } from '../../calendar/dateMath';
 import { TimedEvent } from './TimedEvent';
+import { useCalendarDateOps } from './dateOpsContext';
 import { useEventDrag, type DragMode } from './useEventDrag';
 import { isResourceGrid, type HourGridColumnRef } from './utils';
 import type {
@@ -111,6 +111,7 @@ export function HourGrid({
   ariaLabel,
 }: HourGridProps) {
   const locale = useLocale();
+  const ops = useCalendarDateOps();
   const t = useTranslation();
   const [tick, setTick] = useState(0);
   const dragHintId = useId();
@@ -166,12 +167,12 @@ export function HourGrid({
     if (announcement.mode === 'resize') {
       return t('calendar.dragEndsAt', {
         event: name,
-        time: formatTime(announcement.endsAt, locale),
+        time: formatTime(announcement.endsAt, locale, ops.timeZone),
       });
     }
     // A move states the whole slot — the end moves with the start, and a
     // receptionist needs both to know whether it still fits.
-    const range = `${formatTime(announcement.startsAt, locale)} – ${formatTime(announcement.endsAt, locale)}`;
+    const range = `${formatTime(announcement.startsAt, locale, ops.timeZone)} – ${formatTime(announcement.endsAt, locale, ops.timeZone)}`;
     return t('calendar.dragMovedTo', { event: name, time: range });
   })();
 
@@ -200,8 +201,8 @@ export function HourGrid({
   }, [backgroundBlocks]);
 
   const totalHours = hourRange[1] - hourRange[0];
-  const nowMinutesFromStart =
-    (currentTime.getHours() - hourRange[0]) * 60 + currentTime.getMinutes();
+  // Wall-clock minutes on the Calendar's clock, like the event blocks.
+  const nowMinutesFromStart = ops.minutesIntoDay(currentTime) - hourRange[0] * 60;
   // Strict inequality on the upper bound so the now-line doesn't render
   // on top of the bottom border when current time hits the end of hourRange.
   const nowVisible = nowMinutesFromStart >= 0 && nowMinutesFromStart < totalHours * 60;
@@ -209,7 +210,7 @@ export function HourGrid({
   // the SAME date, so "the first column whose date is today" would tint only
   // the first practitioner's lane and draw the now-line only there — reading
   // as "Ana is today".
-  const isTodayColumn = (i: number) => isSameDay(columns[i].date, currentTime);
+  const isTodayColumn = (i: number) => ops.isSameDay(columns[i].date, currentTime);
   // In a resource day view every column is today, so tinting each header says
   // nothing — the date is already in the Calendar header. The now-line still
   // draws in every lane, which is the part that carries information.
