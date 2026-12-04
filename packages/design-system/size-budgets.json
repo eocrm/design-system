@@ -21,14 +21,14 @@
   },
   "i18n-en": {
     "code": "import { I18nProvider, Button } from '@eocrm/design-system'; console.log(I18nProvider, Button);",
-    "jsGzip": 9500,
+    "jsGzip": 9600,
     "cssGzip": 1920,
     "mustNotContain": ["Закрыть"]
   },
   "all": {
     "code": "import * as DS from '@eocrm/design-system'; console.log(DS);",
-    "jsGzip": 409800,
-    "cssGzip": 88700
+    "jsGzip": 413700,
+    "cssGzip": 90000
   },
   "global-css": {
     "code": "import '@eocrm/design-system/styles/global.css';",

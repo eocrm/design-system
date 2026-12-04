@@ -16,7 +16,10 @@
   --tool-windows-button-font-size: var(--font-size-sm);
   --tool-windows-button-fg: var(--color-fg-muted);
   --tool-windows-button-fg-hover: var(--color-fg);
-  --tool-windows-button-bg-hover: var(--color-bg-hover);
+
+  // Resting background = the strip it sits on, so the hover step is measured against it.
+  --tool-windows-button-bg: var(--tool-windows-strip-bg);
+  --tool-windows-button-bg-hover: var(--color-bg-muted-hover);
   --tool-windows-button-bg-selected: var(--color-accent-bg-subtle);
   --tool-windows-button-fg-selected: var(--color-fg);
   --tool-windows-ring: var(--ring-accent);

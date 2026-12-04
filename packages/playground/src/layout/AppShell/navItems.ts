@@ -49,6 +49,7 @@ import {
   Command,
   KeyRound,
   PanelLeft,
+  PanelsLeftBottom,
   Pin,
   ScrollText,
   PanelRight,
@@ -202,6 +203,12 @@ export const componentGroups: NavGroup[] = [
       { to: '/components/split', label: 'Split', icon: PanelLeft, end: false },
       { to: '/components/stack', label: 'Stack', icon: Rows3, end: false },
       { to: '/components/sticky', label: 'Sticky', icon: Pin, end: false },
+      {
+        to: '/components/tool-windows',
+        label: 'ToolWindows',
+        icon: PanelsLeftBottom,
+        end: false,
+      },
     ],
   },
   {

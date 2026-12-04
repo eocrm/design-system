@@ -8045,6 +8045,73 @@
         }
       ]
     },
+    "ToolWindows": {
+      "props": [
+        {
+          "name": "tools",
+          "type": "ToolWindow[]",
+          "required": true,
+          "default": "",
+          "description": "The tools, in strip order per side and group."
+        },
+        {
+          "name": "open",
+          "type": "Partial<ToolWindowsOpen>",
+          "required": false,
+          "default": "",
+          "description": "Open tool per area. Each key is controlled independently: a key you pass\n(including `null`) is controlled, a key you leave out is uncontrolled. An id\nthat is unknown or belongs to another area counts as `null`."
+        },
+        {
+          "name": "defaultOpen",
+          "type": "Partial<ToolWindowsOpen>",
+          "required": false,
+          "default": "",
+          "description": "Initially open tools for uncontrolled keys. Default: all closed."
+        },
+        {
+          "name": "onOpenChange",
+          "type": "((open: ToolWindowsOpen) => void)",
+          "required": false,
+          "default": "",
+          "description": "Fires on every user toggle (strip button, Hide) with the full normalized open record."
+        },
+        {
+          "name": "sizes",
+          "type": "Partial<ToolWindowSizes>",
+          "required": false,
+          "default": "",
+          "description": "Panel sizes in px (`bottomSplit` 0..1). Each key independently controlled.\nRendered clamped to the frame (side min 160px, bottom min 120px, main keeps\n240px × 160px, split 0.2–0.8; when both sides don't fit, `start` wins); the\nclamped value is not reported back until the next committed resize, whose\n`onSizeChange` record holds every key's rendered value. A non-finite value falls back to the\ndefault. While the user drags, the panel follows the pointer even for a\ncontrolled key; after release your value applies again, so update it from\n`onSizeChange`."
+        },
+        {
+          "name": "defaultSizes",
+          "type": "Partial<ToolWindowSizes>",
+          "required": false,
+          "default": "",
+          "description": "Initial sizes for uncontrolled keys. Default: 280 / 280 / 240 / 0.5."
+        },
+        {
+          "name": "onSizeChange",
+          "type": "((sizes: ToolWindowSizes) => void)",
+          "required": false,
+          "default": "",
+          "description": "Fires on each committed resize (keyboard step, pointer release) with the\nfull record: the rendered (clamped) value of every key, not only the one\nresized. Not during a drag, and not when incoming `sizes` are clamped."
+        },
+        {
+          "name": "collapseBelow",
+          "type": "\"sm\" | \"md\" | \"lg\"",
+          "required": false,
+          "default": "",
+          "description": "Frame width (container, not viewport) at or below which the frame turns\nnarrow: `sm` 480px / `md` 640px / `lg` 768px, the same scale as `Split`.\nNarrow shows only the most recently opened open tool, as a non-modal sheet\nover main from its edge (stored size, capped to a share of the frame); main\nstays interactive, and there are no splitters. Escape, Hide, its strip button\nor a pointer-down outside the sheet closes it. Opening a tool while narrow\ncloses every other area (one `onOpenChange`); crossing the breakpoint never\nchanges `open`, and widening shows the full layout again. The root carries\n`data-collapsed=\"true\" | \"false\"` when set. Default: never collapses."
+        },
+        {
+          "name": "children",
+          "type": "string | number | bigint | boolean | ReactElement<unknown, string | JSXElementConstructor<any>> | Iterable<ReactNode> | ReactPortal | Promise<AwaitedReactNode> | null",
+          "required": true,
+          "default": "",
+          "description": "The main area. Never remounted when tools open or close."
+        }
+      ]
+    },
     "Tooltip": {
       "props": [
         {
@@ -8385,6 +8452,8 @@
     "SplitSide": "\"start\" | \"end\"",
     "SplitGap": "\"sm\" | \"md\" | \"lg\" | \"xl\" | \"xs\" | \"2xl\"",
     "SplitAlign": "\"start\" | \"center\" | \"stretch\"",
+    "ToolWindowsOpen": "{ start: string | null; end: string | null; bottomStart: string | null; bottomEnd: string | null; }",
+    "ToolWindowSizes": "{ start: number; end: number; bottom: number; bottomSplit: number }",
     "StickyTop": "\"sm\" | \"md\" | \"lg\" | \"xl\" | \"xs\" | \"none\" | \"topbar\"",
     "MasonryGap": "\"sm\" | \"md\" | \"lg\" | \"xl\" | \"xs\" | \"2xl\"",
     "ScrollAreaMaxHeight": "number | \"sm\" | \"md\" | \"lg\" | (string & {})",

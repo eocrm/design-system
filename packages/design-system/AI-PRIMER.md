@@ -113,6 +113,7 @@ Each `<Name>` below is documented in `docs/components/<Name>.md`.
 - `AppLayout` — viewport-filling app shell
 - `Grid` — 2D layout primitive
 - `Split` — master–detail two-pane layout
+- `ToolWindows` — JetBrains-style tool window frame: strips of toggle buttons on both edges opening resizable side / bottom panels around a main area
 - `Sticky` — sticky-positioning primitive
 - `ScrollArea` — height-capped vertical scroll region
 - `Masonry` — height-balanced masonry layout

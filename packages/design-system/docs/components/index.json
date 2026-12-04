@@ -660,6 +660,11 @@
     "cluster": null
   },
   {
+    "name": "ToolWindows",
+    "summary": "JetBrains-style tool window frame",
+    "cluster": "Layout"
+  },
+  {
     "name": "Tooltip",
     "summary": "small floating label on hover / keyboard focus",
     "cluster": "Overlays"

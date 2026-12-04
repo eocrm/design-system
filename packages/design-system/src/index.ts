@@ -118,6 +118,15 @@ export type {
 export { Split } from './components/Split';
 export type { SplitProps, SplitSide, SplitGap, SplitAlign } from './components/Split';
 
+export { ToolWindows } from './components/ToolWindows';
+export type {
+  ToolWindowsProps,
+  ToolWindow,
+  ToolWindowArea,
+  ToolWindowsOpen,
+  ToolWindowSizes,
+} from './components/ToolWindows';
+
 export { Sticky } from './components/Sticky';
 export type { StickyProps, StickyTop } from './components/Sticky';
 

@@ -110,7 +110,7 @@
   padding-inline: 0;
   border: none;
   border-radius: var(--tool-windows-button-radius);
-  background: transparent;
+  background: var(--tool-windows-button-bg);
   color: var(--tool-windows-button-fg);
   font: inherit;
   font-size: var(--tool-windows-button-font-size);

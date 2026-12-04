@@ -102,6 +102,7 @@ export type ComponentName =
   | 'Sortable'
   | 'SortableGroup'
   | 'Split'
+  | 'ToolWindows'
   | 'Stack'
   | 'StagePath'
   | 'WidgetPreview'
