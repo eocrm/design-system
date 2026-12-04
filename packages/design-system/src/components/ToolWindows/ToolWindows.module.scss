@@ -9,9 +9,12 @@
 // A panel track is `auto` (0 with its panels hidden) until its area opens; the
 // open size comes from the --tool-windows-* sizes set inline on the root.
 // Splitter tracks are `auto`: empty (0) while their area is closed. The
-// splitter's line is the border between a panel and main.
+// splitter's line is the border between a panel and main; its hit area overlays
+// the neighbours (Splitter.module.scss), so the root isolates to keep that
+// z-index inside the frame.
 .root {
   display: grid;
+  isolation: isolate;
   height: 100%;
   min-height: 0;
   grid-template-columns:
@@ -241,11 +244,10 @@
 // positioning never leaves the frame. Stacking: main is an isolated stacking
 // context (z-index auto, painted in DOM order), and start panels precede it in
 // the DOM, so the sheet takes z-index 1 to paint over main and take its hits.
-// The narrow root isolates too, so that z-index never competes with anything
+// The root isolates (see .root), so that z-index never competes with anything
 // outside the frame. Main stays interactive (no backdrop).
 .narrow {
   position: relative;
-  isolation: isolate;
 
   .main {
     isolation: isolate;

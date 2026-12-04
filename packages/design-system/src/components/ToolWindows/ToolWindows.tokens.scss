@@ -32,7 +32,7 @@
   --tool-windows-title-font-size: var(--font-size-sm);
   --tool-windows-title-font-weight: var(--font-weight-semibold);
 
-  // Splitter: the 1px line, its hover/drag colour, and the padding that widens the hit area.
+  // Splitter: the 1px line, its hover/drag colour, and how far its hit area overlays each neighbour.
   --tool-windows-splitter-line: var(--color-border);
   --tool-windows-splitter-line-active: var(--color-accent);
   --tool-windows-splitter-hit: var(--space-1);
