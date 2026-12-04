@@ -24,6 +24,8 @@ function setup(over: Partial<Parameters<typeof Splitter>[0]> = {}) {
 }
 
 describe('Splitter', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it('exposes separator aria values', () => {
     const { sep } = setup({ value: 300.4, controls: 'p1', valueText: '45%' });
     expect(sep).toHaveAttribute('aria-orientation', 'vertical');
@@ -98,7 +100,6 @@ describe('Splitter', () => {
     fireEvent.pointerDown(sep, { clientX: 100, pointerId: 1 });
     fireEvent.pointerMove(sep, { clientX: 130, pointerId: 1 });
     expect(onChange).toHaveBeenLastCalledWith(270);
-    vi.restoreAllMocks();
   });
 
   it('drags by pointer delta / pxPerUnit and commits on up', () => {
@@ -124,6 +125,22 @@ describe('Splitter', () => {
     fireEvent.pointerDown(sep, { clientX: 0, pointerId: 1 });
     fireEvent.pointerMove(sep, { clientX: 100, pointerId: 1 });
     expect(onChange.mock.calls.at(-1)![0]).toBeCloseTo(0.4);
+  });
+
+  it('click without movement emits nothing', () => {
+    const { sep, onChange, onCommit } = setup();
+    fireEvent.pointerDown(sep, { clientX: 100, pointerId: 1 });
+    fireEvent.pointerUp(sep, { clientX: 100, pointerId: 1 });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('ignores keys with Ctrl/Alt/Meta', () => {
+    const { sep, onChange } = setup();
+    fireEvent.keyDown(sep, { key: 'ArrowRight', altKey: true });
+    fireEvent.keyDown(sep, { key: 'ArrowRight', ctrlKey: true });
+    fireEvent.keyDown(sep, { key: 'ArrowRight', metaKey: true });
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('ignores pointer moves without a drag', () => {

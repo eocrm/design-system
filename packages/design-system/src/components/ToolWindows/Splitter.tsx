@@ -51,6 +51,7 @@ export function Splitter({
     direction * (vertical && getComputedStyle(el).direction === 'rtl' ? -1 : 1);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
     const inc = vertical ? 'ArrowRight' : 'ArrowDown';
     const dec = vertical ? 'ArrowLeft' : 'ArrowUp';
     let next: number;
@@ -93,7 +94,7 @@ export function Splitter({
     drag.current = null;
     if (e.currentTarget.hasPointerCapture?.(e.pointerId))
       e.currentTarget.releasePointerCapture(e.pointerId);
-    onCommit(d.last);
+    if (d.last !== d.start) onCommit(d.last);
   };
 
   return (
