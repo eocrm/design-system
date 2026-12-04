@@ -5,7 +5,7 @@
  */
 process.env.TZ = 'America/New_York';
 
-import { zoneOps, type DateOps } from '../../calendar/dateOps';
+import { localOps, zoneOps, type DateOps } from '../../calendar/dateOps';
 import type { Day, Week } from '../../calendar/types';
 import type { CalendarEvent } from './types';
 import { buildDayGroups } from './AgendaView';
@@ -167,6 +167,35 @@ describe('layoutEventsForMonth in a zone', () => {
       london,
     );
     expect([...hiddenCounts]).toEqual([['2026-12-05', 1]]);
+  });
+});
+
+describe('timed events ending at zone midnight (DS-119)', () => {
+  // London Fri 4 Dec 23:30 → Sat 00:00 (New York: Fri 18:30–19:00, one day either way).
+  const late = timed('late', '2026-12-04T23:30:00Z', '2026-12-05T00:00:00Z');
+  // New York Fri 23:30 → Sat 00:00 is 04:30Z–05:00Z: London Sat, a single day too.
+  const lateLocal = timed('ny', '2026-12-05T04:30:00Z', '2026-12-05T05:00:00Z');
+
+  it('agenda: a timed row on its zone start day only', () => {
+    const grid = days(london, '2026-11-30', 7);
+    const groups = buildDayGroups(grid, [late], london);
+    expect(groups.map((g) => g.day.key)).toEqual(['2026-12-04']);
+    expect(groups[0].rows).toMatchObject([{ isAllDay: false, duration: '30m' }]);
+  });
+
+  it('month: one zone day, no spill', () => {
+    const grid = days(london, '2026-11-30', 7);
+    const { bars } = layoutEventsForMonth([late], [grid as unknown as Week], 3, london);
+    expect(bars).toMatchObject([{ startCol: 5, endCol: 5, continuesRight: false }]);
+  });
+
+  it('local clock (no timeZone): browser-midnight end stays on its start day', () => {
+    const grid = days(localOps, '2026-11-30', 7);
+    const groups = buildDayGroups(grid, [lateLocal], localOps);
+    expect(groups.map((g) => g.day.key)).toEqual(['2026-12-04']);
+    expect(groups[0].rows).toMatchObject([{ isAllDay: false }]);
+    const { bars } = layoutEventsForMonth([lateLocal], [grid as unknown as Week], 3, localOps);
+    expect(bars).toMatchObject([{ startCol: 5, endCol: 5 }]);
   });
 });
 

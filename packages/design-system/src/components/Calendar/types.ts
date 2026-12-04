@@ -41,6 +41,8 @@ export interface CalendarEvent {
   /**
    * When the event ends. Defaults to the start day for `allDay` (inclusive,
    * read as a date like `startsAt`), or to a point-in-time for timed events.
+   * A timed event's end is exclusive: one ending exactly at midnight (23:30–00:00)
+   * stays on its start day.
    */
   endsAt?: Date;
   /**

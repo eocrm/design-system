@@ -51,9 +51,22 @@ interface NormalizedEvent {
   duration: number;
 }
 
+/**
+ * The instant whose day is an event's last day (DS-119). A timed event's
+ * `endsAt` is exclusive, so 23:30–00:00 ends on its start day: read the day of
+ * `endsAt − 1ms`. All-day events keep their inclusive end; zero-length and
+ * reversed events keep `endsAt` as is.
+ */
+export function lastDayInstant(event: CalendarEvent): Date {
+  const end = event.endsAt ?? event.startsAt;
+  return event.allDay !== true && end.getTime() > event.startsAt.getTime()
+    ? new Date(end.getTime() - 1)
+    : end;
+}
+
 function normalize(event: CalendarEvent, startOfDay: (d: Date) => Date): NormalizedEvent {
   let start = startOfDay(event.startsAt);
-  let end = startOfDay(event.endsAt ?? event.startsAt);
+  let end = startOfDay(lastDayInstant(event));
   if (end.getTime() < start.getTime()) {
     [start, end] = [end, start];
   }

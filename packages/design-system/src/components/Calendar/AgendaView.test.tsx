@@ -92,6 +92,39 @@ describe('AgendaView', () => {
     expect(button.textContent).toMatch(/9:30/);
   });
 
+  it('keeps a timed event ending at midnight on its start day as a timed row (DS-119)', () => {
+    const events: CalendarEvent[] = [
+      {
+        id: 'late',
+        title: 'Late call',
+        startsAt: new Date(2026, 4, 20, 23, 30),
+        endsAt: new Date(2026, 4, 21, 0, 0),
+      },
+    ];
+    render(<AgendaView days={WEEK_DAYS} rangeLabel="May 18 – 24, 2026" events={events} />, {
+      wrapper: wrap('en-GB'),
+    });
+    expect(screen.getAllByRole('button', { name: /Late call/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /Late call/ }).textContent).toMatch(/23:30 – 0?0:00/);
+    expect(screen.queryByText('All day')).not.toBeInTheDocument();
+    expect(screen.queryByText(/21 May/)).not.toBeInTheDocument();
+  });
+
+  it('still lists a timed event running past midnight under both days', () => {
+    const events: CalendarEvent[] = [
+      {
+        id: 'late',
+        title: 'Late call',
+        startsAt: new Date(2026, 4, 20, 23, 30),
+        endsAt: new Date(2026, 4, 21, 0, 30),
+      },
+    ];
+    render(<AgendaView days={WEEK_DAYS} rangeLabel="May 18 – 24, 2026" events={events} />, {
+      wrapper: wrap(),
+    });
+    expect(screen.getAllByRole('button', { name: /Late call/ })).toHaveLength(2);
+  });
+
   it('shows "All day" for allDay events', () => {
     const events: CalendarEvent[] = [
       {

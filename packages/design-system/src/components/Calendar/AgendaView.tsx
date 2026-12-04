@@ -7,7 +7,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { formatDayLong, formatTime } from '../../calendar';
 import type { DateOps } from '../../calendar/dateOps';
 import type { Day } from '../../calendar/types';
-import { dayStartLookup, formatEventDuration, overlapsRaw } from './utils';
+import { dayStartLookup, formatEventDuration, lastDayInstant, overlapsRaw } from './utils';
 import { useCalendarDateOps } from './dateOpsContext';
 import type { CalendarDayAction, CalendarEvent, RenderEvent } from './types';
 import { resolveEventColor } from './eventColor';
@@ -211,7 +211,7 @@ export function buildDayGroups(
     .filter((ev) => overlapsRaw(ev, firstMs, lastMs))
     .map((ev) => {
       const startDayMs = startOfDay(ev.startsAt).getTime();
-      const endDayMs = ev.endsAt ? startOfDay(ev.endsAt).getTime() : startDayMs;
+      const endDayMs = ev.endsAt ? startOfDay(lastDayInstant(ev)).getTime() : startDayMs;
       const isAllDayProp = ev.allDay === true;
       const isMultiDay = endDayMs > startDayMs;
       // Multi-day events render with an "All day" gutter regardless of allDay
