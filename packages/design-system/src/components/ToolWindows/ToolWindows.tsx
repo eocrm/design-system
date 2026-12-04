@@ -3,6 +3,7 @@ import {
   useId,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -12,9 +13,13 @@ import {
 import clsx from 'clsx';
 import { FOCUSABLE_SELECTOR } from '../_internal/overlay/useFocusTrap';
 import { mergeRefs } from '../_internal/refs';
+import { useSize } from '../_internal/useSize';
+import { useTranslation } from '../../i18n/useTranslation';
 import {
   DEFAULT_SIZES,
+  LIMITS,
   areaOf,
+  fitSizes,
   normalizeOpen,
   type ToolWindowArea,
   type ToolWindowSizes,
@@ -22,6 +27,7 @@ import {
 } from './layout';
 import { ToolStrip } from './ToolStrip';
 import { ToolPanel } from './ToolPanel';
+import { Splitter } from './Splitter';
 import styles from './ToolWindows.module.scss';
 
 export type { ToolWindowArea, ToolWindowSizes, ToolWindowsOpen } from './layout';
@@ -60,11 +66,23 @@ export interface ToolWindowsProps extends HTMLAttributes<HTMLDivElement> {
   defaultOpen?: Partial<ToolWindowsOpen>;
   /** Fires on every user toggle (strip button, Hide) with the full normalized open record. */
   onOpenChange?: (open: ToolWindowsOpen) => void;
-  /** Panel sizes in px (`bottomSplit` 0..1). Each key independently controlled. */
+  /**
+   * Panel sizes in px (`bottomSplit` 0..1). Each key independently controlled.
+   * Rendered clamped to the frame (side min 160px, bottom min 120px, main keeps
+   * 240px × 160px, split 0.2–0.8; when both sides don't fit, `start` wins); the
+   * clamped value is not reported back. A non-finite value falls back to the
+   * default. While the user drags, the panel follows the pointer even for a
+   * controlled key; after release your value applies again, so update it from
+   * `onSizeChange`.
+   */
   sizes?: Partial<ToolWindowSizes>;
   /** Initial sizes for uncontrolled keys. Default: 280 / 280 / 240 / 0.5. */
   defaultSizes?: Partial<ToolWindowSizes>;
-  /** Fires with the full sizes record on each committed resize (keyboard step, pointer release). */
+  /**
+   * Fires with the full clamped sizes record on each committed resize (keyboard
+   * step, pointer release) — not during a drag, and not when incoming `sizes`
+   * are clamped.
+   */
   onSizeChange?: (sizes: ToolWindowSizes) => void;
   /**
    * Frame width (container, not viewport) below which the open panel becomes a
@@ -78,6 +96,19 @@ export interface ToolWindowsProps extends HTMLAttributes<HTMLDivElement> {
 
 const encode = (id: string) => encodeURIComponent(id);
 
+const SIZE_KEYS = Object.keys(DEFAULT_SIZES) as (keyof ToolWindowSizes)[];
+
+/** Passed keys only; a non-finite or non-number value falls back to its default. */
+function sanitizeSizes(sizes: Partial<ToolWindowSizes> | undefined): Partial<ToolWindowSizes> {
+  const result: Partial<ToolWindowSizes> = {};
+  for (const key of SIZE_KEYS) {
+    const v: unknown = sizes?.[key];
+    if (v !== undefined)
+      result[key] = typeof v === 'number' && Number.isFinite(v) ? v : DEFAULT_SIZES[key];
+  }
+  return result;
+}
+
 /**
  * JetBrains-style tool window frame: tool strips on both edges, side and bottom panels around a main area.
  * @see docs/components/ToolWindows.md
@@ -88,11 +119,10 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     open,
     defaultOpen,
     onOpenChange,
-    // Resizing (sizes / onSizeChange) and narrow mode (collapseBelow) land in
-    // follow-up tasks; stripped here so they never reach the DOM.
-    sizes: _sizes,
-    defaultSizes: _defaultSizes,
-    onSizeChange: _onSizeChange,
+    sizes,
+    defaultSizes,
+    onSizeChange,
+    // Narrow mode (collapseBelow) lands in a follow-up task; stripped so it never reaches the DOM.
     collapseBelow: _collapseBelow,
     className,
     style,
@@ -107,7 +137,14 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     panel: `${baseId}panel-${encode(id)}`,
     title: `${baseId}title-${encode(id)}`,
   });
+  const t = useTranslation();
   const rootRef = useRef<HTMLDivElement>(null);
+  const [setFrameEl, frameSize, frameEl] = useSize<HTMLDivElement>();
+  // Stable: a new callback ref each render would reset useSize's element state.
+  const frameRef = useMemo(
+    () => mergeRefs<HTMLDivElement>(ref, rootRef, setFrameEl),
+    [ref, setFrameEl],
+  );
 
   // Per-key control: keys passed in `open` override internal state.
   const [internalOpen, setInternalOpen] = useState<Partial<ToolWindowsOpen>>(defaultOpen ?? {});
@@ -221,15 +258,123 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     );
   };
 
+  // ---- Sizes ----
+  // Per-key control like `open`; `drag` shows the live value during a pointer drag,
+  // even for a controlled key, until release.
+  const [internalSizes, setInternalSizes] = useState(() => sanitizeSizes(defaultSizes));
+  const [drag, setDrag] = useState<Partial<ToolWindowSizes> | null>(null);
+  const raw: ToolWindowSizes = {
+    ...DEFAULT_SIZES,
+    ...internalSizes,
+    ...sanitizeSizes(sizes),
+    ...drag,
+  };
+
+  // sizeRanges subtracts 2 × stripW, so pass the strips' mean width: with one
+  // strip that is half its width, with none 0.
+  const hasStrip = (side: 'start' | 'end') => tools.some((tool) => tool.side === side);
+  const [stripW, setStripW] = useState(0);
+  const hasStartStrip = hasStrip('start');
+  const hasEndStrip = hasStrip('end');
+  useLayoutEffect(() => {
+    if (!frameEl) return;
+    let total = 0;
+    frameEl.querySelectorAll<HTMLElement>(':scope > [role="toolbar"]').forEach((el) => {
+      total += el.getBoundingClientRect().width;
+    });
+    setStripW(total / 2);
+  }, [frameEl, frameSize.width, frameSize.height, hasStartStrip, hasEndStrip]);
+
+  const frame = { ...frameSize, stripW };
+  const fit = fitSizes(frame, current, raw);
+  const shown = fit.sizes;
+
+  const resize = (key: keyof ToolWindowSizes) => ({
+    onChange: (value: number) => setDrag({ [key]: value }),
+    onCommit: (value: number) => {
+      setDrag(null);
+      setInternalSizes((prev) => ({ ...prev, [key]: value }));
+      onSizeChange?.(fitSizes(frame, current, { ...raw, [key]: value }).sizes);
+    },
+    onEnd: () => setDrag(null),
+  });
+
+  const toolOf = (area: ToolWindowArea) => tools.find((tool) => tool.id === current[area]);
+  const sideSplitter = (area: 'start' | 'end') => {
+    const tool = toolOf(area);
+    if (!tool) return null;
+    return (
+      <Splitter
+        className={area === 'start' ? styles.splitStart : styles.splitEnd}
+        orientation="vertical"
+        value={shown[area]}
+        min={fit.ranges[area].min}
+        max={fit.ranges[area].max}
+        step={16}
+        bigStep={64}
+        direction={area === 'start' ? 1 : -1}
+        pxPerUnit={1}
+        label={`${t('toolWindows.resize')} ${tool.label}`}
+        controls={ids(tool.id).panel}
+        {...resize(area)}
+      />
+    );
+  };
+
+  const bottomTools = [toolOf('bottomStart'), toolOf('bottomEnd')].filter(
+    (tool): tool is ToolWindow => tool !== undefined,
+  );
+  const bottomControls = bottomTools.map((tool) => ids(tool.id).panel).join(' ');
+  const bottomSplitter =
+    bottomTools.length > 0 ? (
+      <Splitter
+        className={styles.splitBottom}
+        orientation="horizontal"
+        value={shown.bottom}
+        min={fit.ranges.bottom.min}
+        max={fit.ranges.bottom.max}
+        step={16}
+        bigStep={64}
+        direction={-1}
+        pxPerUnit={1}
+        label={`${t('toolWindows.resize')} ${bottomTools.map((tool) => tool.label).join(', ')}`}
+        controls={bottomControls}
+        {...resize('bottom')}
+      />
+    ) : null;
+
+  // The split works in percent (aria-valuenow is rounded); state stays a fraction.
+  const split = resize('bottomSplit');
+  const splitSplitter =
+    bottomTools.length === 2 ? (
+      <Splitter
+        orientation="vertical"
+        value={shown.bottomSplit * 100}
+        min={LIMITS.splitMin * 100}
+        max={LIMITS.splitMax * 100}
+        step={5}
+        bigStep={20}
+        direction={1}
+        pxPerUnit={Math.max(1, frameSize.width - 2 * stripW) / 100}
+        label={t('toolWindows.resizeSplit')}
+        valueText={`${Math.round(shown.bottomSplit * 100)}%`}
+        controls={bottomControls}
+        onChange={(v) => split.onChange(v / 100)}
+        onCommit={(v) => split.onCommit(v / 100)}
+        onEnd={split.onEnd}
+      />
+    ) : null;
+
   const vars = {
-    '--tool-windows-start': `${DEFAULT_SIZES.start}px`,
-    '--tool-windows-end': `${DEFAULT_SIZES.end}px`,
-    '--tool-windows-bottom': `${DEFAULT_SIZES.bottom}px`,
-    '--tool-windows-bottom-split': DEFAULT_SIZES.bottomSplit,
+    '--tool-windows-start': `${shown.start}px`,
+    '--tool-windows-end': `${shown.end}px`,
+    '--tool-windows-bottom': `${shown.bottom}px`,
+    '--tool-windows-bottom-split': shown.bottomSplit,
   } as CSSProperties;
 
   // bottomStart first: the bottom area's grid places them in DOM order.
-  const bottomPanels = [...panelsOf('bottomStart'), ...panelsOf('bottomEnd')];
+  const bottomStartPanels = panelsOf('bottomStart');
+  const bottomEndPanels = panelsOf('bottomEnd');
 
   // Every slot below keeps its position in every state, so `main` is never re-parented.
   return (
@@ -237,7 +382,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     // spread after `style` so they always win (splitters report them as aria-valuenow).
     <div
       {...rest}
-      ref={mergeRefs(ref, rootRef)}
+      ref={frameRef}
       className={clsx(
         styles.root,
         current.start !== null && styles.startOpen,
@@ -249,9 +394,12 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     >
       {strip('start')}
       {panelsOf('start')}
+      {sideSplitter('start')}
       <div className={styles.main}>{children}</div>
+      {sideSplitter('end')}
       {panelsOf('end')}
-      {bottomPanels.length > 0 ? (
+      {bottomSplitter}
+      {bottomStartPanels.length + bottomEndPanels.length > 0 ? (
         <div
           className={clsx(
             styles.bottom,
@@ -259,7 +407,9 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
           )}
           hidden={current.bottomStart === null && current.bottomEnd === null}
         >
-          {bottomPanels}
+          {bottomStartPanels}
+          {splitSplitter}
+          {bottomEndPanels}
         </div>
       ) : null}
       {strip('end')}

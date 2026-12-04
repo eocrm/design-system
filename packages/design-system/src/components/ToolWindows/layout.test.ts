@@ -2,6 +2,7 @@ import {
   areaOf,
   clampSizes,
   DEFAULT_SIZES,
+  fitSizes,
   narrowVisible,
   normalizeOpen,
   sizeRanges,
@@ -71,6 +72,46 @@ describe('clampSizes', () => {
   });
   it('leaves in-range values alone', () => {
     expect(clampSizes(DEFAULT_SIZES, ranges)).toEqual(DEFAULT_SIZES);
+  });
+});
+
+describe('fitSizes', () => {
+  const both = { ...closed, start: 'a', end: 'c' };
+  const frame = { width: 900, height: 800, stripW: 40 };
+  it('keeps sizes that fit', () => {
+    expect(fitSizes(frame, both, DEFAULT_SIZES).sizes).toEqual(DEFAULT_SIZES);
+  });
+  it('lets start win when both sides do not fit, end taking what is left', () => {
+    const r = fitSizes(frame, both, { ...DEFAULT_SIZES, start: 380, end: 9999 });
+    expect(r.sizes).toMatchObject({ start: 380, end: 200 }); // 900 - 80 - 380 - 240
+    expect(fitSizes(frame, both, { ...DEFAULT_SIZES, start: 9999 }).sizes).toMatchObject({
+      start: 420, // 900 - 80 - 160 - 240
+      end: 160,
+    });
+  });
+  it('applies only the minimums to an unmeasured frame, each max being the size', () => {
+    const r = fitSizes({ width: 0, height: 0, stripW: 0 }, both, {
+      start: 9999,
+      end: 10,
+      bottom: 300,
+      bottomSplit: 0.9,
+    });
+    expect(r.sizes).toEqual({ start: 9999, end: 160, bottom: 300, bottomSplit: 0.8 });
+    expect(r.ranges.start).toEqual({ min: 160, max: 9999 });
+    expect(r.ranges.end).toEqual({ min: 160, max: 160 });
+  });
+  it('ignores a closed end', () => {
+    const r = fitSizes(frame, { ...closed, start: 'a' }, { ...DEFAULT_SIZES, start: 9999 });
+    expect(r.sizes.start).toBe(580); // 900 - 80 - 240
+  });
+  it('reports ranges that contain the fitted sizes, even over-constrained', () => {
+    for (const width of [300, 900, 1200]) {
+      const r = fitSizes({ ...frame, width }, both, { ...DEFAULT_SIZES, start: 9999, end: 9999 });
+      for (const k of ['start', 'end'] as const) {
+        expect(r.sizes[k]).toBeGreaterThanOrEqual(r.ranges[k].min);
+        expect(r.sizes[k]).toBeLessThanOrEqual(r.ranges[k].max);
+      }
+    }
   });
 });
 

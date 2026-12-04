@@ -3,21 +3,25 @@
 
 // Layout frame (documented exception, like Split / AppLayout): it owns its
 // internal grid and fills a parent that has a height.
-//   [strip] [start panel] [main]   [end panel] [strip]
-//   [strip] [bottom ............................] [strip]
+//   [strip] [start panel] | [main] | [end panel] [strip]
+//   [strip] ----------------------------------- [strip]
+//   [strip] [bottom ................................] [strip]
 // A panel track is `auto` (0 with its panels hidden) until its area opens; the
 // open size comes from the --tool-windows-* sizes set inline on the root.
+// Splitter tracks are `auto`: empty (0) while their area is closed. The
+// splitter's line is the border between a panel and main.
 .root {
   display: grid;
   height: 100%;
   min-height: 0;
   grid-template-columns:
-    auto var(--tool-windows-start-track, auto) minmax(0, 1fr)
-    var(--tool-windows-end-track, auto) auto;
-  grid-template-rows: minmax(0, 1fr) var(--tool-windows-bottom-track, auto);
+    auto var(--tool-windows-start-track, auto) auto minmax(0, 1fr)
+    auto var(--tool-windows-end-track, auto) auto;
+  grid-template-rows: minmax(0, 1fr) auto var(--tool-windows-bottom-track, auto);
   grid-template-areas:
-    'stripStart start main end stripEnd'
-    'stripStart bottom bottom bottom stripEnd';
+    'stripStart start splitStart main splitEnd end stripEnd'
+    'stripStart splitBottom splitBottom splitBottom splitBottom splitBottom stripEnd'
+    'stripStart bottom bottom bottom bottom bottom stripEnd';
   background: var(--tool-windows-panel-bg);
 }
 
@@ -31,6 +35,18 @@
 
 .bottomOpen {
   --tool-windows-bottom-track: var(--tool-windows-bottom);
+}
+
+.splitStart {
+  grid-area: splitStart;
+}
+
+.splitEnd {
+  grid-area: splitEnd;
+}
+
+.splitBottom {
+  grid-area: splitBottom;
 }
 
 // The consumer's content decides how main scrolls.
@@ -147,12 +163,10 @@
 
 .start {
   grid-area: start;
-  border-inline-end: var(--border-width) solid var(--tool-windows-border-color);
 }
 
 .end {
   grid-area: end;
-  border-inline-start: var(--border-width) solid var(--tool-windows-border-color);
 }
 
 // Bottom area: the open bottom panels side by side (one open = full width).
@@ -163,9 +177,8 @@
   grid-auto-columns: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
-  border-block-start: var(--border-width) solid var(--tool-windows-border-color);
 
-  // Both bottom areas closed (panels may still be mounted-hidden): no border, no row.
+  // Both bottom areas closed (panels may still be mounted-hidden): no row.
   &[hidden] {
     display: none;
   }
@@ -174,11 +187,7 @@
 .bottomSplit {
   grid-template-columns:
     minmax(0, calc(var(--tool-windows-bottom-split) * 100%))
-    minmax(0, 1fr);
-}
-
-.bottomSplit > .bottomEnd {
-  border-inline-start: var(--border-width) solid var(--tool-windows-border-color);
+    auto minmax(0, 1fr);
 }
 
 .bottomStart,

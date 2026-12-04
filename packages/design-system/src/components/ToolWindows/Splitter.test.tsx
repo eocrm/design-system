@@ -127,12 +127,14 @@ describe('Splitter', () => {
     expect(onChange.mock.calls.at(-1)![0]).toBeCloseTo(0.4);
   });
 
-  it('click without movement emits nothing', () => {
-    const { sep, onChange, onCommit } = setup();
+  it('click without movement emits nothing but onEnd', () => {
+    const onEnd = vi.fn();
+    const { sep, onChange, onCommit } = setup({ onEnd });
     fireEvent.pointerDown(sep, { clientX: 100, pointerId: 1 });
     fireEvent.pointerUp(sep, { clientX: 100, pointerId: 1 });
     expect(onChange).not.toHaveBeenCalled();
     expect(onCommit).not.toHaveBeenCalled();
+    expect(onEnd).toHaveBeenCalledOnce();
   });
 
   it('ignores keys with Ctrl/Alt/Meta', () => {

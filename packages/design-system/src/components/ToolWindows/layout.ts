@@ -89,6 +89,38 @@ export function clampSizes(
   };
 }
 
+/**
+ * Sizes to render plus the ranges to report, for a frame that has been measured.
+ * When both sides don't fit, start wins: it is fitted leaving end only its
+ * minimum, then end takes what is left. The ranges are computed from the fitted
+ * sizes, so every size lies within its range (as aria-valuenow / min / max).
+ *
+ * An unmeasured frame (width or height 0: first render, SSR, no ResizeObserver)
+ * has no limits yet: only the minimums apply, and each max is the size itself,
+ * since aria-valuemax must be finite.
+ */
+export function fitSizes(
+  frame: { width: number; height: number; stripW: number },
+  open: ToolWindowsOpen,
+  sizes: ToolWindowSizes,
+): { sizes: ToolWindowSizes; ranges: ReturnType<typeof sizeRanges> } {
+  if (frame.width <= 0 || frame.height <= 0) {
+    const atMin = (min: number, v: number): Range => ({ min, max: Math.max(min, v) });
+    const ranges = {
+      start: atMin(LIMITS.sideMin, sizes.start),
+      end: atMin(LIMITS.sideMin, sizes.end),
+      bottom: atMin(LIMITS.bottomMin, sizes.bottom),
+      bottomSplit: { min: LIMITS.splitMin, max: LIMITS.splitMax },
+    };
+    return { sizes: clampSizes(sizes, ranges), ranges };
+  }
+  const endAtMin = { ...sizes, end: LIMITS.sideMin };
+  const start = clamp(sizes.start, sizeRanges(frame, open, endAtMin).start);
+  const rest = clampSizes(sizes, sizeRanges(frame, open, { ...sizes, start }));
+  const fitted = { ...rest, start };
+  return { sizes: fitted, ranges: sizeRanges(frame, open, fitted) };
+}
+
 /** Narrow mode shows one tool: the most recently opened that is still open, else the first open by area order. */
 export function narrowVisible(open: ToolWindowsOpen, lastOpened: readonly string[]): string | null {
   const openIds = AREAS.map((a) => open[a]).filter((id): id is string => id !== null);

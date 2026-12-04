@@ -21,6 +21,10 @@ export interface SplitterProps {
   onChange: (value: number) => void;
   /** Keyboard step and pointer release. */
   onCommit: (value: number) => void;
+  /** Pointer drag ended, after `onCommit` if the value changed. */
+  onEnd?: () => void;
+  /** Grid placement from the frame. */
+  className?: string;
 }
 
 /**
@@ -42,6 +46,8 @@ export function Splitter({
   valueText,
   onChange,
   onCommit,
+  onEnd,
+  className,
 }: SplitterProps) {
   const vertical = orientation === 'vertical';
   const drag = useRef<{ origin: number; start: number; sign: number; last: number } | null>(null);
@@ -95,6 +101,7 @@ export function Splitter({
     if (e.currentTarget.hasPointerCapture?.(e.pointerId))
       e.currentTarget.releasePointerCapture(e.pointerId);
     if (d.last !== d.start) onCommit(d.last);
+    onEnd?.();
   };
 
   return (
@@ -108,7 +115,7 @@ export function Splitter({
       aria-valuetext={valueText}
       aria-controls={controls}
       aria-label={label}
-      className={clsx(styles.splitter, vertical ? styles.vertical : styles.horizontal)}
+      className={clsx(styles.splitter, vertical ? styles.vertical : styles.horizontal, className)}
       onKeyDown={onKeyDown}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
