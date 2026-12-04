@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createPortal } from 'react-dom';
 import { ToolWindows, type ToolWindow, type ToolWindowsProps } from './ToolWindows';
+import { Modal } from '../Modal';
 
 const tools: ToolWindow[] = [
   {
@@ -64,6 +65,7 @@ const btn = (name: string) => screen.getByRole('button', { name });
 const region = (name: string) => screen.getByRole('region', { name });
 const isShown = (name: string) => screen.queryByRole('region', { name }) !== null;
 const root = () => screen.getByTestId('frame');
+const ALL_CLOSED = { start: null, end: null, bottomStart: null, bottomEnd: null };
 const frame = (props: Partial<ToolWindowsProps>) => (
   <ToolWindows data-testid="frame" tools={tools} collapseBelow="md" {...props}>
     <input aria-label="Main field" />
@@ -208,5 +210,57 @@ describe('ToolWindows narrow mode', () => {
     expect(region('Catalog')).toBe(before);
     resize(1000);
     expect(region('Catalog')).toBe(before);
+  });
+
+  it('dismissing the sheet closes every area, so no other sheet appears', async () => {
+    const onOpenChange = vi.fn();
+    const both = { start: 'catalog', bottomStart: 'log' };
+    const { unmount } = render(frame({ defaultOpen: both, onOpenChange }));
+    resize(400);
+    expect(isShown('Log')).toBe(true);
+    fireEvent.pointerDown(screen.getByRole('textbox', { name: 'Main field' }));
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledWith(ALL_CLOSED);
+    expect(screen.queryAllByRole('region')).toHaveLength(0);
+    unmount();
+
+    onOpenChange.mockClear();
+    render(frame({ defaultOpen: both, onOpenChange }));
+    resize(400);
+    await userEvent.click(screen.getByRole('button', { name: 'Hide' }));
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledWith(ALL_CLOSED);
+    expect(screen.queryAllByRole('region')).toHaveLength(0);
+    expect(btn('Log')).toHaveFocus();
+  });
+
+  it('the visible strip button closes every area', async () => {
+    const onOpenChange = vi.fn();
+    render(frame({ defaultOpen: { start: 'catalog', bottomStart: 'log' }, onOpenChange }));
+    resize(400);
+    await userEvent.click(btn('Log'));
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledWith(ALL_CLOSED);
+  });
+
+  it('inside a Modal, a pointer-down on main still closes the sheet', () => {
+    const onOpenChange = vi.fn();
+    render(
+      <Modal open onOpenChange={() => {}} aria-label="Dialog">
+        {frame({ defaultOpen: { start: 'catalog' }, onOpenChange })}
+      </Modal>,
+    );
+    resize(400);
+    fireEvent.pointerDown(screen.getByRole('textbox', { name: 'Main field' }));
+    expect(onOpenChange).toHaveBeenCalledWith(ALL_CLOSED);
+  });
+
+  it('focus in a panel that narrow mode hides moves to its strip button', async () => {
+    render(frame({ defaultOpen: { start: 'catalog' } }));
+    await userEvent.click(btn('Log'));
+    screen.getByRole('textbox', { name: 'Search catalog' }).focus();
+    resize(400);
+    expect(isShown('Catalog')).toBe(false);
+    expect(btn('Catalog')).toHaveFocus();
   });
 });

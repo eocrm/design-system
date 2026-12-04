@@ -198,16 +198,23 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
 
   // Open order, for which tool narrow mode shows. Appended (in record order)
   // whenever an area's id changes to a new one, whether from a click or props.
-  // Idempotent in render: a repeat render sees no change.
-  const lastOpened = useRef<string[]>([]);
-  const prevOpen = useRef<Partial<ToolWindowsOpen>>({});
-  for (const [area, id] of Object.entries(current) as [ToolWindowArea, string | null][]) {
-    if (id !== null && prevOpen.current[area] !== id) {
-      lastOpened.current = [...lastOpened.current.filter((x) => x !== id), id];
+  // Derived state (render-phase update, like `mounted`): a discarded render
+  // discards its update too.
+  const [order, setOrder] = useState<{ seen: Partial<ToolWindowsOpen>; ids: string[] }>({
+    seen: {},
+    ids: [],
+  });
+  const entries = Object.entries(current) as [ToolWindowArea, string | null][];
+  let lastOpened = order.ids;
+  if (entries.some(([area, id]) => (order.seen[area] ?? null) !== id)) {
+    for (const [area, id] of entries) {
+      if (id !== null && order.seen[area] !== id) {
+        lastOpened = [...lastOpened.filter((x) => x !== id), id];
+      }
     }
+    setOrder({ seen: current, ids: lastOpened });
   }
-  prevOpen.current = current;
-  const visible = narrow ? narrowVisible(current, lastOpened.current) : null;
+  const visible = narrow ? narrowVisible(current, lastOpened) : null;
   /** Shown = open in wide mode; the one visible tool in narrow mode. */
   const isShown = (tool: ToolWindow) =>
     narrow ? visible === tool.id : current[areaOf(tool)] === tool.id;
@@ -245,13 +252,21 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
       const sameSide = Array.from(stops).find((b) => b.closest(`[data-side="${side}"]`));
       (sameSide ?? stops[0])?.focus();
     }
+    // A panel hidden while holding focus (narrow mode now shows another tool, or
+    // a prop change closed it): hand focus to its strip button, not to body.
+    const active = document.activeElement;
+    const hiddenPanel = active?.closest('section[hidden]');
+    if (hiddenPanel && rootRef.current?.contains(hiddenPanel)) {
+      const tool = tools.find((t) => ids(t.id).panel === hiddenPanel.id);
+      if (tool) focusButton(tool);
+    }
   });
 
   const toggle = (tool: ToolWindow) => {
     const area = areaOf(tool);
     if (isShown(tool)) {
       pendingFocus.current = null;
-      setArea(area, null);
+      dismiss(area);
     } else {
       const request = { id: tool.id };
       pendingFocus.current = request;
@@ -265,7 +280,16 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     }
   };
 
-  const focusButton = (tool: ToolWindow) => document.getElementById(ids(tool.id).button)?.focus();
+  // Closing a shown tool. Narrow mode closes every area (one report), so
+  // dismissing the sheet never reveals another open-but-hidden one.
+  function dismiss(area: ToolWindowArea) {
+    if (narrow) setOpen({});
+    else setArea(area, null);
+  }
+
+  function focusButton(tool: ToolWindow) {
+    document.getElementById(ids(tool.id).button)?.focus();
+  }
 
   // Closing the sheet (Escape, outside pointer-down) returns focus to its strip
   // button only if focus was inside it; a hidden panel would otherwise drop it.
@@ -274,13 +298,14 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     if (document.getElementById(ids(tool.id).panel)?.contains(document.activeElement)) {
       focusButton(tool);
     }
-    setArea(areaOf(tool), null);
+    dismiss(areaOf(tool));
   };
 
   // Outside pointer-down closes the sheet. The sheet marks its own pointer-downs
   // (React bubbles them from portals too, so an overlay opened from the sheet
   // counts as inside); any strip button is ignored, so its click toggles once.
-  // An open overlay or floating surface takes the pointer-down instead.
+  // Outside the frame, an open overlay or floating surface takes the
+  // pointer-down instead; inside the frame (e.g. a frame in a Modal) it closes.
   const visibleTool = tools.find((tool) => tool.id === visible);
   const sheetPointerDown = useRef<Event | null>(null);
   const closeSheetRef = useRef<() => void>(() => {});
@@ -292,7 +317,8 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
       const target = e.target instanceof Element ? e.target : null;
       const button = target?.closest('[role="toolbar"] button');
       if (button && rootRef.current?.contains(button)) return;
-      if (overlayStack.hasOpenFloating() || overlayStack.topDepth() > 0) return;
+      const inFrame = target !== null && rootRef.current?.contains(target);
+      if (!inFrame && (overlayStack.hasOpenFloating() || overlayStack.topDepth() > 0)) return;
       closeSheetRef.current();
     };
     document.addEventListener('pointerdown', onPointerDown);
@@ -311,7 +337,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
           onHide={() => {
             pendingFocus.current = null;
             focusButton(tool);
-            setArea(areaOf(tool), null);
+            dismiss(areaOf(tool));
           }}
           // Wide: back to the strip, the panel stays. Narrow: the sheet covers main, so close it.
           onEscape={() => (narrow ? closeSheet(tool) : focusButton(tool))}

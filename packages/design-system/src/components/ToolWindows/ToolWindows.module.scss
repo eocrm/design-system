@@ -26,15 +26,15 @@
 }
 
 .startOpen {
-  --tool-windows-start-track: var(--tool-windows-start);
+  --tool-windows-start-track: var(--tool-windows-start, auto);
 }
 
 .endOpen {
-  --tool-windows-end-track: var(--tool-windows-end);
+  --tool-windows-end-track: var(--tool-windows-end, auto);
 }
 
 .bottomOpen {
-  --tool-windows-bottom-track: var(--tool-windows-bottom);
+  --tool-windows-bottom-track: var(--tool-windows-bottom, auto);
 }
 
 .splitStart {
@@ -186,7 +186,7 @@
 
 .bottomSplit {
   grid-template-columns:
-    minmax(0, calc(var(--tool-windows-bottom-split) * 100%))
+    minmax(0, calc(var(--tool-windows-bottom-split, 0.5) * 100%))
     auto minmax(0, 1fr);
 }
 
@@ -233,10 +233,14 @@
 // no splitters render) and the bottom wrapper dissolves so bottom panels are
 // root grid items too. Each sheet's containing block is the grid area from
 // main down to the bottom row, i.e. everything between the strips, so the
-// positioning never leaves the frame. Main is an isolated stacking context so
-// nothing positioned inside it paints over the sheet; it stays interactive.
+// positioning never leaves the frame. Stacking: main is an isolated stacking
+// context (z-index auto, painted in DOM order), and start panels precede it in
+// the DOM, so the sheet takes z-index 1 to paint over main and take its hits.
+// The narrow root isolates too, so that z-index never competes with anything
+// outside the frame. Main stays interactive (no backdrop).
 .narrow {
   position: relative;
+  isolation: isolate;
 
   .main {
     isolation: isolate;
@@ -249,6 +253,7 @@
   .panel {
     position: absolute;
     grid-area: main-start / main-start / bottom-end / main-end;
+    z-index: 1;
     box-shadow: var(--tool-windows-sheet-shadow);
   }
 
@@ -259,18 +264,18 @@
 
   .start {
     inset-inline-start: 0;
-    width: min(var(--tool-windows-start), var(--tool-windows-sheet-max));
+    width: min(var(--tool-windows-start, 100%), var(--tool-windows-sheet-max));
   }
 
   .end {
     inset-inline-end: 0;
-    width: min(var(--tool-windows-end), var(--tool-windows-sheet-max));
+    width: min(var(--tool-windows-end, 100%), var(--tool-windows-sheet-max));
   }
 
   .bottomStart,
   .bottomEnd {
     inset-inline: 0;
     inset-block-end: 0;
-    height: min(var(--tool-windows-bottom), var(--tool-windows-sheet-max));
+    height: min(var(--tool-windows-bottom, 100%), var(--tool-windows-sheet-max));
   }
 }
