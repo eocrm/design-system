@@ -3,7 +3,7 @@
  * components render a consistent shape regardless of view (month/week/day/agenda).
  */
 export interface Day {
-  /** Local midnight of this calendar day. Time component is always 00:00:00.000. */
+  /** Local midnight of this calendar day, or zone midnight when `timeZone` is set. Time component is always 00:00:00.000. */
   date: Date;
   /** 1..31. */
   dayOfMonth: number;
@@ -14,7 +14,7 @@ export interface Day {
   isWeekend: boolean;
   /** 0..6, where 0 is the locale's first-day-of-week. Useful for styling column position. */
   weekday: number;
-  /** 'YYYY-MM-DD' in local time. Stable React key, comparison handle, event-lookup index. */
+  /** 'YYYY-MM-DD' in local time, or in `timeZone` when set. Stable React key, comparison handle, event-lookup index. */
   key: string;
 }
 

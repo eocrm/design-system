@@ -1,14 +1,6 @@
 import { useMemo } from 'react';
 import { useLocale } from '../i18n/useLocale';
-import {
-  addDays,
-  daysBetween,
-  isSameMonth,
-  isToday,
-  isWeekend,
-  startOfDay,
-  toDateKey,
-} from './dateMath';
+import { getDateOps } from './dateOps';
 import { formatRange } from './formatters';
 import { getFirstDayOfWeek, getWeekendDays } from './weekInfo';
 import type { Day } from './types';
@@ -19,6 +11,11 @@ export interface UseAgendaOptions {
   locale?: string;
   /** Override the first day of the week. Defaults to `getFirstDayOfWeek(locale)`. */
   weekStartsOn?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  /**
+   * IANA time zone (e.g. `'Europe/London'`). Day `Date`s become zone-midnight
+   * instants and labels read the zone's wall clock. Defaults to the browser zone.
+   */
+  timeZone?: string;
 }
 
 /** Result shape returned by {@link useAgenda}. */
@@ -40,31 +37,36 @@ export function useAgenda(from: Date, to: Date, options: UseAgendaOptions = {}):
   const contextLocale = useLocale();
   const locale = options.locale ?? contextLocale;
   const weekStartsOn = options.weekStartsOn ?? getFirstDayOfWeek(locale);
+  const { timeZone } = options;
 
   return useMemo(() => {
-    const start = startOfDay(from);
-    const end = startOfDay(to);
-    const count = Math.max(0, daysBetween(start, end)) + 1;
+    const ops = getDateOps(timeZone);
+    const zone = ops.timeZone;
+    const start = ops.startOfDay(from);
+    const end = ops.startOfDay(to);
+    const count = Math.max(0, ops.daysBetween(start, end)) + 1;
+    const now = ops.now();
     const weekendDays = getWeekendDays(locale);
 
     const days: Day[] = [];
     for (let i = 0; i < count; i++) {
-      const date = addDays(start, i);
+      const date = ops.addDays(start, i);
+      const { day, weekday } = ops.wall(date);
       days.push({
         date,
-        dayOfMonth: date.getDate(),
-        isCurrentMonth: isSameMonth(date, start),
-        isToday: isToday(date),
-        isWeekend: isWeekend(date, weekendDays),
-        weekday: (date.getDay() - weekStartsOn + 7) % 7,
-        key: toDateKey(date),
+        dayOfMonth: day,
+        isCurrentMonth: ops.isSameMonth(date, start),
+        isToday: ops.isSameDay(date, now),
+        isWeekend: (weekendDays as readonly number[]).includes(weekday),
+        weekday: (weekday - weekStartsOn + 7) % 7,
+        key: ops.toDateKey(date),
       });
     }
 
     return {
       days,
-      rangeLabel: formatRange(start, end, locale),
+      rangeLabel: formatRange(start, end, locale, zone),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from.getTime(), to.getTime(), locale, weekStartsOn]);
+  }, [from.getTime(), to.getTime(), locale, weekStartsOn, timeZone]);
 }

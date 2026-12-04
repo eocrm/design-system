@@ -1,15 +1,6 @@
 import { useMemo } from 'react';
 import { useLocale } from '../i18n/useLocale';
-import {
-  addDays,
-  endOfMonth,
-  isSameMonth,
-  isToday,
-  isWeekend,
-  startOfMonth,
-  startOfWeek,
-  toDateKey,
-} from './dateMath';
+import { getDateOps } from './dateOps';
 import { formatMonth, formatWeekdayShort } from './formatters';
 import { getFirstDayOfWeek, getWeekendDays } from './weekInfo';
 import type { Day, MonthGrid, Week } from './types';
@@ -20,6 +11,11 @@ export interface UseMonthOptions {
   locale?: string;
   /** Override the first day of the week. Defaults to `getFirstDayOfWeek(locale)`. */
   weekStartsOn?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  /**
+   * IANA time zone (e.g. `'Europe/London'`). Day `Date`s become zone-midnight
+   * instants and labels read the zone's wall clock. Defaults to the browser zone.
+   */
+  timeZone?: string;
 }
 
 /**
@@ -34,15 +30,19 @@ export function useMonth(anchor: Date, options: UseMonthOptions = {}): MonthGrid
   const contextLocale = useLocale();
   const locale = options.locale ?? contextLocale;
   const weekStartsOn = options.weekStartsOn ?? getFirstDayOfWeek(locale);
+  const { timeZone } = options;
 
   return useMemo(() => {
-    const anchorMonth = startOfMonth(anchor);
-    const gridStart = startOfWeek(anchorMonth, weekStartsOn);
+    const ops = getDateOps(timeZone);
+    const zone = ops.timeZone;
+    const anchorMonth = ops.startOfMonth(anchor);
+    const gridStart = ops.startOfWeek(anchorMonth, weekStartsOn);
+    const now = ops.now();
     const weekendDays = getWeekendDays(locale);
 
     const weeks: Week[] = [];
     let cursor = gridStart;
-    const anchorEnd = endOfMonth(anchor);
+    const anchorEnd = ops.endOfMonth(anchor);
     for (let w = 0; w < 6; w++) {
       // Stop if the next week would start entirely after the anchor month.
       if (w > 0 && cursor > anchorEnd) {
@@ -53,30 +53,30 @@ export function useMonth(anchor: Date, options: UseMonthOptions = {}): MonthGrid
         const date = new Date(cursor);
         week.push({
           date,
-          dayOfMonth: date.getDate(),
-          isCurrentMonth: isSameMonth(date, anchor),
-          isToday: isToday(date),
-          isWeekend: isWeekend(date, weekendDays),
+          dayOfMonth: ops.wall(date).day,
+          isCurrentMonth: ops.isSameMonth(date, anchor),
+          isToday: ops.isSameDay(date, now),
+          isWeekend: (weekendDays as readonly number[]).includes(ops.wall(date).weekday),
           weekday: d,
-          key: toDateKey(date),
+          key: ops.toDateKey(date),
         });
-        cursor = addDays(cursor, 1);
+        cursor = ops.addDays(cursor, 1);
       }
       weeks.push(week as unknown as Week);
     }
 
     const weekdayLabels: string[] = [];
     for (let d = 0; d < 7; d++) {
-      weekdayLabels.push(formatWeekdayShort(addDays(gridStart, d), locale));
+      weekdayLabels.push(formatWeekdayShort(ops.addDays(gridStart, d), locale, zone));
     }
 
     return {
-      year: anchor.getFullYear(),
-      month: anchor.getMonth(),
-      monthLabel: formatMonth(anchor, locale),
+      year: ops.wall(anchor).year,
+      month: ops.wall(anchor).month,
+      monthLabel: formatMonth(anchor, locale, zone),
       weekdayLabels,
       weeks,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchor.getTime(), locale, weekStartsOn]);
+  }, [anchor.getTime(), locale, weekStartsOn, timeZone]);
 }

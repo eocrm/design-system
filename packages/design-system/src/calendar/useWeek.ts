@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useLocale } from '../i18n/useLocale';
-import { addDays, isToday, isWeekend, isSameMonth, startOfWeek, toDateKey } from './dateMath';
+import { getDateOps } from './dateOps';
 import { formatRange, formatWeekdayShort } from './formatters';
 import { getFirstDayOfWeek, getWeekendDays } from './weekInfo';
 import type { Day, Week } from './types';
@@ -11,6 +11,11 @@ export interface UseWeekOptions {
   locale?: string;
   /** Override the first day of the week. */
   weekStartsOn?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  /**
+   * IANA time zone (e.g. `'Europe/London'`). Day `Date`s become zone-midnight
+   * instants and labels read the zone's wall clock. Defaults to the browser zone.
+   */
+  timeZone?: string;
 }
 
 /** Result shape returned by {@link useWeek}. */
@@ -31,32 +36,36 @@ export function useWeek(anchor: Date, options: UseWeekOptions = {}): WeekResult 
   const contextLocale = useLocale();
   const locale = options.locale ?? contextLocale;
   const weekStartsOn = options.weekStartsOn ?? getFirstDayOfWeek(locale);
+  const { timeZone } = options;
 
   return useMemo(() => {
-    const start = startOfWeek(anchor, weekStartsOn);
+    const ops = getDateOps(timeZone);
+    const zone = ops.timeZone;
+    const start = ops.startOfWeek(anchor, weekStartsOn);
+    const now = ops.now();
     const weekendDays = getWeekendDays(locale);
 
     const days: Day[] = [];
     for (let i = 0; i < 7; i++) {
-      const date = addDays(start, i);
+      const date = ops.addDays(start, i);
       days.push({
         date,
-        dayOfMonth: date.getDate(),
-        isCurrentMonth: isSameMonth(date, anchor),
-        isToday: isToday(date),
-        isWeekend: isWeekend(date, weekendDays),
+        dayOfMonth: ops.wall(date).day,
+        isCurrentMonth: ops.isSameMonth(date, anchor),
+        isToday: ops.isSameDay(date, now),
+        isWeekend: (weekendDays as readonly number[]).includes(ops.wall(date).weekday),
         weekday: i,
-        key: toDateKey(date),
+        key: ops.toDateKey(date),
       });
     }
 
-    const weekdayLabels = days.map((d) => formatWeekdayShort(d.date, locale));
+    const weekdayLabels = days.map((d) => formatWeekdayShort(d.date, locale, zone));
 
     return {
-      weekLabel: formatRange(start, days[6].date, locale),
+      weekLabel: formatRange(start, days[6].date, locale, zone),
       days: days as unknown as Week,
       weekdayLabels,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchor.getTime(), locale, weekStartsOn]);
+  }, [anchor.getTime(), locale, weekStartsOn, timeZone]);
 }
