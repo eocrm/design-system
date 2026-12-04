@@ -105,11 +105,25 @@ export interface ToolWindowsProps extends HTMLAttributes<HTMLDivElement> {
    * `data-collapsed="true" | "false"` when set. Default: never collapses.
    */
   collapseBelow?: 'sm' | 'md' | 'lg';
+  /**
+   * Grab area on EACH side of a splitter's 1px line. The area overlays the
+   * neighbouring panels and takes no layout space.
+   * - `sm` — 4px (`--space-1`): the default look; the line stays precise.
+   * - `md` — 8px (`--space-2`): easier to grab with a mouse.
+   * - `lg` — 12px (`--space-3`): for touch-heavy or accessibility-first screens.
+   *
+   * Sets `--tool-windows-splitter-hit` on the root, so it wins over a token
+   * override on an ancestor. Leave it unset to keep a theme or consumer
+   * override of `--tool-windows-splitter-hit` (default `sm`, 4px).
+   */
+  splitterHitArea?: 'sm' | 'md' | 'lg';
   /** The main area. Never remounted when tools open or close. */
   children: ReactNode;
 }
 
 const encode = (id: string) => encodeURIComponent(id);
+
+const HIT_CLASS = { sm: styles.hitSm, md: styles.hitMd, lg: styles.hitLg };
 
 const SIZE_KEYS = Object.keys(DEFAULT_SIZES) as (keyof ToolWindowSizes)[];
 
@@ -138,6 +152,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     defaultSizes,
     onSizeChange,
     collapseBelow,
+    splitterHitArea,
     className,
     style,
     children,
@@ -569,6 +584,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
         !narrow && current.start !== null && styles.startOpen,
         !narrow && current.end !== null && styles.endOpen,
         !narrow && bottomOpen && styles.bottomOpen,
+        splitterHitArea && HIT_CLASS[splitterHitArea],
         className,
       )}
       style={{ ...style, ...vars }}

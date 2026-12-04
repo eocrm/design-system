@@ -485,3 +485,29 @@ describe('ToolWindows', () => {
     error.mockRestore();
   });
 });
+
+// DS-120: splitterHitArea re-points the hit token on the root, one preset class
+// each; unset, the root carries none, so an inherited token override applies.
+describe('splitterHitArea', () => {
+  const frame = (hit?: 'sm' | 'md' | 'lg') =>
+    render(
+      <ToolWindows data-testid="frame" tools={tools} splitterHitArea={hit}>
+        <div />
+      </ToolWindows>,
+    );
+  // jsdom applies no stylesheet: the class → token mapping is pinned in
+  // ToolWindows.styles.test.ts, the rendered width in the Playwright spec.
+  it.each([
+    ['sm', /hitSm/],
+    ['md', /hitMd/],
+    ['lg', /hitLg/],
+  ] as const)('%s puts its preset class on the root', (hit, cls) => {
+    frame(hit);
+    expect(screen.getByTestId('frame').className).toMatch(cls);
+  });
+
+  it('unset adds no preset class, leaving the token to the cascade', () => {
+    frame();
+    expect(screen.getByTestId('frame').className).not.toMatch(/hit(Sm|Md|Lg)/);
+  });
+});

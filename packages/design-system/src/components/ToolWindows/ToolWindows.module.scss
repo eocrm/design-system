@@ -28,6 +28,20 @@
   background: var(--tool-windows-panel-bg);
 }
 
+// splitterHitArea: the preset re-points the hit token on the root only when
+// the prop is set, so an inherited override of the token applies otherwise.
+.hitSm {
+  --tool-windows-splitter-hit: var(--tool-windows-splitter-hit-sm);
+}
+
+.hitMd {
+  --tool-windows-splitter-hit: var(--tool-windows-splitter-hit-md);
+}
+
+.hitLg {
+  --tool-windows-splitter-hit: var(--tool-windows-splitter-hit-lg);
+}
+
 .startOpen {
   --tool-windows-start-track: var(--tool-windows-start, auto);
 }

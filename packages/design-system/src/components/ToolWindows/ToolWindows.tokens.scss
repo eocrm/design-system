@@ -39,6 +39,11 @@
   --tool-windows-splitter-line-active: var(--color-accent);
   --tool-windows-splitter-hit: var(--space-1);
 
+  // splitterHitArea presets.
+  --tool-windows-splitter-hit-sm: var(--space-1);
+  --tool-windows-splitter-hit-md: var(--space-2);
+  --tool-windows-splitter-hit-lg: var(--space-3);
+
   // Narrow-mode sheet: largest share of the frame it may cover, and its shadow.
   --tool-windows-sheet-max: 85%;
   --tool-windows-sheet-shadow: var(--shadow-lg);

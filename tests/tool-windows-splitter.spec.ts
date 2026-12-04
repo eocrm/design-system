@@ -35,3 +35,18 @@ test('splitters are 1px in layout with a hit area over both neighbours (DS-120)'
     expect(r.hits, name).toEqual([true, true]);
   }
 });
+
+// splitterHitArea="lg": 12px of grab area each side of the line, still 1px in layout.
+test('splitterHitArea="lg" widens the grab area to 12px each side', async ({ page }) => {
+  await page.goto('/components/tool-windows');
+  const sep = page.getByRole('separator', { name: 'Resize Каталог' }).last();
+  await sep.scrollIntoViewIfNeeded();
+  const r = await sep.evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    const at = (d: number) =>
+      document.elementFromPoint(b.left + 0.5 + d, b.top + b.height / 2) === el;
+    return { width: b.width, hits: [at(-11), at(11), at(-14), at(14)] };
+  });
+  expect(r.width).toBe(1);
+  expect(r.hits).toEqual([true, true, false, false]);
+});

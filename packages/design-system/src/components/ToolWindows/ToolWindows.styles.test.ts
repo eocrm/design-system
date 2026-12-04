@@ -52,3 +52,22 @@ describe('splitter hit area (DS-120)', () => {
     expect(before).toMatch(/inset-block:\s*calc\(-1 \* var\(--tool-windows-splitter-hit\)\)/);
   });
 });
+
+// splitterHitArea presets: each class re-points the hit token to its preset,
+// and each preset is a space token (sm 4px / md 8px / lg 12px).
+it('splitterHitArea classes map to --space-1 / --space-2 / --space-3 presets', () => {
+  const scss = read('ToolWindows.module.scss');
+  const tokens = read('ToolWindows.tokens.scss');
+  for (const [cls, size, space] of [
+    ['hitSm', 'sm', 1],
+    ['hitMd', 'md', 2],
+    ['hitLg', 'lg', 3],
+  ] as const) {
+    expect(scss).toMatch(
+      new RegExp(
+        `\\.${cls}\\s*\\{\\s*--tool-windows-splitter-hit:\\s*var\\(--tool-windows-splitter-hit-${size}\\);`,
+      ),
+    );
+    expect(tokens).toContain(`--tool-windows-splitter-hit-${size}: var(--space-${space});`);
+  }
+});
