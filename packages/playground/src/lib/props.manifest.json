@@ -586,35 +586,35 @@
           "type": "Date",
           "required": false,
           "default": "",
-          "description": "Navigation cursor (controlled)."
+          "description": "Navigation cursor (controlled). With `timeZone` set, read as the zone date containing this instant."
         },
         {
           "name": "defaultValue",
           "type": "Date",
           "required": false,
           "default": "",
-          "description": "Initial cursor (uncontrolled). Defaults to `new Date()`."
+          "description": "Initial cursor (uncontrolled). Defaults to `new Date()`. With `timeZone` set, read as the zone date containing this instant."
         },
         {
           "name": "onChange",
           "type": "((date: Date) => void)",
           "required": false,
           "default": "",
-          "description": "Fires on prev/next/today/keyboard navigation."
+          "description": "Fires on prev/next/today/keyboard navigation. With `timeZone` set, the\ndate is the instant of 00:00 that day in the zone."
         },
         {
           "name": "onDayClick",
           "type": "((date: Date) => void)",
           "required": false,
           "default": "",
-          "description": "Fires when the user clicks a day cell's empty space.\n- Month view: empty space in a day cell, the \"+N more\" overflow chip, or\n  keyboard activation (Enter/Space) on a focused cell.\n- Week/Day view: empty hour-grid space inside that day's column —\n  **mouse click only**. There is no keyboard equivalent in v3; consumers\n  needing keyboard activation in week/day should surface their detail UI\n  through the focusable event chips (which fire `onEventClick`)."
+          "description": "Fires when the user clicks a day cell's empty space, with that day's local\nmidnight — or its zone midnight when `timeZone` is set.\n- Month view: empty space in a day cell, the \"+N more\" overflow chip, or\n  keyboard activation (Enter/Space) on a focused cell.\n- Week/Day view: empty hour-grid space inside that day's column —\n  **mouse click only**. There is no keyboard equivalent in v3; consumers\n  needing keyboard activation in week/day should surface their detail UI\n  through the focusable event chips (which fire `onEventClick`)."
         },
         {
           "name": "dayAction",
           "type": "CalendarDayAction",
           "required": false,
           "default": "",
-          "description": "Per-day action button (e.g. \"+ add event on this day\"); activating it never\nalso fires `onDayClick`.\n- Month: beside the day number, shown on cell hover / focus-within; only the\n  roving-focused cell's button is a tab stop. Hidden on coarse pointers.\n- Week: in each date column header, after the date. Hidden on coarse pointers.\n- Day: in the date column header (not rendered in resource columns); always shown.\n- Agenda: beside each day heading, always shown. Agenda lists only days that\n  have events, so other days get no action."
+          "description": "Per-day action button (e.g. \"+ add event on this day\"); activating it never\nalso fires `onDayClick`.\n- Month: beside the day number, shown on cell hover / focus-within; only the\n  roving-focused cell's button is a tab stop. Hidden on coarse pointers.\n- Week: in each date column header, after the date. Hidden on coarse pointers.\n- Day: in the date column header (not rendered in resource columns); always shown.\n- Agenda: beside each day heading, always shown. Agenda lists only days that\n  have events, so other days get no action.\n\nIts `label` / `onActivate` receive the day's midnight (zone midnight when\n`timeZone` is set)."
         },
         {
           "name": "onEventClick",
@@ -636,6 +636,13 @@
           "required": false,
           "default": "",
           "description": "Override locale-derived first day of week."
+        },
+        {
+          "name": "timeZone",
+          "type": "string",
+          "required": false,
+          "default": "",
+          "description": "IANA time zone to draw the calendar in (e.g. `'Europe/London'`). Defaults\nto the browser's zone. Day, week and month boundaries, \"today\", the now\nline, event placement and every displayed time and date follow the zone's\nwall clock; hour rows stay 24 wall-clock rows on DST days.\n\nDay-valued dates are zone-midnight instants: `value` / `defaultValue` and\nall-day event `startsAt` / `endsAt` are read as the zone date containing\nthe instant, and `onChange`, `onDayClick` and `dayAction` emit 00:00 in the\nzone (4 Dec in London is `2026-12-04T00:00:00Z`). Read them back with the\nsame zone — local getters in another browser zone can show the previous day.\n\nAn unknown zone logs a dev-mode `console.error` and falls back to the\nbrowser zone."
         },
         {
           "name": "maxLanesPerWeek",
@@ -8073,7 +8080,7 @@
           "type": "((open: ToolWindowsOpen) => void)",
           "required": false,
           "default": "",
-          "description": "Fires on every user toggle (strip button, Hide) with the full normalized open record."
+          "description": "Fires on every user change with the full normalized open record: strip\nbuttons and Hide, and in narrow mode also Escape and a pointer-down outside\nthe sheet. Never for `open` / `tools` prop changes or crossing the breakpoint."
         },
         {
           "name": "sizes",
@@ -8101,7 +8108,7 @@
           "type": "\"sm\" | \"md\" | \"lg\"",
           "required": false,
           "default": "",
-          "description": "Frame width (container, not viewport) at or below which the frame turns\nnarrow: `sm` 480px / `md` 640px / `lg` 768px, the same scale as `Split`.\nNarrow shows only the most recently opened open tool, as a non-modal sheet\nover main from its edge (stored size, capped to a share of the frame); main\nstays interactive, and there are no splitters. Escape, Hide, its strip button\nor a pointer-down outside the sheet closes it. Opening a tool while narrow\ncloses every other area (one `onOpenChange`); crossing the breakpoint never\nchanges `open`, and widening shows the full layout again. The root carries\n`data-collapsed=\"true\" | \"false\"` when set. Default: never collapses."
+          "description": "Frame width (container, not viewport) at or below which the frame turns\nnarrow: `sm` 480px / `md` 640px / `lg` 768px, the same scale as `Split`.\nNarrow shows only the most recently opened open tool, as a non-modal sheet\nover main from its edge (stored size, capped to a share of the frame); main\nstays interactive (Tab can reach main's controls under the sheet), and there\nare no splitters. Escape, Hide, its strip button\nor a pointer-down outside the sheet closes it. Opening a tool while narrow\ncloses every other area (one `onOpenChange`); crossing the breakpoint never\nchanges `open`, and widening shows the full layout again. The root carries\n`data-collapsed=\"true\" | \"false\"` when set. Default: never collapses."
         },
         {
           "name": "children",
