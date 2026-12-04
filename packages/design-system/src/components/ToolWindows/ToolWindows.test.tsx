@@ -373,4 +373,21 @@ describe('ToolWindows', () => {
     await userEvent.click(btn('Catalog'));
     expect(screen.getByRole('textbox', { name: 'Search catalog' })).toHaveFocus();
   });
+
+  it('a request the parent ignored does not let a later prop-driven open take focus', async () => {
+    const { rerender } = render(
+      <ToolWindows tools={tools} open={{ start: null }}>
+        <div />
+      </ToolWindows>,
+    );
+    await userEvent.click(btn('Catalog')); // parent ignores onOpenChange
+    await new Promise((resolve) => setTimeout(resolve, 0)); // the request expires
+    rerender(
+      <ToolWindows tools={tools} open={{ start: 'catalog' }}>
+        <div />
+      </ToolWindows>,
+    );
+    expect(panel('Catalog')).toBeVisible();
+    expect(btn('Catalog')).toHaveFocus();
+  });
 });

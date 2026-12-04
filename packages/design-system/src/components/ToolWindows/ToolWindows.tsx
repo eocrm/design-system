@@ -1,6 +1,7 @@
 import {
   forwardRef,
   useId,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -133,14 +134,18 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
 
   // Only the component's own interactions move focus; prop-driven changes never do.
   // Kept until that tool is open (a controlled parent may commit `open` a render
-  // later) or until another toggle / Hide replaces it.
-  const pendingFocus = useRef<string | null>(null);
+  // later, e.g. from an effect), until another toggle / Hide replaces it, or until
+  // the current task ends — so a stale request never lets a later prop-driven
+  // open take focus.
+  const pendingFocus = useRef<{ id: string } | null>(null);
+  const pendingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(pendingTimer.current), []);
   // Side of a removed panel that held focus (set from ToolPanel's unmount).
   const lostFocus = useRef<'start' | 'end' | null>(null);
 
   useLayoutEffect(() => {
-    const id = pendingFocus.current;
-    if (id !== null && openIds.includes(id)) {
+    const id = pendingFocus.current?.id;
+    if (id !== undefined && openIds.includes(id)) {
       pendingFocus.current = null;
       const section = document.getElementById(ids(id).panel);
       const body = section?.querySelector(`.${styles.body}`);
@@ -168,7 +173,12 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
       pendingFocus.current = null;
       setArea(area, null);
     } else {
-      pendingFocus.current = tool.id;
+      const request = { id: tool.id };
+      pendingFocus.current = request;
+      clearTimeout(pendingTimer.current);
+      pendingTimer.current = setTimeout(() => {
+        if (pendingFocus.current === request) pendingFocus.current = null;
+      }, 0);
       setArea(area, tool.id);
     }
   };
