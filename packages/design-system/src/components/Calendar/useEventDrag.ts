@@ -6,7 +6,7 @@ import {
   type MutableRefObject,
   type PointerEvent,
 } from 'react';
-import { startOfDay } from '../../calendar/dateMath';
+import { localOps, type DateOps } from '../../calendar/dateOps';
 import type {
   CalendarDropCandidate,
   CalendarDropResult,
@@ -88,6 +88,8 @@ export interface UseEventDragArgs {
   onEventMove?: (event: CalendarEvent, next: CalendarEventMove) => CalendarDropResult;
   onEventResize?: (event: CalendarEvent, next: CalendarEventResize) => CalendarDropResult;
   canDropEvent?: (event: CalendarEvent, next: CalendarDropCandidate) => boolean;
+  /** Date operations that read and write grid minutes — the Calendar's zone. Defaults to the browser zone. */
+  ops?: DateOps;
 }
 
 export interface UseEventDragResult {
@@ -152,13 +154,13 @@ interface DragFrame {
   durationMs: number;
 }
 
-/** A Date on `day`'s calendar date, at `minutes` past local midnight. */
-function dateAtMinutes(day: Date, minutes: number): Date {
-  const d = startOfDay(day);
+/** A Date on `day`'s calendar date (in `ops`'s zone), at `minutes` past its midnight. */
+function dateAtMinutes(ops: DateOps, day: Date, minutes: number): Date {
+  const { year, month, day: date } = ops.wall(day);
   // Wall-clock arithmetic, and it rolls past 24:00 into the next day — which
-  // is what an overnight booking needs.
-  d.setMinutes(d.getMinutes() + minutes);
-  return d;
+  // is what an overnight booking needs. A skipped time moves forward; a
+  // repeated one takes the earlier instant (`DateOps.fromWall`).
+  return ops.fromWall({ year, month, day: date, hour: 0, minute: minutes });
 }
 
 /** Round to the nearest multiple of `snap` (always >= 1 so this can't divide by zero). */
@@ -171,21 +173,18 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /** Capture the semantic frame for a gesture on `block`. */
-function frameOf(block: TimedEventBlock, baseMinutes: number): DragFrame {
+function frameOf(block: TimedEventBlock, baseMinutes: number, ops: DateOps): DragFrame {
   const { event } = block;
   const start = event.startsAt;
-  const startMinutes = start.getHours() * 60 + start.getMinutes() - baseMinutes;
+  const startWall = ops.minutesIntoDay(start);
+  const startMinutes = startWall - baseMinutes;
   const end = event.endsAt ?? event.startsAt;
   // Wall-clock, NOT elapsed: `dateAtMinutes` projects in wall-clock minutes,
   // so an elapsed-ms duration disagrees with it by an hour either side of a
   // daylight-saving transition — proposing a resize that changes nothing, or
   // a move that silently loses an hour.
-  const dayDiff = Math.round(
-    (startOfDay(end).getTime() - startOfDay(start).getTime()) / 86_400_000,
-  );
-  const startWall = start.getHours() * 60 + start.getMinutes();
-  const endWall = end.getHours() * 60 + end.getMinutes();
-  const wallMinutes = Math.max(0, dayDiff * 24 * 60 + (endWall - startWall));
+  const dayDiff = ops.daysBetween(start, end);
+  const wallMinutes = Math.max(0, dayDiff * 24 * 60 + (ops.minutesIntoDay(end) - startWall));
   return {
     event,
     columnIndex: block.dayIndex,
@@ -200,6 +199,7 @@ interface ProjectionConfig {
   baseMinutes: number;
   visibleMinutes: number;
   snap: number;
+  ops: DateOps;
 }
 
 /**
@@ -242,7 +242,7 @@ function project(
       Math.min(0, frame.startMinutes),
       Math.max(cfg.visibleMinutes - cfg.snap, frame.startMinutes),
     );
-    const movedStart = dateAtMinutes(column.date, cfg.baseMinutes + startMinutes);
+    const movedStart = dateAtMinutes(cfg.ops, column.date, cfg.baseMinutes + startMinutes);
     return {
       eventId: frame.event.id,
       mode,
@@ -285,7 +285,7 @@ function project(
     endMinutes,
     clamped: endMinutes !== requested,
     startsAt: frame.event.startsAt,
-    endsAt: dateAtMinutes(column.date, cfg.baseMinutes + endMinutes),
+    endsAt: dateAtMinutes(cfg.ops, column.date, cfg.baseMinutes + endMinutes),
     invalid: false,
   };
 }
@@ -326,6 +326,7 @@ export function useEventDrag({
   onEventMove,
   onEventResize,
   canDropEvent,
+  ops = localOps,
 }: UseEventDragArgs): UseEventDragResult {
   const [preview, setPreview] = useState<DragPreview | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -389,6 +390,7 @@ export function useEventDrag({
     snap,
     canDropEvent,
     columnElements,
+    ops,
   });
   useEffect(() => {
     latest.current = {
@@ -399,6 +401,7 @@ export function useEventDrag({
       snap,
       canDropEvent,
       columnElements,
+      ops,
     };
   });
 
@@ -425,6 +428,7 @@ export function useEventDrag({
       baseMinutes: latest.current.baseMinutes,
       visibleMinutes: latest.current.visibleMinutes,
       snap: latest.current.snap,
+      ops: latest.current.ops,
     }),
     [],
   );
@@ -588,7 +592,7 @@ export function useEventDrag({
       tokenRef.current += 1;
       gestureRef.current = {
         token: tokenRef.current,
-        frame: frameOf(block, latest.current.baseMinutes),
+        frame: frameOf(block, latest.current.baseMinutes, latest.current.ops),
         mode,
         pointerId: e.pointerId,
         originX: e.clientX,
@@ -730,7 +734,7 @@ export function useEventDrag({
       // stuck in the dragging state.
       if (gestureRef.current) return;
 
-      const frame = frameOf(block, latest.current.baseMinutes);
+      const frame = frameOf(block, latest.current.baseMinutes, latest.current.ops);
       const step = latest.current.snap;
       const columnIndex = clamp(
         frame.columnIndex + (delta.columns ?? 0),

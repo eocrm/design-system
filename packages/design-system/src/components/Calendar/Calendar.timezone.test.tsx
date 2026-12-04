@@ -135,6 +135,29 @@ describe('Calendar timeZone — month view', () => {
     expect(onChange.mock.calls[0][0].toISOString()).toBe('2027-01-04T00:00:00.000Z');
   });
 
+  it('emits zone midnight from Enter / Space on a day and from the "+N more" chip', () => {
+    const onDayClick = vi.fn();
+    const { container } = renderCal({
+      view: 'month',
+      defaultValue: new Date('2026-12-04T12:00:00Z'),
+      maxLanesPerWeek: 1,
+      events: [
+        ev('a', '2026-12-04T09:00:00Z', '2026-12-04T10:00:00Z'),
+        ev('b', '2026-12-04T11:00:00Z', '2026-12-04T12:00:00Z'),
+      ],
+      onDayClick,
+    });
+    const cell = container.querySelector<HTMLElement>('[data-date-key="2026-12-04"]')!;
+    fireEvent.keyDown(cell, { key: 'Enter' });
+    fireEvent.keyDown(cell, { key: ' ' });
+    fireEvent.click(screen.getByRole('button', { name: /more/i }));
+    expect(onDayClick.mock.calls.map(([d]) => d.toISOString())).toEqual([
+      '2026-12-04T00:00:00.000Z',
+      '2026-12-04T00:00:00.000Z',
+      '2026-12-04T00:00:00.000Z',
+    ]);
+  });
+
   it('takes the month label from the zone and spans an event over its zone days', () => {
     // 21:00 31 Dec in New York; 02:00 1 Jan in London.
     const { container } = renderCal({

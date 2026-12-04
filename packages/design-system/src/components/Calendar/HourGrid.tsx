@@ -147,6 +147,7 @@ export function HourGrid({
     onEventMove,
     onEventResize,
     canDropEvent,
+    ops,
   });
   const draggable = drag.canMove || drag.canResize;
 
