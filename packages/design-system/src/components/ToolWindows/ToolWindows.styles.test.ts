@@ -5,18 +5,27 @@ import { resolve } from 'node:path';
 const read = (f: string) => readFileSync(resolve(__dirname, f), 'utf8');
 
 // DS-118: strip buttons reach 44px on coarse pointers. The strip scrolls, so a
-// ::before overhang alone would be clipped (and add horizontal scroll): the
-// strip itself widens to fit a 44px button face, and the mixin covers height.
+// ::before overhang would be clipped (and scroll sideways): instead the strip
+// drops its inline padding and is exactly --size-touch + its border wide, so
+// the button face is 44px, and a short button grows to 44px tall.
 describe('strip button touch target (DS-118)', () => {
-  it('the strip button takes the touch-hit-area mixin', () => {
-    const button = read('ToolWindows.module.scss').match(/\n\.toolButton\s*\{([\s\S]*?)\n\}/)?.[1];
-    expect(button).toMatch(/@include touch-hit-area;/);
+  const coarse = () =>
+    read('ToolWindows.tokens.scss').match(/@media \(pointer: coarse\)\s*\{([\s\S]*)\}/)?.[1] ?? '';
+
+  it('the coarse strip is --size-touch plus its border, with no inline padding', () => {
+    expect(coarse()).toMatch(
+      /--tool-windows-strip-width:\s*calc\(var\(--size-touch\) \+ var\(--border-width\)\)/,
+    );
+    expect(coarse()).toMatch(/--tool-windows-strip-padding-inline:\s*0;/);
+    expect(read('ToolWindows.module.scss')).toMatch(
+      /\n\.strip\s*\{[^}]*padding-inline:\s*var\(--tool-windows-strip-padding-inline\)/,
+    );
   });
 
-  it('re-points the strip width to fit a size-touch button on coarse pointers', () => {
-    expect(read('ToolWindows.tokens.scss')).toMatch(
-      /@media \(pointer: coarse\)[\s\S]*--tool-windows-strip-width:\s*calc\(\s*var\(--size-touch\)/,
-    );
+  it('a strip button is at least --size-touch tall on coarse pointers', () => {
+    expect(coarse()).toMatch(/--tool-windows-button-min-block-size:\s*var\(--size-touch\)/);
+    const button = read('ToolWindows.module.scss').match(/\n\.toolButton\s*\{([\s\S]*?)\n\}/)?.[1];
+    expect(button).toMatch(/min-block-size:\s*var\(--tool-windows-button-min-block-size\)/);
   });
 });
 

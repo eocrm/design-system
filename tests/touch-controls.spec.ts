@@ -94,17 +94,15 @@ test('NumberField md is at least 44px tall with 44px-wide buttons', async ({ pag
 });
 
 // DS-118: the strip scrolls, so the 44px must fit inside it — the button face
-// is 44px wide and the strip shows no sideways scroll.
+// is exactly 44px wide (strip = --size-touch + its border, no inline padding),
+// at least 44px tall, and the strip shows no sideways scroll.
 test('ToolWindows strip buttons are 44px wide without strip overflow', async ({ page }) => {
   await page.goto('/components/tool-windows');
   const strip = page.getByRole('toolbar').first();
-  const btn = strip.getByRole('button').first();
-  const box = (await btn.boundingBox())!;
-  expect(box.width).toBeGreaterThanOrEqual(44);
+  const box = (await strip.getByRole('button').first().boundingBox())!;
+  expect(box.width).toBe(44);
   expect(box.height).toBeGreaterThanOrEqual(44);
-  const h = await hitArea(btn);
-  expect(h.width).toBeGreaterThanOrEqual(44);
-  expect(h.height).toBeGreaterThanOrEqual(44);
+  expect((await strip.boundingBox())!.width).toBe(45);
   const overflow = await strip.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBe(0);
 });

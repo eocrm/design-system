@@ -67,7 +67,8 @@
   grid-template-areas: 'top' '.' 'bottom';
   width: var(--tool-windows-strip-width);
   min-height: 0;
-  padding: var(--tool-windows-strip-padding);
+  padding-block: var(--tool-windows-strip-padding);
+  padding-inline: var(--tool-windows-strip-padding-inline);
   overflow-y: auto;
   background: var(--tool-windows-strip-bg);
 }
@@ -109,6 +110,7 @@
   align-items: center;
   gap: var(--tool-windows-button-gap);
   width: 100%;
+  min-block-size: var(--tool-windows-button-min-block-size);
   padding-block: var(--tool-windows-button-padding-y);
   padding-inline: 0;
   border: none;
@@ -119,10 +121,8 @@
   font-size: var(--tool-windows-button-font-size);
   cursor: pointer;
 
-  // Coarse pointers (DS-118): the strip widens so the face itself is 44px wide
-  // (tokens) — the strip scrolls, so a ::before overhang would be clipped and
-  // scroll sideways. The mixin only tops up the height of a short button.
-  @include touch-hit-area;
+  // Coarse pointers (DS-118): tokens make the face itself 44x44 (min). The strip
+  // scrolls, so a touch-hit-area ::before overhang would be clipped and scroll.
 
   &:hover {
     background: var(--tool-windows-button-bg-hover);
