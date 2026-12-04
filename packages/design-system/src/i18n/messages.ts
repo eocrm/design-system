@@ -1156,6 +1156,18 @@ export interface Messages {
     /** Live-region result count of the `<TopBar.Search>` results panel. */
     searchResults: (params: { count: number }) => string;
   };
+  toolWindows: {
+    /** aria-label on the ToolWindows tool strip on the inline-start edge. */
+    startStrip: string;
+    /** aria-label on the ToolWindows tool strip on the inline-end edge. */
+    endStrip: string;
+    /** aria-label on a ToolWindows panel's icon-only Hide button, naming the tool (`Hide Catalog`). */
+    hide: (params: { label: string }) => string;
+    /** aria-label prefix on a panel/main splitter, followed by the tool's label (`Resize Catalog`). */
+    resize: string;
+    /** aria-label on the splitter between the two bottom panels. */
+    resizeSplit: string;
+  };
   field: {
     /** Marker appended to a Field's label when the field is optional. */
     optional: string;

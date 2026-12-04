@@ -9,7 +9,11 @@ import {
 } from 'react';
 import clsx from 'clsx';
 import styles from './Split.module.scss';
-import { COLLAPSE_BREAKPOINT_PX, type CollapseBreakpoint } from '../_internal/collapse';
+import {
+  COLLAPSE_BREAKPOINT_PX,
+  contentWidth,
+  type CollapseBreakpoint,
+} from '../_internal/collapse';
 import { mergeRefs } from '../_internal/refs';
 import { fieldContainer } from '../_internal/fieldContainer';
 
@@ -104,26 +108,6 @@ export interface SplitProps extends HTMLAttributes<HTMLDivElement> {
    * `data-collapsed="true" | "false"`.
    */
   onCollapsedChange?: (collapsed: boolean) => void;
-}
-
-/**
- * Content-box inline size — what `container-type: inline-size` queries. Read
- * from the computed (layout) width, not `getBoundingClientRect()`, which a
- * CSS transform scales: a Split inside a Modal mid-`scale(0.96)` entrance
- * measured ~4% narrow, and a ResizeObserver never re-fires for transforms.
- */
-function contentWidth(el: HTMLElement): number {
-  const cs = getComputedStyle(el);
-  const px = (v: string) => parseFloat(v) || 0;
-  const width = px(cs.width);
-  if (cs.boxSizing !== 'border-box') return width;
-  return (
-    width -
-    px(cs.paddingLeft) -
-    px(cs.paddingRight) -
-    px(cs.borderLeftWidth) -
-    px(cs.borderRightWidth)
-  );
 }
 
 const gapClass: Record<SplitGap, string> = {

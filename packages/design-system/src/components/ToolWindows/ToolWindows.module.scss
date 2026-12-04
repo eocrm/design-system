@@ -1,0 +1,281 @@
+@use '../../styles/mixins' as *;
+@use './ToolWindows.tokens';
+
+// Layout frame (documented exception, like Split / AppLayout): it owns its
+// internal grid and fills a parent that has a height.
+//   [strip] [start panel] | [main] | [end panel] [strip]
+//   [strip] ----------------------------------- [strip]
+//   [strip] [bottom ................................] [strip]
+// A panel track is `auto` (0 with its panels hidden) until its area opens; the
+// open size comes from the --tool-windows-* sizes set inline on the root.
+// Splitter tracks are `auto`: empty (0) while their area is closed. The
+// splitter's line is the border between a panel and main.
+.root {
+  display: grid;
+  height: 100%;
+  min-height: 0;
+  grid-template-columns:
+    auto var(--tool-windows-start-track, auto) auto minmax(0, 1fr)
+    auto var(--tool-windows-end-track, auto) auto;
+  grid-template-rows: minmax(0, 1fr) auto var(--tool-windows-bottom-track, auto);
+  grid-template-areas:
+    'stripStart start splitStart main splitEnd end stripEnd'
+    'stripStart splitBottom splitBottom splitBottom splitBottom splitBottom stripEnd'
+    'stripStart bottom bottom bottom bottom bottom stripEnd';
+  background: var(--tool-windows-panel-bg);
+}
+
+.startOpen {
+  --tool-windows-start-track: var(--tool-windows-start, auto);
+}
+
+.endOpen {
+  --tool-windows-end-track: var(--tool-windows-end, auto);
+}
+
+.bottomOpen {
+  --tool-windows-bottom-track: var(--tool-windows-bottom, auto);
+}
+
+.splitStart {
+  grid-area: splitStart;
+}
+
+.splitEnd {
+  grid-area: splitEnd;
+}
+
+.splitBottom {
+  grid-area: splitBottom;
+}
+
+// The consumer's content decides how main scrolls.
+.main {
+  grid-area: main;
+  min-width: 0;
+  min-height: 0;
+}
+
+// ---- Strips -------------------------------------------------------------
+
+.strip {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'top' '.' 'bottom';
+  width: var(--tool-windows-strip-width);
+  min-height: 0;
+  padding: var(--tool-windows-strip-padding);
+  overflow-y: auto;
+  background: var(--tool-windows-strip-bg);
+}
+
+.stripStart {
+  grid-area: stripStart;
+  border-inline-end: var(--border-width) solid var(--tool-windows-border-color);
+}
+
+.stripEnd {
+  grid-area: stripEnd;
+  border-inline-start: var(--border-width) solid var(--tool-windows-border-color);
+}
+
+.groupTop,
+.groupBottom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tool-windows-strip-gap);
+}
+
+.groupTop {
+  grid-area: top;
+}
+
+.groupBottom {
+  grid-area: bottom;
+}
+
+// Divider only when both groups render.
+.groupTop ~ .groupBottom {
+  padding-block-start: var(--tool-windows-strip-gap);
+  border-block-start: var(--border-width) solid var(--tool-windows-border-color);
+}
+
+.toolButton {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--tool-windows-button-gap);
+  width: 100%;
+  padding-block: var(--tool-windows-button-padding-y);
+  padding-inline: 0;
+  border: none;
+  border-radius: var(--tool-windows-button-radius);
+  background: var(--tool-windows-button-bg);
+  color: var(--tool-windows-button-fg);
+  font: inherit;
+  font-size: var(--tool-windows-button-font-size);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--tool-windows-button-bg-hover);
+    color: var(--tool-windows-button-fg-hover);
+  }
+
+  // Inset: the strip scrolls, so an outset ring would be clipped.
+  &:focus-visible {
+    @include focus-ring(var(--tool-windows-ring), $offset: calc(-1 * var(--ring-offset)));
+  }
+}
+
+.selected,
+.selected:hover {
+  background: var(--tool-windows-button-bg-selected);
+  color: var(--tool-windows-button-fg-selected);
+}
+
+.toolIcon {
+  display: inline-flex;
+}
+
+.toolLabel {
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+}
+
+// ---- Panels -------------------------------------------------------------
+
+.panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--tool-windows-panel-bg);
+
+  &[hidden] {
+    display: none;
+  }
+
+  &:focus-visible {
+    @include focus-ring(var(--tool-windows-ring), $offset: calc(-1 * var(--ring-offset)));
+  }
+}
+
+.start {
+  grid-area: start;
+}
+
+.end {
+  grid-area: end;
+}
+
+// Bottom area: the open bottom panels side by side (one open = full width).
+.bottom {
+  display: grid;
+  grid-area: bottom;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+
+  // Both bottom areas closed (panels may still be mounted-hidden): no row.
+  &[hidden] {
+    display: none;
+  }
+}
+
+.bottomSplit {
+  grid-template-columns:
+    minmax(0, calc(var(--tool-windows-bottom-split, 0.5) * 100%))
+    auto minmax(0, 1fr);
+}
+
+.bottomStart,
+.bottomEnd {
+  min-width: 0;
+}
+
+.header {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-columns: auto;
+  align-items: center;
+  gap: var(--tool-windows-header-gap);
+  padding-block: var(--tool-windows-header-padding-y);
+  padding-inline: var(--tool-windows-header-padding-x);
+  border-block-end: var(--border-width) solid var(--tool-windows-border-color);
+}
+
+.title {
+  overflow: hidden;
+  font-size: var(--tool-windows-title-font-size);
+  font-weight: var(--tool-windows-title-font-weight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--tool-windows-header-gap);
+}
+
+.body {
+  min-height: 0;
+  overflow: auto;
+}
+
+// ---- Narrow mode (collapseBelow) ------------------------------------------
+// Part of the frame's own documented internal layout, like AppLayout's overlay
+// sidebar: the one visible panel becomes a non-modal sheet over main. The
+// panels leave the grid (absolutely positioned, so their tracks collapse to 0;
+// no splitters render) and the bottom wrapper dissolves so bottom panels are
+// root grid items too. Each sheet's containing block is the grid area from
+// main down to the bottom row, i.e. everything between the strips, so the
+// positioning never leaves the frame. Stacking: main is an isolated stacking
+// context (z-index auto, painted in DOM order), and start panels precede it in
+// the DOM, so the sheet takes z-index 1 to paint over main and take its hits.
+// The narrow root isolates too, so that z-index never competes with anything
+// outside the frame. Main stays interactive (no backdrop).
+.narrow {
+  position: relative;
+  isolation: isolate;
+
+  .main {
+    isolation: isolate;
+  }
+
+  .bottom:not([hidden]) {
+    display: contents;
+  }
+
+  .panel {
+    position: absolute;
+    grid-area: main-start / main-start / bottom-end / main-end;
+    z-index: 1;
+    box-shadow: var(--tool-windows-sheet-shadow);
+  }
+
+  .start,
+  .end {
+    inset-block: 0;
+  }
+
+  .start {
+    inset-inline-start: 0;
+    width: min(var(--tool-windows-start, 100%), var(--tool-windows-sheet-max));
+  }
+
+  .end {
+    inset-inline-end: 0;
+    width: min(var(--tool-windows-end, 100%), var(--tool-windows-sheet-max));
+  }
+
+  .bottomStart,
+  .bottomEnd {
+    inset-inline: 0;
+    inset-block-end: 0;
+    height: min(var(--tool-windows-bottom, 100%), var(--tool-windows-sheet-max));
+  }
+}

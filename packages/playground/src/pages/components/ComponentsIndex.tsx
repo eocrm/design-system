@@ -550,6 +550,13 @@ const items: { to: string; name: string; description: string; preview: React.Rea
     preview: SCHEMATICS['Split'],
   },
   {
+    to: '/components/tool-windows',
+    name: 'ToolWindows',
+    description:
+      'JetBrains-style tool window frame: strips on both edges toggle resizable side and bottom panels around a main area.',
+    preview: SCHEMATICS['ToolWindows'],
+  },
+  {
     to: '/components/sticky',
     name: 'Sticky',
     description:

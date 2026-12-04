@@ -1409,6 +1409,25 @@ export const SCHEMATICS: Record<string, ReactNode> = {
       </Dashed>
     </Row>
   ),
+  ToolWindows: (
+    <Outline w={210} h={92} style={{ display: 'flex', overflow: 'hidden' }}>
+      <Col gap={4} style={{ padding: 4 }}>
+        <Solid w={10} h={14} />
+        <Box w={10} h={14} />
+      </Col>
+      <Col gap={4} style={{ padding: 4, flex: 1 }}>
+        <Row gap={4}>
+          <Box w={44} h={52} />
+          <Dashed w={92} h={52} />
+          <Box w={36} h={52} />
+        </Row>
+        <Box w={180} h={24} />
+      </Col>
+      <Col gap={4} style={{ padding: 4 }}>
+        <Box w={10} h={14} />
+      </Col>
+    </Outline>
+  ),
   Sticky: (
     <Outline
       w={200}

@@ -611,6 +611,13 @@ export const en: Messages = {
     searchResults: ({ count }) =>
       `${count as number} ${(count as number) === 1 ? 'result' : 'results'}`,
   },
+  toolWindows: {
+    startStrip: 'Start tool windows',
+    endStrip: 'End tool windows',
+    hide: ({ label }) => `Hide ${label}`,
+    resize: 'Resize',
+    resizeSplit: 'Resize bottom panels',
+  },
   field: {
     optional: '(optional)',
   },

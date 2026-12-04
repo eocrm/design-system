@@ -57,6 +57,8 @@ export function Content({ children, className, style }: ContentProps) {
       // wasEscapeConsumed covers a surface whose listener already ran. The
       // next press reaches us.
       if (overlayStack.hasOpenFloating() || overlayStack.wasEscapeConsumed(e)) return;
+      // A container inside (ToolWindows panel) handles this press itself.
+      if (overlayStack.isEscapeHeld(e)) return;
       if (ctx.disableEscapeClose) return;
       e.preventDefault();
       setOpen(false);

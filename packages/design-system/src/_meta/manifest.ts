@@ -50,6 +50,7 @@ const CLUSTERS: Record<string, string> = {
   Divider: 'Layout',
   Grid: 'Layout',
   Split: 'Layout',
+  ToolWindows: 'Layout',
   Sticky: 'Layout',
   Masonry: 'Layout',
   Card: 'Layout',

@@ -1,0 +1,43 @@
+// ToolWindows.tokens.scss — Component-scoped tokens for <ToolWindows>: strip,
+// strip buttons, panel surface and header, splitters.
+:root,
+:where(:root [data-theme='light'], :root [data-theme='dark']) {
+  // Strip
+  --tool-windows-strip-width: var(--space-10);
+  --tool-windows-strip-padding: var(--space-1);
+  --tool-windows-strip-gap: var(--space-1);
+  --tool-windows-strip-bg: var(--color-bg-subtle);
+  --tool-windows-border-color: var(--color-border);
+
+  // Strip button
+  --tool-windows-button-padding-y: var(--space-2);
+  --tool-windows-button-gap: var(--space-1);
+  --tool-windows-button-radius: var(--radius-sm);
+  --tool-windows-button-font-size: var(--font-size-sm);
+  --tool-windows-button-fg: var(--color-fg-muted);
+  --tool-windows-button-fg-hover: var(--color-fg);
+
+  // Resting background = the strip it sits on, so the hover step is measured against it.
+  --tool-windows-button-bg: var(--tool-windows-strip-bg);
+  --tool-windows-button-bg-hover: var(--color-bg-muted-hover);
+  --tool-windows-button-bg-selected: var(--color-accent-bg-subtle);
+  --tool-windows-button-fg-selected: var(--color-fg);
+  --tool-windows-ring: var(--ring-accent);
+
+  // Panel
+  --tool-windows-panel-bg: var(--color-bg);
+  --tool-windows-header-padding-y: var(--space-1);
+  --tool-windows-header-padding-x: var(--space-3);
+  --tool-windows-header-gap: var(--space-2);
+  --tool-windows-title-font-size: var(--font-size-sm);
+  --tool-windows-title-font-weight: var(--font-weight-semibold);
+
+  // Splitter: the 1px line, its hover/drag colour, and the padding that widens the hit area.
+  --tool-windows-splitter-line: var(--color-border);
+  --tool-windows-splitter-line-active: var(--color-accent);
+  --tool-windows-splitter-hit: var(--space-1);
+
+  // Narrow-mode sheet: largest share of the frame it may cover, and its shadow.
+  --tool-windows-sheet-max: 85%;
+  --tool-windows-sheet-shadow: var(--shadow-lg);
+}

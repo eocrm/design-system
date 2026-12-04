@@ -141,6 +141,7 @@ import { DividerDemo } from './pages/components/DividerDemo';
 import { DrawerDemo } from './pages/components/DrawerDemo';
 import { GridDemo } from './pages/components/GridDemo';
 import { SplitDemo } from './pages/components/SplitDemo';
+import { ToolWindowsDemo } from './pages/components/ToolWindowsDemo';
 import { StickyDemo } from './pages/components/StickyDemo';
 import { ScrollAreaDemo } from './pages/components/ScrollAreaDemo';
 import { MasonryDemo } from './pages/components/MasonryDemo';
@@ -303,6 +304,7 @@ export default function App() {
             <Route path="/components/drawer" element={<DrawerDemo />} />
             <Route path="/components/grid" element={<GridDemo />} />
             <Route path="/components/split" element={<SplitDemo />} />
+            <Route path="/components/tool-windows" element={<ToolWindowsDemo />} />
             <Route path="/components/sticky" element={<StickyDemo />} />
             <Route path="/components/scroll-area" element={<ScrollAreaDemo />} />
             <Route path="/components/masonry" element={<MasonryDemo />} />

@@ -34,6 +34,26 @@ export const COLLAPSE_BREAKPOINT_PX: Record<CollapseBreakpoint, number> = {
 };
 
 /**
+ * Content-box inline size — what `container-type: inline-size` queries. Read
+ * from the computed (layout) width, not `getBoundingClientRect()`, which a
+ * CSS transform scales: a Split inside a Modal mid-`scale(0.96)` entrance
+ * measured ~4% narrow, and a ResizeObserver never re-fires for transforms.
+ */
+export function contentWidth(el: HTMLElement): number {
+  const cs = getComputedStyle(el);
+  const px = (v: string) => parseFloat(v) || 0;
+  const width = px(cs.width);
+  if (cs.boxSizing !== 'border-box') return width;
+  return (
+    width -
+    px(cs.paddingLeft) -
+    px(cs.paddingRight) -
+    px(cs.borderLeftWidth) -
+    px(cs.borderRightWidth)
+  );
+}
+
+/**
  * Graduated collapse: breakpoint → column count. Below each breakpoint the
  * grid re-templates to that many equal columns and every item's span is
  * clamped to fit. E.g. `{ md: 6, sm: 1 }` = 12-col grid above 640px, 6-col

@@ -1,0 +1,30 @@
+@use '../../styles/mixins' as *;
+
+// The 1px line is a border; padding widens the hit area without positioning.
+.splitter {
+  box-sizing: content-box;
+  touch-action: none;
+  user-select: none;
+  background: transparent;
+
+  &:hover,
+  &:active {
+    border-color: var(--tool-windows-splitter-line-active);
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+}
+
+.vertical {
+  padding-inline: var(--tool-windows-splitter-hit);
+  border-inline-start: var(--border-width) solid var(--tool-windows-splitter-line);
+  cursor: col-resize;
+}
+
+.horizontal {
+  padding-block: var(--tool-windows-splitter-hit);
+  border-block-start: var(--border-width) solid var(--tool-windows-splitter-line);
+  cursor: row-resize;
+}

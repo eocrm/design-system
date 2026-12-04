@@ -100,6 +100,7 @@
       "RichTextEditor",
       "SocialButton",
       "Toast",
+      "ToolWindows",
       "TopBar",
       "Tour",
       "TreeView"
@@ -1209,6 +1210,14 @@
       "RichText",
       "StagePath"
     ]
+  },
+  "ToolWindows": {
+    "tier": "composition",
+    "cluster": "Layout",
+    "composes": [
+      "Button"
+    ],
+    "composedBy": []
   },
   "TopBar": {
     "tier": "composition",
