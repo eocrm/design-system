@@ -116,6 +116,11 @@
   font-size: var(--tool-windows-button-font-size);
   cursor: pointer;
 
+  // Coarse pointers (DS-118): the strip widens so the face itself is 44px wide
+  // (tokens) — the strip scrolls, so a ::before overhang would be clipped and
+  // scroll sideways. The mixin only tops up the height of a short button.
+  @include touch-hit-area;
+
   &:hover {
     background: var(--tool-windows-button-bg-hover);
     color: var(--tool-windows-button-fg-hover);

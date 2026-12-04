@@ -41,3 +41,15 @@
   --tool-windows-sheet-max: 85%;
   --tool-windows-sheet-shadow: var(--shadow-lg);
 }
+
+// Touch devices (DS-118): the strip scrolls, so a button's 44px target can't
+// overhang it — the strip widens until the button face itself is --size-touch
+// wide (padding both sides plus the strip's one border).
+@media (pointer: coarse) {
+  :root,
+  :where(:root [data-theme='light'], :root [data-theme='dark']) {
+    --tool-windows-strip-width: calc(
+      var(--size-touch) + 2 * var(--tool-windows-strip-padding) + var(--border-width)
+    );
+  }
+}

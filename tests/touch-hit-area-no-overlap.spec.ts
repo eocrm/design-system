@@ -17,6 +17,7 @@ const ROUTES = [
   '/components/relative-date-input',
   '/components/tabs',
   '/components/password-input',
+  '/components/tool-windows',
 ];
 
 for (const route of ROUTES) {
