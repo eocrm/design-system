@@ -1,7 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef, useState, type KeyboardEvent } from 'react';
-import { ToolWindows, type ToolWindow } from './ToolWindows';
+import { createRef, useEffect, useState, type KeyboardEvent } from 'react';
+import { ToolWindows, type ToolWindow, type ToolWindowsOpen } from './ToolWindows';
+import { DropdownMenu } from '../DropdownMenu';
 
 const tools: ToolWindow[] = [
   {
@@ -295,5 +296,81 @@ describe('ToolWindows', () => {
     expect(ref.current!.className).toMatch(/root/);
     expect(ref.current).toHaveAttribute('id', 'frame');
     expect(ref.current).toHaveAttribute('data-testid', 'tw');
+  });
+
+  it('hides the bottom area wrapper once both bottom areas are closed again', async () => {
+    render(
+      <ToolWindows tools={tools}>
+        <div />
+      </ToolWindows>,
+    );
+    await userEvent.click(btn('Log'));
+    const wrapper = panel('Log').parentElement!;
+    expect(wrapper).not.toHaveAttribute('hidden');
+    await userEvent.click(btn('Log'));
+    expect(wrapper).toHaveAttribute('hidden');
+  });
+
+  it('size variables win over a consumer style', () => {
+    const { container } = render(
+      <ToolWindows
+        tools={tools}
+        style={{ ['--tool-windows-start' as string]: '1px', color: 'red' }}
+      >
+        <div />
+      </ToolWindows>,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.style.getPropertyValue('--tool-windows-start')).toBe('280px');
+    expect(root.style.color).toBe('red');
+  });
+
+  it('Escape closing a portaled menu opened from the panel does not move focus to the strip', async () => {
+    const withMenu: ToolWindow = {
+      id: 'm',
+      label: 'Menu tool',
+      icon: null,
+      side: 'start',
+      content: (
+        <DropdownMenu>
+          <DropdownMenu.Trigger>
+            <button type="button">Open menu</button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content>
+            <DropdownMenu.Item onSelect={() => {}}>Edit</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu>
+      ),
+    };
+    render(
+      <ToolWindows tools={[withMenu]}>
+        <div />
+      </ToolWindows>,
+    );
+    await userEvent.click(btn('Menu tool'));
+    await userEvent.click(btn('Open menu'));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(btn('Menu tool')).not.toHaveFocus();
+    expect(panel('Menu tool')).toBeVisible();
+  });
+
+  it('moves focus in when a controlled parent commits open a render later', async () => {
+    function Deferred() {
+      const [requested, setRequested] = useState<ToolWindowsOpen | null>(null);
+      const [open, setOpen] = useState<Partial<ToolWindowsOpen>>({ start: null });
+      useEffect(() => {
+        if (requested) setOpen(requested);
+      }, [requested]);
+      return (
+        <ToolWindows tools={tools} open={open} onOpenChange={setRequested}>
+          <div />
+        </ToolWindows>
+      );
+    }
+    render(<Deferred />);
+    await userEvent.click(btn('Catalog'));
+    expect(screen.getByRole('textbox', { name: 'Search catalog' })).toHaveFocus();
   });
 });

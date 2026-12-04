@@ -132,14 +132,16 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
   };
 
   // Only the component's own interactions move focus; prop-driven changes never do.
+  // Kept until that tool is open (a controlled parent may commit `open` a render
+  // later) or until another toggle / Hide replaces it.
   const pendingFocus = useRef<string | null>(null);
   // Side of a removed panel that held focus (set from ToolPanel's unmount).
   const lostFocus = useRef<'start' | 'end' | null>(null);
 
   useLayoutEffect(() => {
     const id = pendingFocus.current;
-    pendingFocus.current = null;
     if (id !== null && openIds.includes(id)) {
+      pendingFocus.current = null;
       const section = document.getElementById(ids(id).panel);
       const body = section?.querySelector(`.${styles.body}`);
       const first = body
@@ -163,6 +165,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
   const toggle = (tool: ToolWindow) => {
     const area = areaOf(tool);
     if (current[area] === tool.id) {
+      pendingFocus.current = null;
       setArea(area, null);
     } else {
       pendingFocus.current = tool.id;
@@ -182,6 +185,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
           open={current[areaOf(tool)] === tool.id}
           ids={ids(tool.id)}
           onHide={() => {
+            pendingFocus.current = null;
             focusButton(tool);
             setArea(areaOf(tool), null);
           }}
@@ -219,7 +223,8 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
 
   // Every slot below keeps its position in every state, so `main` is never re-parented.
   return (
-    // {...rest} first so the frame's className composition and size variables win.
+    // {...rest} first so the frame's className composition wins; size variables are
+    // spread after `style` so they always win (splitters report them as aria-valuenow).
     <div
       {...rest}
       ref={mergeRefs(ref, rootRef)}
@@ -230,7 +235,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
         (current.bottomStart !== null || current.bottomEnd !== null) && styles.bottomOpen,
         className,
       )}
-      style={{ ...vars, ...style }}
+      style={{ ...style, ...vars }}
     >
       {strip('start')}
       {panelsOf('start')}
@@ -242,6 +247,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
             styles.bottom,
             current.bottomStart !== null && current.bottomEnd !== null && styles.bottomSplit,
           )}
+          hidden={current.bottomStart === null && current.bottomEnd === null}
         >
           {bottomPanels}
         </div>

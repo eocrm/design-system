@@ -164,6 +164,11 @@
   min-width: 0;
   min-height: 0;
   border-block-start: var(--border-width) solid var(--tool-windows-border-color);
+
+  // Both bottom areas closed (panels may still be mounted-hidden): no border, no row.
+  &[hidden] {
+    display: none;
+  }
 }
 
 .bottomSplit {
