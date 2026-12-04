@@ -55,7 +55,7 @@ export const embedProviders: Readonly<{
     sandbox: SANDBOX,
     allow: 'accelerometer; encrypted-media; fullscreen; picture-in-picture',
   }),
-  // https://developer.vimeo.com/player/sdk/embed — player.vimeo.com/video/<id>[?h=<unlisted hash>].
+  // https://developer.vimeo.com/player/sdk/embed — player.vimeo.com/video/<id>?[h=<unlisted hash>&]dnt=1.
   vimeo: Object.freeze<EmbedProvider>({
     key: 'vimeo',
     label: 'Vimeo',
@@ -65,7 +65,10 @@ export const embedProviders: Readonly<{
       vimeoId(u) !== null,
     embedUrl: (u) => {
       const v = vimeoId(u);
-      return v ? `https://player.vimeo.com/video/${v.id}${v.hash ? `?h=${v.hash}` : ''}` : null;
+      // dnt=1: Vimeo's do-not-track mode, fewer cookies; also hides views from the owner's stats (DS-115).
+      return v
+        ? `https://player.vimeo.com/video/${v.id}?${v.hash ? `h=${v.hash}&` : ''}dnt=1`
+        : null;
     },
     aspectRatio: 16 / 9,
     sandbox: SANDBOX,
