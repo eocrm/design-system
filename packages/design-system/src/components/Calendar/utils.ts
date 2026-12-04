@@ -534,8 +534,7 @@ export function needsUnassignedColumn(
   resourceIds: ReadonlySet<string>,
   ops: DateOps = localOps,
 ): boolean {
-  const startOfDay = dayStartLookup(ops, [date]);
-  const dayStartMs = startOfDay(date).getTime();
+  const dayStartMs = ops.startOfDay(date).getTime();
   for (const ev of events) {
     // Timed events are matched on their START day — the same rule
     // `findColumnIndex` places them by. Using instant-overlap here instead
@@ -543,9 +542,9 @@ export function needsUnassignedColumn(
     // placement pass then drops.
     const occupiesDay =
       ev.allDay === true
-        ? startOfDay(ev.endsAt ?? ev.startsAt).getTime() >= dayStartMs &&
-          startOfDay(ev.startsAt).getTime() <= dayStartMs
-        : startOfDay(ev.startsAt).getTime() === dayStartMs;
+        ? ops.startOfDay(ev.endsAt ?? ev.startsAt).getTime() >= dayStartMs &&
+          ops.startOfDay(ev.startsAt).getTime() <= dayStartMs
+        : ops.startOfDay(ev.startsAt).getTime() === dayStartMs;
     if (!occupiesDay) continue;
     if (ev.resourceId !== undefined) {
       if (!resourceIds.has(ev.resourceId)) return true;
@@ -659,11 +658,7 @@ export function formatEventDuration(
   ops: DateOps = localOps,
 ): string {
   if (allDay) {
-    const startDayMs = ops.startOfDay(startsAt).getTime();
-    const endDayMs = ops.startOfDay(endsAt ?? startsAt).getTime();
-    const dayDiff = Math.round((endDayMs - startDayMs) / 86_400_000);
-    const days = Math.max(1, dayDiff + 1);
-    return `${days}d`;
+    return `${Math.max(1, ops.daysBetween(startsAt, endsAt ?? startsAt) + 1)}d`;
   }
   const start = startsAt.getTime();
   const end = (endsAt ?? startsAt).getTime();

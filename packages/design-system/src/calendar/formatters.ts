@@ -31,6 +31,8 @@ function getFormatter(
  * with an era marker. For calendar headers we want a nominative-cased
  * standalone month, so we format month and year separately and uppercase the
  * first character of the month with locale-aware casing.
+ *
+ * `timeZone` is an optional IANA zone name; an invalid one falls back to the browser zone.
  */
 export function formatMonth(date: Date, locale: string, timeZone?: string): string {
   const month = getFormatter(locale, { month: 'long' }, timeZone).format(date);
@@ -39,29 +41,49 @@ export function formatMonth(date: Date, locale: string, timeZone?: string): stri
   return `${capitalized} ${year}`;
 }
 
-/** "Mon" (Intl 'short' weekday). */
+/**
+ * "Mon" (Intl 'short' weekday).
+ *
+ * `timeZone` is an optional IANA zone name; an invalid one falls back to the browser zone.
+ */
 export function formatWeekdayShort(date: Date, locale: string, timeZone?: string): string {
   return getFormatter(locale, { weekday: 'short' }, timeZone).format(date);
 }
 
-/** "M" (Intl 'narrow' weekday — for tight column headers). */
+/**
+ * "M" (Intl 'narrow' weekday — for tight column headers).
+ *
+ * `timeZone` is an optional IANA zone name; an invalid one falls back to the browser zone.
+ */
 export function formatWeekdayNarrow(date: Date, locale: string, timeZone?: string): string {
   return getFormatter(locale, { weekday: 'narrow' }, timeZone).format(date);
 }
 
-/** "Wed 20" */
+/**
+ * "Wed 20"
+ *
+ * `timeZone` is an optional IANA zone name; an invalid one falls back to the browser zone.
+ */
 export function formatDayShort(date: Date, locale: string, timeZone?: string): string {
   return getFormatter(locale, { weekday: 'short', day: 'numeric' }, timeZone).format(date);
 }
 
-/** "Wednesday, May 20" */
+/**
+ * "Wednesday, May 20"
+ *
+ * `timeZone` is an optional IANA zone name; an invalid one falls back to the browser zone.
+ */
 export function formatDayLong(date: Date, locale: string, timeZone?: string): string {
   return getFormatter(locale, { weekday: 'long', month: 'long', day: 'numeric' }, timeZone).format(
     date,
   );
 }
 
-/** "May 18 – 24, 2026" via Intl.DateTimeFormat#formatRange. */
+/**
+ * "May 18 – 24, 2026" via Intl.DateTimeFormat#formatRange.
+ *
+ * `timeZone` is an optional IANA zone name; an invalid one falls back to the browser zone.
+ */
 export function formatRange(from: Date, to: Date, locale: string, timeZone?: string): string {
   return getFormatter(
     locale,
@@ -70,7 +92,11 @@ export function formatRange(from: Date, to: Date, locale: string, timeZone?: str
   ).formatRange(from, to);
 }
 
-/** "9 AM" / "09:00" — hour only, 12/24-hour determined by locale default. */
+/**
+ * "9 AM" / "09:00" — hour only, 12/24-hour determined by locale default.
+ *
+ * Never takes a zone: the labels are plain clock hours, not instants.
+ */
 export function formatHour(hour: number, locale: string): string {
   const date = new Date(2000, 0, 1, hour);
   return getFormatter(locale, { hour: 'numeric' }).format(date);
@@ -79,6 +105,8 @@ export function formatHour(hour: number, locale: string): string {
 /**
  * "9:00 AM" / "09:00" — hour + minute, suitable for event start times.
  * 12/24-hour determined by locale default.
+ *
+ * `timeZone` is an optional IANA zone name; an invalid one falls back to the browser zone.
  */
 export function formatTime(date: Date, locale: string, timeZone?: string): string {
   return getFormatter(locale, { hour: 'numeric', minute: '2-digit' }, timeZone).format(date);

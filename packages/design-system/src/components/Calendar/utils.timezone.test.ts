@@ -93,6 +93,17 @@ describe('layoutEventsForHourGrid in a zone', () => {
     expect(autumn.timedBlocks).toMatchObject([{ dayIndex: 6, startMinutes: 600 }]);
   });
 
+  it('keeps an event in the 25th hour of a fall-back day when that day is the last column', () => {
+    // Sun 25 Oct is 25 hours long in London; 23:30 GMT is its last half hour.
+    const { timedBlocks } = layoutEventsForHourGrid(
+      [timed('late', '2026-10-25T23:30:00Z', '2026-10-25T23:45:00Z')],
+      days(london, '2026-10-19', 7),
+      FULL_DAY,
+      london,
+    );
+    expect(timedBlocks).toMatchObject([{ dayIndex: 6, startMinutes: 1410 }]);
+  });
+
   it('uses half-hour offsets (Kolkata 03:30Z → 09:00)', () => {
     const { timedBlocks } = layoutEventsForHourGrid(
       [timed('k', '2026-12-04T03:30:00Z', '2026-12-04T04:30:00Z')],

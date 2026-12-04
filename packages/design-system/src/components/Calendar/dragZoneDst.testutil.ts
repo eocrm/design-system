@@ -138,3 +138,41 @@ export function describeZoneDragDst(c: ZoneDstCase) {
     });
   });
 }
+
+/**
+ * Santiago springs forward at 00:00 on 2026-09-06, so that day's first wall
+ * time is 01:00. A move to 01:00 must propose the 01:00 instant (04:00Z), not
+ * 02:00 — which is what "midnight + 60 minutes" gives.
+ */
+export function describeSkippedMidnightDrag(timeZone?: string) {
+  describe(`Calendar drag — skipped midnight, Santiago, prop zone ${timeZone ?? 'none'}`, () => {
+    it('proposes the 01:00 wall instant, not 02:00', () => {
+      const onEventMove = vi.fn();
+      render(
+        createElement(Calendar, {
+          locale: 'en-GB',
+          view: 'day',
+          hourRange: [0, 23],
+          hourRowHeight: ROW,
+          timeZone,
+          value: new Date('2026-09-06T05:00:00Z'),
+          events: [
+            {
+              id: 'e',
+              title: 'Booking',
+              startsAt: new Date('2026-09-06T04:15:00Z'), // 01:15 wall
+              endsAt: new Date('2026-09-06T05:15:00Z'),
+            },
+          ],
+          onEventMove,
+        }),
+      );
+      fireEvent.keyDown(screen.getByRole('button', { name: /Booking/ }), {
+        key: 'ArrowUp',
+        altKey: true,
+      });
+      expect(onEventMove).toHaveBeenCalledTimes(1);
+      expect(onEventMove.mock.calls[0][1].startsAt.toISOString()).toBe('2026-09-06T04:00:00.000Z');
+    });
+  });
+}
