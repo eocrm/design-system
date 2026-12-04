@@ -28,14 +28,15 @@ const [view, setView] = useState<CalendarView>('month');
 | `view` | `'month' \| 'week' \| 'day' \| 'agenda'` | no | Active view (controlled). Pair with `onViewChange`. |
 | `defaultView` | `'month' \| 'week' \| 'day' \| 'agenda'` | no | Initial view (uncontrolled). Defaults to `'month'`. |
 | `onViewChange` | `((view: CalendarView) => void)` | no | Fires when the user clicks the view switcher. |
-| `value` | `Date` | no | Navigation cursor (controlled). |
-| `defaultValue` | `Date` | no | Initial cursor (uncontrolled). Defaults to `new Date()`. |
-| `onChange` | `((date: Date) => void)` | no | Fires on prev/next/today/keyboard navigation. |
-| `onDayClick` | `((date: Date) => void)` | no | Fires when the user clicks a day cell's empty space. - Month view: empty space in a day cell, the "+N more" overflow chip, or keyboard activation (Enter/Space) on a focused cell. - Week/Day view: empty hour-grid space inside that day's column — **mouse click only**. There is no keyboard equivalent in v3; consumers needing keyboard activation in week/day should surface their detail UI through the focusable event chips (which fire `onEventClick`). |
-| `dayAction` | `CalendarDayAction` | no | Per-day action button (e.g. "+ add event on this day"); activating it never also fires `onDayClick`. - Month: beside the day number, shown on cell hover / focus-within; only the roving-focused cell's button is a tab stop. Hidden on coarse pointers. - Week: in each date column header, after the date. Hidden on coarse pointers. - Day: in the date column header (not rendered in resource columns); always shown. - Agenda: beside each day heading, always shown. Agenda lists only days that have events, so other days get no action. |
+| `value` | `Date` | no | Navigation cursor (controlled). With `timeZone` set, read as the zone date containing this instant. |
+| `defaultValue` | `Date` | no | Initial cursor (uncontrolled). Defaults to `new Date()`. With `timeZone` set, read as the zone date containing this instant. |
+| `onChange` | `((date: Date) => void)` | no | Fires on prev/next/today/keyboard navigation. With `timeZone` set, the date is the instant of 00:00 that day in the zone. |
+| `onDayClick` | `((date: Date) => void)` | no | Fires when the user clicks a day cell's empty space, with that day's local midnight — or its zone midnight when `timeZone` is set. - Month view: empty space in a day cell, the "+N more" overflow chip, or keyboard activation (Enter/Space) on a focused cell. - Week/Day view: empty hour-grid space inside that day's column — **mouse click only**. There is no keyboard equivalent in v3; consumers needing keyboard activation in week/day should surface their detail UI through the focusable event chips (which fire `onEventClick`). |
+| `dayAction` | `CalendarDayAction` | no | Per-day action button (e.g. "+ add event on this day"); activating it never also fires `onDayClick`. - Month: beside the day number, shown on cell hover / focus-within; only the roving-focused cell's button is a tab stop. Hidden on coarse pointers. - Week: in each date column header, after the date. Hidden on coarse pointers. - Day: in the date column header (not rendered in resource columns); always shown. - Agenda: beside each day heading, always shown. Agenda lists only days that have events, so other days get no action. Its `label` / `onActivate` receive the day's midnight (zone midnight when `timeZone` is set). |
 | `onEventClick` | `((event: CalendarEvent) => void)` | no | Fires when the user clicks an event chip. |
 | `locale` | `string` | no | Override locale. Defaults to `useLocale()`. |
 | `weekStartsOn` | `0 \| 1 \| 2 \| 3 \| 4 \| 5 \| 6` | no | Override locale-derived first day of week. |
+| `timeZone` | `string` | no | IANA time zone to draw the calendar in (e.g. `'Europe/London'`). Defaults to the browser's zone. Day, week and month boundaries, "today", the now line, event placement and every displayed time and date follow the zone's wall clock; hour rows stay 24 wall-clock rows on DST days. Day-valued dates are zone-midnight instants: `value` / `defaultValue` and all-day event `startsAt` / `endsAt` are read as the zone date containing the instant, and `onChange`, `onDayClick` and `dayAction` emit 00:00 in the zone (4 Dec in London is `2026-12-04T00:00:00Z`). Read them back with the same zone — local getters in another browser zone can show the previous day. An unknown zone logs a dev-mode `console.error` and falls back to the browser zone. |
 | `maxLanesPerWeek` | `number` | no | Lane cap per week (month view). Default 3. Events beyond it collapse into a "+N more" chip; clicking it fires `onDayClick(date)`. |
 | `hourRange` | `[number, number]` | no | Hour range shown in week/day views (inclusive start, exclusive end). Defaults to `[7, 19]` (7am–7pm). Hours outside this range are NOT rendered (no row in the grid). |
 | `hourRowHeight` | `number` | no | Pixel height per hour row in week/day views. Default 48. |
@@ -171,6 +172,24 @@ A per-day button, typically "+ add event on this day". `icon` is optional (defau
 - In Month only the roving-focused cell's button is tabbable, so the grid stays one tab stop.
 - Month reveals the button while the pointer is anywhere over that day (events included). Its row reserves the button's height even while hidden, so month event lanes start a few pixels lower when `dayAction` is set.
 - Agenda lists only days that have events, so a day with no events has no action there. Use Month, Week or Day to add to an empty day.
+
+#### Time zone (`timeZone`)
+
+Pass an IANA zone to draw the calendar in that zone regardless of the browser's. Unset, the browser zone is used, exactly as before.
+
+```tsx
+<Calendar timeZone={displayZone} events={events} onDayClick={(day) => openNewBooking(day)} />
+```
+
+- Events take **real instants** (`startsAt` / `endsAt`). Day/week/month boundaries, "today", the now line, placement and every displayed time follow the zone's wall clock.
+- **Day-valued Dates are zone-midnight instants.** `value`, `defaultValue`, all-day `startsAt` / `endsAt`, and what `onChange`, `onDayClick`, `dayAction` and "+N more" emit are all 00:00 of that day _in the zone_. Read them back with the same zone (`Intl.DateTimeFormat(..., { timeZone })`); local getters in a different browser zone can show the previous day.
+- **All-day events** are read as the zone date containing the instant, `endsAt` inclusive. A date-only string such as `new Date('2026-12-04')` is UTC midnight, which lands on the **previous** day in zones west of UTC — build all-day instants as zone midnight instead.
+- **DST:** the hour grid keeps 24 wall-clock rows. The skipped spring-forward hour is an empty row; the repeated fall-back hour shares one row. A **move** keeps the event's _elapsed_ duration, so a move across a transition changes the wall-clock end by the lost or gained hour. A **resize** sets the end to the wall-clock time the handle lands on (in the zone), so the elapsed duration is whatever that wall time yields — an hour less or more across a transition.
+- **Hour labels** (`formatHour`) are plain clock hours of the row, not instants.
+- Building around the calendar yourself? Pass the same `timeZone` to `useMonth` / `useWeek` / `useDay` / `useAgenda` and the formatters. The exported date-math helpers (`addDays`, `startOfWeek`, `isToday`, …) are **browser-zone only** — never run them on zone-midnight dates (see `useMonth.md`).
+- An unknown zone logs a dev-mode `console.error` and falls back to the browser zone.
+
+**Migrating from a fake-local shim:** if you shifted every Date so the browser's local getters showed the target zone's wall time, delete that adapter. Pass the real instants and `timeZone`, and drop the inverse shift on `onChange` / `onDayClick` / `onEventMove` / `onEventResize`.
 
 #### When NOT to use
 

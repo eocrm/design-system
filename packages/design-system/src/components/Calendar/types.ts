@@ -6,8 +6,9 @@ export type CalendarEventTone = 'neutral' | 'accent' | 'success' | 'warning' | '
 /**
  * One event to render on the Calendar.
  *
- * - `startsAt` is the local-time start instant. `endsAt` (optional) is the
- *   local-time end instant. For multi-day events, the bar extends from the
+ * - `startsAt` is the start instant. `endsAt` (optional) is the end
+ *   instant. Both are drawn on the browser zone's clock, or `Calendar`'s
+ *   `timeZone` when set. For multi-day events, the bar extends from the
  *   start day through the end day inclusive; week boundaries split it into
  *   continuous bars with flattened edges.
  * - `allDay: true` renders a tone-filled band without a time prefix
@@ -30,9 +31,17 @@ export interface CalendarEvent {
   resourceId?: string;
   /** Display title. Single line; ellipses on overflow. */
   title: string;
-  /** When the event starts (local time). */
+  /**
+   * When the event starts. Timed events are placed at this instant's wall
+   * clock in the browser zone, or in `Calendar`'s `timeZone` when set. For
+   * `allDay` events only the date matters: the date containing this instant
+   * in that zone (pass a zone-midnight instant when `timeZone` is set).
+   */
   startsAt: Date;
-  /** When the event ends (local time). Defaults to the start day for `allDay`, or to a point-in-time for timed events. */
+  /**
+   * When the event ends. Defaults to the start day for `allDay` (inclusive,
+   * read as a date like `startsAt`), or to a point-in-time for timed events.
+   */
   endsAt?: Date;
   /**
    * Semantic state of the event — what is going on with it. Defaults to
@@ -257,9 +266,13 @@ export type CalendarView = 'month' | 'week' | 'day' | 'agenda';
  * also fires `onDayClick`.
  */
 export interface CalendarDayAction {
-  /** Accessible name (and tooltip) for the given day. Consumer-translated. */
+  /**
+   * Accessible name (and tooltip) for the given day. Consumer-translated.
+   * `date` is the day's local midnight, or its zone midnight when `Calendar`'s
+   * `timeZone` is set.
+   */
   label: (date: Date) => string;
-  /** Fires on activation, with the view that rendered the button. */
+  /** Fires on activation with the day (same midnight as `label`) and the view that rendered the button. */
   onActivate: (date: Date, ctx: { view: CalendarView }) => void;
   /** Icon; defaults to a plus. */
   icon?: ReactNode;
@@ -291,7 +304,7 @@ export interface MonthLayout {
   bars: readonly EventBar[];
   /**
    * Per-cell count of events hidden because their lane is >= `maxLanes`.
-   * Keyed by `toDateKey(day)`. Used by `DayCell` to render "+N more".
+   * Keyed by the day's `'YYYY-MM-DD'` (in the Calendar's zone). Used by `DayCell` to render "+N more".
    */
   hiddenCounts: ReadonlyMap<string, number>;
 }

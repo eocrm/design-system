@@ -5,6 +5,7 @@ import { useLocale } from '../../i18n/useLocale';
 import { Tooltip } from '../Tooltip';
 import { resolveEventColor } from './eventColor';
 import { formatEventDuration } from './utils';
+import { useCalendarDateOps } from './dateOpsContext';
 import type { CalendarEvent, CalendarView, RenderEvent } from './types';
 import styles from './EventChip.module.scss';
 
@@ -49,12 +50,13 @@ export function EventChip({
   renderEvent,
 }: EventChipProps) {
   const locale = useLocale();
+  const ops = useCalendarDateOps();
   // `color` takes the surface and moves `tone` to a leading-edge stripe; with
   // no `color` this resolves to the tone class alone, exactly as before.
   const { toneClass, hasStripe, style: colorStyle } = resolveEventColor(event);
   const isAllDay = event.allDay === true;
-  const time = isAllDay ? '' : formatTime(event.startsAt, locale);
-  const duration = formatEventDuration(event.startsAt, event.endsAt, isAllDay);
+  const time = isAllDay ? '' : formatTime(event.startsAt, locale, ops.timeZone);
+  const duration = formatEventDuration(event.startsAt, event.endsAt, isAllDay, ops);
   const tooltipContent = isAllDay ? (
     <span className={styles.tooltipBody}>
       <span className={styles.tooltipTime}>{duration}</span>
