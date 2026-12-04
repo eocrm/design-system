@@ -22,8 +22,11 @@ import {
   LIMITS,
   areaOf,
   fitSizes,
+  motionMs,
   narrowVisible,
   normalizeOpen,
+  stepMotion,
+  type Motion,
   type ToolWindowArea,
   type ToolWindowSizes,
   type ToolWindowsOpen,
@@ -122,6 +125,15 @@ export interface ToolWindowsProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 const encode = (id: string) => encodeURIComponent(id);
+
+/** Open/close duration in ms from the root's --tool-windows-motion; 0 under reduced motion. */
+function motionDuration(root: HTMLElement | null): number {
+  if (!root) return 0;
+  if (typeof window.matchMedia === 'function') {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 0;
+  }
+  return motionMs(getComputedStyle(root).getPropertyValue('--tool-windows-motion'));
+}
 
 const HIT_CLASS = { sm: styles.hitSm, md: styles.hitMd, lg: styles.hitLg };
 
@@ -247,6 +259,52 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
   /** Shown = open in wide mode; the one visible tool in narrow mode. */
   const isShown = (tool: ToolWindow) =>
     narrow ? visible === tool.id : current[areaOf(tool)] === tool.id;
+
+  // ---- Motion (DS-122) ----
+  // A panel track animates open / closed (wide), the sheet slides (narrow). Off
+  // on mount, for a tool switch within an open area, across the breakpoint,
+  // during a splitter drag, under reduced motion, and when the
+  // --tool-windows-motion token has no duration (it is read from the root, so
+  // a theme can turn motion off). A closing panel stays painted until its
+  // transition ends (or the fallback timer), then hides; aria-expanded flips
+  // at once. Derived like `order` (render-phase update).
+  const [motion, setMotion] = useState<Motion>(() => ({
+    seen: current,
+    sheet: visible,
+    narrow,
+    closing: {},
+    active: false,
+    seq: 0,
+  }));
+  const nextMotion = stepMotion(
+    motion,
+    current,
+    visible,
+    narrow,
+    motionDuration(rootRef.current) > 0,
+  );
+  if (nextMotion) setMotion(nextMotion);
+  const closingOf = (tool: ToolWindow) => motion.closing[areaOf(tool)] === tool.id;
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!motion.active || !root) return;
+    const done = () =>
+      setMotion((m) => (m.seq === motion.seq ? { ...m, active: false, closing: {} } : m));
+    // The root's grid tracks (wide) or this frame's own sheet (narrow); not a
+    // transition inside a panel, nor a nested frame's.
+    const onEnd = (e: TransitionEvent) => {
+      const target = e.target as Element;
+      if (target === root || target.id?.startsWith(`${baseId}panel-`)) done();
+    };
+    root.addEventListener('transitionend', onEnd);
+    // transitionend may never come (display: none, an interrupted style): end
+    // with the token's own duration.
+    const timer = setTimeout(done, motionDuration(root));
+    return () => {
+      root.removeEventListener('transitionend', onEnd);
+      clearTimeout(timer);
+    };
+  }, [motion.active, motion.seq, baseId]);
 
   // Only the component's own interactions move focus; prop-driven changes never do.
   // Kept until that tool is open (a controlled parent may commit `open` a render
@@ -380,7 +438,8 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
         <ToolPanel
           key={tool.id}
           tool={tool}
-          open={isShown(tool)}
+          open={isShown(tool) || closingOf(tool)}
+          closing={closingOf(tool)}
           ids={ids(tool.id)}
           onHide={() => {
             pendingFocus.current = null;
@@ -480,7 +539,11 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
   const shown = fit.sizes;
 
   const resize = (key: keyof ToolWindowSizes) => ({
-    onChange: (value: number) => setDrag({ [key]: value }),
+    onChange: (value: number) => {
+      // A drag or keyboard step ends any open/close motion: sizes follow at once.
+      setMotion((m) => (m.active ? { ...m, active: false, closing: {} } : m));
+      setDrag({ [key]: value });
+    },
     onCommit: (value: number) => {
       setDrag(null);
       setInternalSizes((prev) => ({ ...prev, [key]: value }));
@@ -584,6 +647,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
         !narrow && current.start !== null && styles.startOpen,
         !narrow && current.end !== null && styles.endOpen,
         !narrow && bottomOpen && styles.bottomOpen,
+        motion.active && styles.animating,
         splitterHitArea && HIT_CLASS[splitterHitArea],
         className,
       )}
@@ -603,7 +667,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
             styles.bottom,
             current.bottomStart !== null && current.bottomEnd !== null && styles.bottomSplit,
           )}
-          hidden={current.bottomStart === null && current.bottomEnd === null}
+          hidden={!bottomOpen && !motion.closing.bottomStart && !motion.closing.bottomEnd}
         >
           {bottomStartPanels}
           {splitSplitter}

@@ -36,7 +36,7 @@ export const LIMITS = {
   splitMax: 0.8,
 } as const;
 
-const AREAS: readonly ToolWindowArea[] = ['start', 'end', 'bottomStart', 'bottomEnd'];
+export const AREAS: readonly ToolWindowArea[] = ['start', 'end', 'bottomStart', 'bottomEnd'];
 
 type ToolLike = { id: string; side: 'start' | 'end'; group?: 'top' | 'bottom' };
 
@@ -143,4 +143,67 @@ export function narrowVisible(open: ToolWindowsOpen, lastOpened: readonly string
     if (openIds.includes(lastOpened[i]!)) return lastOpened[i]!;
   }
   return openIds[0] ?? null;
+}
+
+/**
+ * Open/close motion (DS-122). `seen` / `sheet` / `narrow` are the inputs at the
+ * last step; `closing` maps an area to the tool still painted while its close
+ * animates; `active` puts the transition class on the root, `seq` restarts its
+ * end timer.
+ */
+export interface Motion {
+  seen: ToolWindowsOpen;
+  sheet: string | null;
+  narrow: boolean;
+  closing: Partial<Record<ToolWindowArea, string>>;
+  active: boolean;
+  seq: number;
+}
+
+/**
+ * The next motion state, or `null` when nothing changed. Animates only when a
+ * panel track opens or closes (wide) or the sheet appears or goes (narrow) —
+ * never a tool switch within an open area, and never a crossing of the narrow
+ * breakpoint (that cancels any running motion). `animate` false (reduced
+ * motion, zero duration) applies every change instantly.
+ */
+export function stepMotion(
+  m: Motion,
+  open: ToolWindowsOpen,
+  sheet: string | null,
+  narrow: boolean,
+  animate: boolean,
+): Motion | null {
+  if (AREAS.every((a) => m.seen[a] === open[a]) && m.sheet === sheet && m.narrow === narrow) {
+    return null;
+  }
+  const base = { seen: open, sheet, narrow };
+  if (m.narrow !== narrow || !animate) return { ...base, closing: {}, active: false, seq: m.seq };
+  const bottom = (o: ToolWindowsOpen) => o.bottomStart !== null || o.bottomEnd !== null;
+  const trackOpen = (o: ToolWindowsOpen, a: ToolWindowArea) =>
+    a === 'start' || a === 'end' ? o[a] !== null : bottom(o);
+  const closing = { ...m.closing };
+  for (const a of AREAS) if (open[a] !== null) delete closing[a];
+  let flipped: boolean;
+  if (narrow) {
+    flipped = (m.sheet === null) !== (sheet === null);
+    if (m.sheet !== null && sheet === null) {
+      const area = AREAS.find((a) => m.seen[a] === m.sheet);
+      if (area) closing[area] = m.sheet;
+    }
+  } else {
+    flipped = AREAS.some((a) => trackOpen(m.seen, a) !== trackOpen(open, a));
+    for (const a of AREAS) {
+      const was = m.seen[a];
+      if (was !== null && open[a] === null && !trackOpen(open, a)) closing[a] = was;
+    }
+  }
+  if (!flipped) return { ...base, closing, active: m.active, seq: m.seq };
+  return { ...base, closing, active: true, seq: m.seq + 1 };
+}
+
+/** The first time in a `transition` shorthand (e.g. `140ms ease-out`), in ms; 0 when none. */
+export function motionMs(transition: string): number {
+  const t = /(\d*\.?\d+)(ms|s)\b/.exec(transition);
+  return t ? parseFloat(t[1]!) * (t[2] === 's' ? 1000 : 1) : 0;
 }

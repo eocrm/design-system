@@ -44,9 +44,14 @@
   --tool-windows-splitter-hit-md: var(--space-2);
   --tool-windows-splitter-hit-lg: var(--space-3);
 
+  // Panel open / close (DS-122): a `transition` shorthand time + easing; a theme
+  // turns motion off with a zero duration (`0s`).
+  --tool-windows-motion: var(--transition-base);
+
   // Narrow-mode sheet: largest share of the frame it may cover, and its shadow.
   --tool-windows-sheet-max: 85%;
   --tool-windows-sheet-shadow: var(--shadow-lg);
+  --tool-windows-sheet-opacity-hidden: var(--opacity-hidden);
 }
 
 // Touch devices (DS-118): the strip scrolls, so a button's 44px target can't

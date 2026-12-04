@@ -6,8 +6,8 @@
 //   [strip] [start panel] | [main] | [end panel] [strip]
 //   [strip] ----------------------------------- [strip]
 //   [strip] [bottom ................................] [strip]
-// A panel track is `auto` (0 with its panels hidden) until its area opens; the
-// open size comes from the --tool-windows-* sizes set inline on the root.
+// A panel track is 0 until its area opens; the open size comes from the
+// --tool-windows-* sizes set inline on the root.
 // Splitter tracks are `auto`: empty (0) while their area is closed. The
 // splitter's line is the border between a panel and main; its hit area overlays
 // the neighbours (Splitter.module.scss), so the root isolates to keep that
@@ -17,10 +17,13 @@
   isolation: isolate;
   height: 100%;
   min-height: 0;
+
+  // A closed panel track is 0, not removed or `auto`, so open / close can
+  // interpolate the track list (DS-122).
   grid-template-columns:
-    auto var(--tool-windows-start-track, auto) auto minmax(0, 1fr)
-    auto var(--tool-windows-end-track, auto) auto;
-  grid-template-rows: minmax(0, 1fr) auto var(--tool-windows-bottom-track, auto);
+    auto var(--tool-windows-start-track, 0) auto minmax(0, 1fr)
+    auto var(--tool-windows-end-track, 0) auto;
+  grid-template-rows: minmax(0, 1fr) auto var(--tool-windows-bottom-track, 0);
   grid-template-areas:
     'stripStart start splitStart main splitEnd end stripEnd'
     'stripStart splitBottom splitBottom splitBottom splitBottom splitBottom stripEnd'
@@ -298,5 +301,95 @@
     inset-inline: 0;
     inset-block-end: 0;
     height: min(var(--tool-windows-bottom, 100%), var(--tool-windows-sheet-max));
+  }
+}
+
+// ---- Motion (DS-122) --------------------------------------------------------
+// `.animating` is on the root only while an area opens or closes (see
+// ToolWindows.tsx for when it is not): wide, the panel tracks interpolate and
+// main reflows with them; narrow, the sheet slides from its edge and fades.
+.animating {
+  transition:
+    grid-template-columns var(--tool-windows-motion),
+    grid-template-rows var(--tool-windows-motion);
+}
+
+// Wide: a panel's content keeps its open size while its track is smaller, and
+// the panel (or, while animating, the bottom area) clips it, so only main
+// reflows. The content hugs the panel's outer edge, so the clip reveals it
+// from the main side.
+.root:not(.narrow) {
+  .start {
+    grid-template-columns: minmax(var(--tool-windows-start, 0), 1fr);
+  }
+
+  .end {
+    grid-template-columns: minmax(var(--tool-windows-end, 0), 1fr);
+    justify-content: end;
+  }
+
+  .bottom {
+    align-content: end;
+  }
+
+  .bottomStart,
+  .bottomEnd {
+    min-block-size: var(--tool-windows-bottom, 0);
+  }
+}
+
+// Clip the bottom area only while it animates: at rest its panels fit it, and
+// a standing clip would cut the split splitter's outset focus ring.
+.animating:not(.narrow) .bottom {
+  overflow: hidden;
+}
+
+// Narrow: off-screen position per edge (logical: start is the right in RTL,
+// whether `dir` sits on the frame or an ancestor).
+.narrow {
+  .start {
+    --tool-windows-sheet-from: translateX(-100%);
+  }
+
+  .end {
+    --tool-windows-sheet-from: translateX(100%);
+  }
+
+  .bottomStart,
+  .bottomEnd {
+    --tool-windows-sheet-from: translateY(100%);
+  }
+}
+
+.narrow:where([dir='rtl'], [dir='rtl'] *) {
+  .start {
+    --tool-windows-sheet-from: translateX(100%);
+  }
+
+  .end {
+    --tool-windows-sheet-from: translateX(-100%);
+  }
+}
+
+.narrow.animating .panel {
+  transition:
+    transform var(--tool-windows-motion),
+    opacity var(--tool-windows-motion);
+
+  @starting-style {
+    opacity: var(--tool-windows-sheet-opacity-hidden);
+    transform: var(--tool-windows-sheet-from);
+  }
+}
+
+.narrow.animating .closing {
+  opacity: var(--tool-windows-sheet-opacity-hidden);
+  transform: var(--tool-windows-sheet-from);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animating,
+  .animating .panel {
+    transition: none;
   }
 }

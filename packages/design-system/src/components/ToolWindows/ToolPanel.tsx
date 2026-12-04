@@ -10,7 +10,10 @@ import styles from './ToolWindows.module.scss';
 
 interface ToolPanelProps {
   tool: ToolWindow;
+  /** Painted (not `hidden`): shown, or still closing. */
   open: boolean;
+  /** Its close is animating (narrow: the sheet slides out). */
+  closing?: boolean;
   ids: { panel: string; title: string };
   onHide: () => void;
   /** Escape inside the panel (not already handled by an inner control or overlay). */
@@ -25,6 +28,7 @@ interface ToolPanelProps {
 export function ToolPanel({
   tool,
   open,
+  closing,
   ids,
   onHide,
   onEscape,
@@ -60,7 +64,7 @@ export function ToolPanel({
       aria-labelledby={ids.title}
       tabIndex={-1}
       hidden={!open}
-      className={clsx(styles.panel, styles[areaOf(tool)])}
+      className={clsx(styles.panel, styles[areaOf(tool)], closing && styles.closing)}
       onKeyDown={onKeyDown}
       onPointerDown={onPointerDown}
     >
