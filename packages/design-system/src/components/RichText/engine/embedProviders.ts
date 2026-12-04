@@ -65,7 +65,7 @@ export const embedProviders: Readonly<{
       vimeoId(u) !== null,
     embedUrl: (u) => {
       const v = vimeoId(u);
-      // dnt=1: no vuid/analytics cookies once the viewer clicks play (DS-115).
+      // dnt=1: Vimeo's do-not-track mode, fewer cookies; also hides views from the owner's stats (DS-115).
       return v
         ? `https://player.vimeo.com/video/${v.id}?${v.hash ? `h=${v.hash}&` : ''}dnt=1`
         : null;
