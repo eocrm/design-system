@@ -70,7 +70,8 @@ export interface ToolWindowsProps extends HTMLAttributes<HTMLDivElement> {
    * Panel sizes in px (`bottomSplit` 0..1). Each key independently controlled.
    * Rendered clamped to the frame (side min 160px, bottom min 120px, main keeps
    * 240px × 160px, split 0.2–0.8; when both sides don't fit, `start` wins); the
-   * clamped value is not reported back. A non-finite value falls back to the
+   * clamped value is not reported back until the next committed resize, whose
+   * `onSizeChange` record holds every key's rendered value. A non-finite value falls back to the
    * default. While the user drags, the panel follows the pointer even for a
    * controlled key; after release your value applies again, so update it from
    * `onSizeChange`.
@@ -79,9 +80,9 @@ export interface ToolWindowsProps extends HTMLAttributes<HTMLDivElement> {
   /** Initial sizes for uncontrolled keys. Default: 280 / 280 / 240 / 0.5. */
   defaultSizes?: Partial<ToolWindowSizes>;
   /**
-   * Fires with the full clamped sizes record on each committed resize (keyboard
-   * step, pointer release) — not during a drag, and not when incoming `sizes`
-   * are clamped.
+   * Fires on each committed resize (keyboard step, pointer release) with the
+   * full record: the rendered (clamped) value of every key, not only the one
+   * resized. Not during a drag, and not when incoming `sizes` are clamped.
    */
   onSizeChange?: (sizes: ToolWindowSizes) => void;
   /**
@@ -270,22 +271,50 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     ...drag,
   };
 
-  // sizeRanges subtracts 2 × stripW, so pass the strips' mean width: with one
-  // strip that is half its width, with none 0.
+  // Chrome = the frame's non-panel, non-main space: the strips and the open
+  // splitters (direct children of the root; the split splitter sits inside the
+  // bottom area). Re-measured when the frame resizes or a splitter comes or goes.
   const hasStrip = (side: 'start' | 'end') => tools.some((tool) => tool.side === side);
-  const [stripW, setStripW] = useState(0);
   const hasStartStrip = hasStrip('start');
   const hasEndStrip = hasStrip('end');
+  const startOpen = current.start !== null;
+  const endOpen = current.end !== null;
+  const bottomOpen = current.bottomStart !== null || current.bottomEnd !== null;
+  const [chrome, setChrome] = useState({ stripsW: 0, splittersW: 0, splittersH: 0 });
   useLayoutEffect(() => {
     if (!frameEl) return;
-    let total = 0;
-    frameEl.querySelectorAll<HTMLElement>(':scope > [role="toolbar"]').forEach((el) => {
-      total += el.getBoundingClientRect().width;
-    });
-    setStripW(total / 2);
-  }, [frameEl, frameSize.width, frameSize.height, hasStartStrip, hasEndStrip]);
+    const next = { stripsW: 0, splittersW: 0, splittersH: 0 };
+    frameEl
+      .querySelectorAll<HTMLElement>(':scope > [role="toolbar"], :scope > [role="separator"]')
+      .forEach((el) => {
+        const { width, height } = el.getBoundingClientRect();
+        if (el.getAttribute('role') === 'toolbar') next.stripsW += width;
+        else if (el.getAttribute('aria-orientation') === 'vertical') next.splittersW += width;
+        else next.splittersH += height;
+      });
+    setChrome((prev) =>
+      prev.stripsW === next.stripsW &&
+      prev.splittersW === next.splittersW &&
+      prev.splittersH === next.splittersH
+        ? prev
+        : next,
+    );
+  }, [
+    frameEl,
+    frameSize.width,
+    frameSize.height,
+    hasStartStrip,
+    hasEndStrip,
+    startOpen,
+    endOpen,
+    bottomOpen,
+  ]);
 
-  const frame = { ...frameSize, stripW };
+  const frame = {
+    ...frameSize,
+    chromeW: chrome.stripsW + chrome.splittersW,
+    chromeH: chrome.splittersH,
+  };
   const fit = fitSizes(frame, current, raw);
   const shown = fit.sizes;
 
@@ -294,7 +323,10 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     onCommit: (value: number) => {
       setDrag(null);
       setInternalSizes((prev) => ({ ...prev, [key]: value }));
-      onSizeChange?.(fitSizes(frame, current, { ...raw, [key]: value }).sizes);
+      const next = fitSizes(frame, current, { ...raw, [key]: value }).sizes;
+      // A fraction from a percent / pixel drag: trim float noise from the report.
+      next.bottomSplit = Math.round(next.bottomSplit * 1e4) / 1e4;
+      onSizeChange?.(next);
     },
     onEnd: () => setDrag(null),
   });
@@ -355,7 +387,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
         step={5}
         bigStep={20}
         direction={1}
-        pxPerUnit={Math.max(1, frameSize.width - 2 * stripW) / 100}
+        pxPerUnit={Math.max(1, frameSize.width - chrome.stripsW) / 100}
         label={t('toolWindows.resizeSplit')}
         valueText={`${Math.round(shown.bottomSplit * 100)}%`}
         controls={bottomControls}

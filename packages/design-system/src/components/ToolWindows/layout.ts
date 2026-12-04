@@ -57,20 +57,35 @@ export function normalizeOpen(
   return result;
 }
 
+/**
+ * A measured frame. `chromeW` is the horizontal space that is neither panel nor
+ * main (both strips and the open vertical splitters); `chromeH` the vertical
+ * space taken by the open bottom splitter.
+ */
+export interface Frame {
+  width: number;
+  height: number;
+  chromeW: number;
+  chromeH: number;
+}
+
 export function sizeRanges(
-  frame: { width: number; height: number; stripW: number },
+  frame: Frame,
   open: ToolWindowsOpen,
   sizes: ToolWindowSizes,
 ): { start: Range; end: Range; bottom: Range; bottomSplit: Range } {
-  const { width, height, stripW } = frame;
+  const { width, height, chromeW, chromeH } = frame;
   const side = (other: number, otherOpen: boolean): Range => ({
     min: LIMITS.sideMin,
-    max: Math.max(LIMITS.sideMin, width - 2 * stripW - (otherOpen ? other : 0) - LIMITS.mainMinW),
+    max: Math.max(LIMITS.sideMin, width - chromeW - (otherOpen ? other : 0) - LIMITS.mainMinW),
   });
   return {
     start: side(sizes.end, open.end !== null),
     end: side(sizes.start, open.start !== null),
-    bottom: { min: LIMITS.bottomMin, max: Math.max(LIMITS.bottomMin, height - LIMITS.mainMinH) },
+    bottom: {
+      min: LIMITS.bottomMin,
+      max: Math.max(LIMITS.bottomMin, height - chromeH - LIMITS.mainMinH),
+    },
     bottomSplit: { min: LIMITS.splitMin, max: LIMITS.splitMax },
   };
 }
@@ -100,7 +115,7 @@ export function clampSizes(
  * since aria-valuemax must be finite.
  */
 export function fitSizes(
-  frame: { width: number; height: number; stripW: number },
+  frame: Frame,
   open: ToolWindowsOpen,
   sizes: ToolWindowSizes,
 ): { sizes: ToolWindowSizes; ranges: ReturnType<typeof sizeRanges> } {

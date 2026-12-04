@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { ToolWindows, type ToolWindow, type ToolWindowsProps } from './ToolWindows';
 
 const tools: ToolWindow[] = [
@@ -8,9 +8,10 @@ const tools: ToolWindow[] = [
   { id: 'output', label: 'Output', icon: null, side: 'end', group: 'bottom', content: null },
 ];
 
-// Frame 1200x800 with 40px strips; the ResizeObserver stub lets useSize measure.
+// Frame 1200x800, 40px strips, 8px splitters; the ResizeObserver stub lets useSize measure.
 const FRAME = { width: 1200, height: 800 };
 const STRIP = 40;
+const SPLITTER = 8;
 function stubFrame() {
   vi.stubGlobal(
     'ResizeObserver',
@@ -22,11 +23,12 @@ function stubFrame() {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement,
   ) {
-    const strip = this.getAttribute('role') === 'toolbar';
-    return {
-      width: strip ? STRIP : FRAME.width,
-      height: FRAME.height,
-    } as DOMRect;
+    if (this.getAttribute('role') === 'toolbar') return { width: STRIP, height: 0 } as DOMRect;
+    if (this.getAttribute('role') === 'separator') {
+      const vertical = this.getAttribute('aria-orientation') === 'vertical';
+      return { width: vertical ? SPLITTER : 0, height: vertical ? 0 : SPLITTER } as DOMRect;
+    }
+    return FRAME as DOMRect;
   });
 }
 
@@ -54,8 +56,8 @@ describe('ToolWindows resizing', () => {
     expect(s.getAttribute('aria-controls')).toBe(
       screen.getByRole('region', { name: 'Catalog' }).id,
     );
-    // max = 1200 - 2*40 - 240 (end closed)
-    expect(s).toHaveAttribute('aria-valuemax', '880');
+    // max = 1200 - 2*40 strips - 8 splitter - 240 main (end closed)
+    expect(s).toHaveAttribute('aria-valuemax', '872');
     fireEvent.keyDown(s, { key: 'ArrowRight' });
     expect(onSizeChange).toHaveBeenCalledWith({
       start: 296,
@@ -74,6 +76,7 @@ describe('ToolWindows resizing', () => {
     expect(onSizeChange).toHaveBeenLastCalledWith(expect.objectContaining({ end: 264 }));
     const bottom = sep('Resize Log');
     expect(bottom).toHaveAttribute('aria-orientation', 'horizontal');
+    expect(bottom).toHaveAttribute('aria-valuemax', '632'); // 800 - 8 splitter - 160 main
     fireEvent.keyDown(bottom, { key: 'ArrowDown', shiftKey: true });
     expect(onSizeChange).toHaveBeenLastCalledWith(expect.objectContaining({ bottom: 176 }));
   });
@@ -81,15 +84,15 @@ describe('ToolWindows resizing', () => {
   it('renders a controlled size clamped to its max without echoing it back', () => {
     const onSizeChange = vi.fn();
     render(frame({ open: { start: 'catalog' }, sizes: { start: 9999 }, onSizeChange }));
-    expect(sep('Resize Catalog')).toHaveAttribute('aria-valuenow', '880');
-    expect(root().style.getPropertyValue('--tool-windows-start')).toBe('880px');
+    expect(sep('Resize Catalog')).toHaveAttribute('aria-valuenow', '872');
+    expect(root().style.getPropertyValue('--tool-windows-start')).toBe('872px');
     expect(onSizeChange).not.toHaveBeenCalled();
   });
 
   it('a side limited by the other open side uses its rendered size', () => {
     render(frame({ defaultOpen: { start: 'catalog', end: 'props' }, sizes: { end: 9999 } }));
-    // end: 1200 - 80 - 280 - 240 = 600; start: 1200 - 80 - 600 - 240 = 280
-    expect(sep('Resize Properties')).toHaveAttribute('aria-valuenow', '600');
+    // chrome = 80 strips + 2*8 splitters; end: 1200 - 96 - 280 - 240 = 584; start: 1200 - 96 - 584 - 240 = 280
+    expect(sep('Resize Properties')).toHaveAttribute('aria-valuenow', '584');
     expect(sep('Resize Catalog')).toHaveAttribute('aria-valuemax', '280');
   });
 
@@ -133,10 +136,13 @@ describe('ToolWindows resizing', () => {
     expect(split).toHaveAttribute('aria-valuemax', '80');
     expect(split).toHaveAttribute('aria-valuetext', '50%');
     expect(sep('Resize Log, Output')).toBeInTheDocument();
-    act(() => {
-      fireEvent.keyDown(split, { key: 'ArrowRight' });
-    });
-    expect(onSizeChange.mock.calls.at(-1)![0].bottomSplit).toBeCloseTo(0.55);
+    fireEvent.keyDown(split, { key: 'ArrowRight' });
+    expect(onSizeChange.mock.calls.at(-1)![0].bottomSplit).toBe(0.55);
+    // 10px over a 1120px bottom area (frame minus strips): 0.55 + 10/1120, rounded to 4 decimals.
+    fireEvent.pointerDown(split, { clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(split, { clientX: 110, pointerId: 1 });
+    fireEvent.pointerUp(split, { clientX: 110, pointerId: 1 });
+    expect(onSizeChange.mock.calls.at(-1)![0].bottomSplit).toBe(0.5589);
   });
 
   it('renders no splitters for closed areas', () => {

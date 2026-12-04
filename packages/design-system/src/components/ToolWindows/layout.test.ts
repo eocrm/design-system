@@ -41,12 +41,16 @@ describe('normalizeOpen', () => {
 describe('sizeRanges', () => {
   const both = { ...closed, start: 'a', end: 'c' };
   it('limits a side by strips, the other side and main min width', () => {
-    const r = sizeRanges({ width: 1200, height: 800, stripW: 40 }, both, DEFAULT_SIZES);
-    expect(r.start).toEqual({ min: 160, max: 600 });
+    const r = sizeRanges(
+      { width: 1200, height: 800, chromeW: 80, chromeH: 0 },
+      both,
+      DEFAULT_SIZES,
+    );
+    expect(r.start).toEqual({ min: 160, max: 600 }); // 1200 - 80 - 280 - 240
     expect(r.end).toEqual({ min: 160, max: 600 });
   });
   it('keeps min <= max when over-constrained', () => {
-    const r = sizeRanges({ width: 500, height: 300, stripW: 40 }, both, DEFAULT_SIZES);
+    const r = sizeRanges({ width: 500, height: 300, chromeW: 80, chromeH: 8 }, both, DEFAULT_SIZES);
     for (const k of ['start', 'end', 'bottom', 'bottomSplit'] as const) {
       expect(r[k].min).toBeLessThanOrEqual(r[k].max);
     }
@@ -55,17 +59,21 @@ describe('sizeRanges', () => {
   });
   it('limits the bottom by main min height and the split to 0.2-0.8', () => {
     const r = sizeRanges(
-      { width: 1200, height: 800, stripW: 40 },
+      { width: 1200, height: 800, chromeW: 80, chromeH: 8 },
       { ...closed, bottomStart: 'b' },
       DEFAULT_SIZES,
     );
-    expect(r.bottom).toEqual({ min: 120, max: 640 });
+    expect(r.bottom).toEqual({ min: 120, max: 632 }); // 800 - 8 - 160
     expect(r.bottomSplit).toEqual({ min: 0.2, max: 0.8 });
   });
 });
 
 describe('clampSizes', () => {
-  const ranges = sizeRanges({ width: 1200, height: 800, stripW: 40 }, closed, DEFAULT_SIZES);
+  const ranges = sizeRanges(
+    { width: 1200, height: 800, chromeW: 80, chromeH: 0 },
+    closed,
+    DEFAULT_SIZES,
+  );
   it('clamps to the ranges', () => {
     const s = clampSizes({ start: 9999, end: 10, bottom: 9999, bottomSplit: 5 }, ranges);
     expect(s).toEqual({ start: ranges.start.max, end: 160, bottom: 640, bottomSplit: 0.8 });
@@ -77,7 +85,7 @@ describe('clampSizes', () => {
 
 describe('fitSizes', () => {
   const both = { ...closed, start: 'a', end: 'c' };
-  const frame = { width: 900, height: 800, stripW: 40 };
+  const frame = { width: 900, height: 800, chromeW: 80, chromeH: 0 };
   it('keeps sizes that fit', () => {
     expect(fitSizes(frame, both, DEFAULT_SIZES).sizes).toEqual(DEFAULT_SIZES);
   });
@@ -90,7 +98,7 @@ describe('fitSizes', () => {
     });
   });
   it('applies only the minimums to an unmeasured frame, each max being the size', () => {
-    const r = fitSizes({ width: 0, height: 0, stripW: 0 }, both, {
+    const r = fitSizes({ width: 0, height: 0, chromeW: 0, chromeH: 0 }, both, {
       start: 9999,
       end: 10,
       bottom: 300,
