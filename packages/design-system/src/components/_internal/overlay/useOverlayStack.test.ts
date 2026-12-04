@@ -121,6 +121,16 @@ describe('floating-surface registry (#274)', () => {
     expect(overlayStack.hasOpenFloating()).toBe(false);
   });
 
+  it('holdEscape marks only that event and does not count as an open surface', () => {
+    const held = new Event('keydown');
+    const other = new Event('keydown');
+    overlayStack.holdEscape(held);
+    expect(overlayStack.isEscapeHeld(held)).toBe(true);
+    expect(overlayStack.isEscapeHeld(other)).toBe(false);
+    expect(overlayStack.wasEscapeConsumed(held)).toBe(false);
+    expect(overlayStack.hasOpenFloating()).toBe(false);
+  });
+
   it('isTopFloating is true only for the most-recently-registered open surface (#280)', () => {
     expect(overlayStack.isTopFloating('a')).toBe(false); // none open
     overlayStack.registerFloating('a');

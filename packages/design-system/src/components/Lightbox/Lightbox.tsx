@@ -252,7 +252,9 @@ export function Lightbox({
       // #274: yield Escape to an open floating surface — see Modal/Content.tsx.
       if (
         e.key === 'Escape' &&
-        (overlayStack.hasOpenFloating() || overlayStack.wasEscapeConsumed(e))
+        (overlayStack.hasOpenFloating() ||
+          overlayStack.wasEscapeConsumed(e) ||
+          overlayStack.isEscapeHeld(e)) // a container inside (ToolWindows panel) handles it
       )
         return;
       // Arrows navigate only while focus is in the gallery itself. Focus outside the

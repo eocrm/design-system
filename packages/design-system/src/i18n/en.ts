@@ -614,7 +614,7 @@ export const en: Messages = {
   toolWindows: {
     startStrip: 'Start tool windows',
     endStrip: 'End tool windows',
-    hide: 'Hide',
+    hide: ({ label }) => `Hide ${label}`,
     resize: 'Resize',
     resizeSplit: 'Resize bottom panels',
   },

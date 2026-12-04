@@ -624,7 +624,7 @@ export const ru: Messages = {
   toolWindows: {
     startStrip: 'Панели инструментов в начале',
     endStrip: 'Панели инструментов в конце',
-    hide: 'Скрыть',
+    hide: ({ label }) => `Скрыть «${label}»`,
     resize: 'Изменить размер',
     resizeSplit: 'Изменить размер нижних панелей',
   },

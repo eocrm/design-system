@@ -341,31 +341,21 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [visible]);
 
-  // Escape contract (#274): a host Modal / Drawer closes from a document-capture
-  // listener, before the panel's bubble-phase handler runs. An Escape aimed at one
-  // of this frame's panels registers the frame as a floating surface for that one
-  // dispatch (window capture runs before any document listener), so the host
-  // yields and the panel acts — or an inner control that handles Escape keeps it.
-  // Not while another surface is open: that one wins, and the panel yields too.
-  // Registered only during the dispatch, so it never counts as an open surface
-  // for pointer-downs (including this frame's own outside check).
+  // Escape contract (#274): a host Modal / Drawer / Lightbox closes from a
+  // document-capture listener, before the panel's bubble-phase handler runs. An
+  // Escape aimed at one of this frame's panels is marked held at window capture
+  // (before any document listener), so the host yields and the panel acts in its
+  // own handler — after any inner control that handles Escape itself. An open
+  // floating surface still wins: the host yields to it anyway, and the panel too.
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || overlayStack.hasOpenFloating()) return;
+      if (e.key !== 'Escape') return;
       const panel = e.target instanceof Element ? e.target.closest(`.${styles.panel}`) : null;
       // The innermost panel must be this frame's (a nested frame's handles its own).
-      if (!panel || !panel.id.startsWith(`${baseId}panel-`)) return;
-      overlayStack.registerFloating(baseId);
-      clearTimeout(timer);
-      timer = setTimeout(() => overlayStack.unregisterFloating(baseId), 0);
+      if (panel?.id.startsWith(`${baseId}panel-`)) overlayStack.holdEscape(e);
     };
     window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true);
-      clearTimeout(timer);
-      overlayStack.unregisterFloating(baseId);
-    };
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [baseId]);
 
   const panelsOf = (area: ToolWindowArea) =>
@@ -377,7 +367,6 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
           tool={tool}
           open={isShown(tool)}
           ids={ids(tool.id)}
-          escapeId={baseId}
           onHide={() => {
             pendingFocus.current = null;
             focusButton(tool);

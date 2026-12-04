@@ -17,6 +17,10 @@ const floating = new Set<string>();
 // first), so the surface may close + unregister within the same press —
 // the host must still yield to a consumed event. WeakSet: no leaks.
 const consumedEscapes = new WeakSet<Event>();
+// Escape events a non-floating container inside a host (ToolWindows panel) will
+// act on in its bubble handler. Only hosts (Modal/Drawer/Lightbox) consult it;
+// element-scoped handlers inside the container still act first.
+const heldEscapes = new WeakSet<Event>();
 
 // Open floating surfaces (Select listbox, Popover, DropdownMenu levels,
 // date/time popovers, Rail flyout). Hosts' Escape handlers yield while any
@@ -93,10 +97,9 @@ export const overlayStack = {
   unregisterFloating(id: string): void {
     floating.delete(id);
   },
-  /** True while any floating surface is open — hosts yield Escape to it.
-   *  `except` leaves one registration out (a caller asking about the others). */
-  hasOpenFloating(except?: string): boolean {
-    return floating.size > (except !== undefined && floating.has(except) ? 1 : 0);
+  /** True while any floating surface is open — hosts yield Escape to it. */
+  hasOpenFloating(): boolean {
+    return floating.size > 0;
   },
   /** A closing surface marks its Escape so hosts yield even when the
    *  surface's listener ran first (registration order is not stable). */
@@ -105,6 +108,15 @@ export const overlayStack = {
   },
   wasEscapeConsumed(e: Event): boolean {
     return consumedEscapes.has(e);
+  },
+  /** Marks an Escape for a container inside the host that will handle it in its
+   *  own (bubble) handler, so hosts yield this press. Set from window capture. */
+  holdEscape(e: Event): void {
+    heldEscapes.add(e);
+  },
+  /** Host-only check: a container inside asked to keep this Escape. */
+  isEscapeHeld(e: Event): boolean {
+    return heldEscapes.has(e);
   },
   /**
    * True iff `id` is the INNERMOST open floating surface — the last one

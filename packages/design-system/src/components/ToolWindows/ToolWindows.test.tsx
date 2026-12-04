@@ -335,6 +335,38 @@ describe('ToolWindows', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('an inner control that handles Escape (checking hasOpenFloating) acts first; the panel stays', async () => {
+    const onInnerEscape = vi.fn();
+    const inner: ToolWindow = {
+      id: 'canvas',
+      label: 'Canvas',
+      icon: null,
+      side: 'start',
+      // The FlowCanvas pattern: an element-scoped Escape handler gated on #274.
+      content: (
+        <input
+          aria-label="Canvas field"
+          onKeyDown={(e: KeyboardEvent) => {
+            if (e.key !== 'Escape' || overlayStack.hasOpenFloating()) return;
+            e.preventDefault();
+            e.stopPropagation();
+            onInnerEscape();
+          }}
+        />
+      ),
+    };
+    render(
+      <ToolWindows tools={[inner]} defaultOpen={{ start: 'canvas' }}>
+        <div />
+      </ToolWindows>,
+    );
+    screen.getByRole('textbox', { name: 'Canvas field' }).focus();
+    await userEvent.keyboard('{Escape}');
+    expect(onInnerEscape).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('textbox', { name: 'Canvas field' })).toHaveFocus();
+    expect(panel('Canvas')).toBeVisible();
+  });
+
   it('forwards the ref, merges className and spreads native props', () => {
     const ref = createRef<HTMLDivElement>();
     const { container } = render(
