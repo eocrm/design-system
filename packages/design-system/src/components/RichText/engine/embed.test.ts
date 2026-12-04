@@ -24,11 +24,11 @@ describe('shipped providers', () => {
   ])('youtube %s', (href, out) => expect(embedUrlOf(P.youtube, href)).toBe(out));
 
   it.each([
-    ['https://vimeo.com/76979871', 'https://player.vimeo.com/video/76979871'],
-    ['https://player.vimeo.com/video/76979871', 'https://player.vimeo.com/video/76979871'],
+    ['https://vimeo.com/76979871', 'https://player.vimeo.com/video/76979871?dnt=1'],
+    ['https://player.vimeo.com/video/76979871', 'https://player.vimeo.com/video/76979871?dnt=1'],
     [
       'https://vimeo.com/76979871/abc123def4',
-      'https://player.vimeo.com/video/76979871?h=abc123def4',
+      'https://player.vimeo.com/video/76979871?h=abc123def4&dnt=1',
     ],
   ])('vimeo %s', (href, out) => expect(embedUrlOf(P.vimeo, href)).toBe(out));
 
