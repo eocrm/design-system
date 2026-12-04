@@ -67,7 +67,11 @@ export interface ToolWindowsProps extends HTMLAttributes<HTMLDivElement> {
   open?: Partial<ToolWindowsOpen>;
   /** Initially open tools for uncontrolled keys. Default: all closed. */
   defaultOpen?: Partial<ToolWindowsOpen>;
-  /** Fires on every user toggle (strip button, Hide) with the full normalized open record. */
+  /**
+   * Fires on every user change with the full normalized open record: strip
+   * buttons and Hide, and in narrow mode also Escape and a pointer-down outside
+   * the sheet. Never for `open` / `tools` prop changes or crossing the breakpoint.
+   */
   onOpenChange?: (open: ToolWindowsOpen) => void;
   /**
    * Panel sizes in px (`bottomSplit` 0..1). Each key independently controlled.
@@ -93,7 +97,8 @@ export interface ToolWindowsProps extends HTMLAttributes<HTMLDivElement> {
    * narrow: `sm` 480px / `md` 640px / `lg` 768px, the same scale as `Split`.
    * Narrow shows only the most recently opened open tool, as a non-modal sheet
    * over main from its edge (stored size, capped to a share of the frame); main
-   * stays interactive, and there are no splitters. Escape, Hide, its strip button
+   * stays interactive (Tab can reach main's controls under the sheet), and there
+   * are no splitters. Escape, Hide, its strip button
    * or a pointer-down outside the sheet closes it. Opening a tool while narrow
    * closes every other area (one `onOpenChange`); crossing the breakpoint never
    * changes `open`, and widening shows the full layout again. The root carries
@@ -148,12 +153,21 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
   });
   const t = useTranslation();
   const rootRef = useRef<HTMLDivElement>(null);
-  const [setFrameEl, frameSize, frameEl] = useSize<HTMLDivElement>();
+  const [setFrameEl, frameSize, frameEl] = useSize<HTMLDivElement>(true);
   // Stable: a new callback ref each render would reset useSize's element state.
   const frameRef = useMemo(
     () => mergeRefs<HTMLDivElement>(ref, rootRef, setFrameEl),
     [ref, setFrameEl],
   );
+
+  // Ids key the DOM ids, `open` and the mounted set, so a duplicate breaks them.
+  const duplicateIds = [
+    ...new Set(tools.map((tool) => tool.id).filter((id, i, all) => all.indexOf(id) !== i)),
+  ].join(', ');
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'production' || !duplicateIds) return;
+    console.error(`<ToolWindows> tool ids must be unique; duplicated: ${duplicateIds}`);
+  }, [duplicateIds]);
 
   // Per-key control: keys passed in `open` override internal state.
   const [internalOpen, setInternalOpen] = useState<Partial<ToolWindowsOpen>>(defaultOpen ?? {});
@@ -393,10 +407,11 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     frameEl
       .querySelectorAll<HTMLElement>(':scope > [role="toolbar"], :scope > [role="separator"]')
       .forEach((el) => {
-        const { width, height } = el.getBoundingClientRect();
-        if (el.getAttribute('role') === 'toolbar') next.stripsW += width;
-        else if (el.getAttribute('aria-orientation') === 'vertical') next.splittersW += width;
-        else next.splittersH += height;
+        // Layout sizes, like the frame: unaffected by a transformed ancestor.
+        if (el.getAttribute('role') === 'toolbar') next.stripsW += el.offsetWidth;
+        else if (el.getAttribute('aria-orientation') === 'vertical')
+          next.splittersW += el.offsetWidth;
+        else next.splittersH += el.offsetHeight;
       });
     setChrome((prev) =>
       prev.stripsW === next.stripsW &&

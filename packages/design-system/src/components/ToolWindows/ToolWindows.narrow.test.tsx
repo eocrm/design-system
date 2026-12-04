@@ -110,12 +110,15 @@ describe('ToolWindows narrow mode', () => {
 
   it('the sheet keeps the stored size instead of the wide-mode clamp', () => {
     // Measured frame: in wide mode a 400px frame would clamp start to its 160px min.
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
       this: HTMLElement,
     ) {
-      return (
-        this.dataset.testid === 'frame' ? { width: widthPx, height: 800 } : { width: 0, height: 0 }
-      ) as DOMRect;
+      return this.dataset.testid === 'frame' ? widthPx : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.dataset.testid === 'frame' ? 800 : 0;
     });
     const props = { defaultOpen: { start: 'catalog' }, defaultSizes: { start: 500 } };
     const { unmount } = render(frame({ ...props, collapseBelow: undefined }));

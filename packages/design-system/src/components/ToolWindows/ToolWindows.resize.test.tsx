@@ -20,15 +20,31 @@ function stubFrame() {
       disconnect() {}
     },
   );
+  // Layout sizes (offsetWidth / offsetHeight): what the frame measures.
+  const size = (el: HTMLElement) => {
+    if (el.getAttribute('role') === 'toolbar') return { width: STRIP, height: 0 };
+    if (el.getAttribute('role') === 'separator') {
+      const vertical = el.getAttribute('aria-orientation') === 'vertical';
+      return { width: vertical ? SPLITTER : 0, height: vertical ? 0 : SPLITTER };
+    }
+    return FRAME;
+  };
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return size(this).width;
+  });
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return size(this).height;
+  });
+  // A transformed ancestor (a Modal's scale(0.96) entrance) scales the client rect; ignored.
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement,
   ) {
-    if (this.getAttribute('role') === 'toolbar') return { width: STRIP, height: 0 } as DOMRect;
-    if (this.getAttribute('role') === 'separator') {
-      const vertical = this.getAttribute('aria-orientation') === 'vertical';
-      return { width: vertical ? SPLITTER : 0, height: vertical ? 0 : SPLITTER } as DOMRect;
-    }
-    return FRAME as DOMRect;
+    const { width, height } = size(this);
+    return { width: width * 0.96, height: height * 0.96 } as DOMRect;
   });
 }
 
@@ -112,6 +128,17 @@ describe('ToolWindows resizing', () => {
     fireEvent.pointerUp(s, { clientX: 150, pointerId: 1 });
     expect(onSizeChange).toHaveBeenCalledWith(expect.objectContaining({ start: 350 }));
     expect(s).toHaveAttribute('aria-valuenow', '300');
+  });
+
+  it('a drag cut short by its splitter unmounting drops the live value', () => {
+    const { rerender } = render(frame({ open: { start: 'catalog' }, sizes: { start: 300 } }));
+    const s = sep('Resize Catalog');
+    fireEvent.pointerDown(s, { clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(s, { clientX: 150, pointerId: 1 });
+    // The area closes mid-drag (same path as crossing collapseBelow): no pointerup ever arrives.
+    rerender(frame({ open: { start: null }, sizes: { start: 300 } }));
+    rerender(frame({ open: { start: 'catalog' }, sizes: { start: 300 } }));
+    expect(sep('Resize Catalog')).toHaveAttribute('aria-valuenow', '300');
   });
 
   it('a drag released where it started leaves the controlled size in charge', () => {

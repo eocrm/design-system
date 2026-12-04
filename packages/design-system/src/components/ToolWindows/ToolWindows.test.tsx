@@ -390,4 +390,15 @@ describe('ToolWindows', () => {
     expect(panel('Catalog')).toBeVisible();
     expect(btn('Catalog')).toHaveFocus();
   });
+
+  it('reports duplicate tool ids in dev', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <ToolWindows tools={[...tools, { ...tools[0], label: 'Again' }]}>
+        <div />
+      </ToolWindows>,
+    );
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(`duplicated: ${tools[0].id}`));
+    error.mockRestore();
+  });
 });

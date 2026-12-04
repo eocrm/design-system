@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import clsx from 'clsx';
 import styles from './Splitter.module.scss';
 
@@ -51,6 +51,16 @@ export function Splitter({
 }: SplitterProps) {
   const vertical = orientation === 'vertical';
   const drag = useRef<{ origin: number; start: number; sign: number; last: number } | null>(null);
+  // Unmounted mid-drag (its area closed, or the frame went narrow): no pointerup
+  // will come, so end the drag or the parent keeps showing the live value.
+  const onEndRef = useRef(onEnd);
+  onEndRef.current = onEnd;
+  useEffect(
+    () => () => {
+      if (drag.current) onEndRef.current?.();
+    },
+    [],
+  );
   const clamp = (v: number) => Math.min(max, Math.max(min, v));
   // Screen x flips in RTL; y never does.
   const sign = (el: HTMLElement) =>
