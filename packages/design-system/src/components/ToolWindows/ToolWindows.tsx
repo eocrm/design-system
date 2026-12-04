@@ -11,6 +11,8 @@ import {
   type ReactNode,
 } from 'react';
 import clsx from 'clsx';
+import { COLLAPSE_BREAKPOINT_PX, contentWidth } from '../_internal/collapse';
+import { overlayStack } from '../_internal/overlay';
 import { FOCUSABLE_SELECTOR } from '../_internal/overlay/useFocusTrap';
 import { mergeRefs } from '../_internal/refs';
 import { useSize } from '../_internal/useSize';
@@ -20,6 +22,7 @@ import {
   LIMITS,
   areaOf,
   fitSizes,
+  narrowVisible,
   normalizeOpen,
   type ToolWindowArea,
   type ToolWindowSizes,
@@ -86,9 +89,15 @@ export interface ToolWindowsProps extends HTMLAttributes<HTMLDivElement> {
    */
   onSizeChange?: (sizes: ToolWindowSizes) => void;
   /**
-   * Frame width (container, not viewport) below which the open panel becomes a
-   * non-modal sheet over main. `sm` / `md` / `lg` on the same scale as `Split`.
-   * Default: never collapses.
+   * Frame width (container, not viewport) at or below which the frame turns
+   * narrow: `sm` 480px / `md` 640px / `lg` 768px, the same scale as `Split`.
+   * Narrow shows only the most recently opened open tool, as a non-modal sheet
+   * over main from its edge (stored size, capped to a share of the frame); main
+   * stays interactive, and there are no splitters. Escape, Hide, its strip button
+   * or a pointer-down outside the sheet closes it. Opening a tool while narrow
+   * closes every other area (one `onOpenChange`); crossing the breakpoint never
+   * changes `open`, and widening shows the full layout again. The root carries
+   * `data-collapsed="true" | "false"` when set. Default: never collapses.
    */
   collapseBelow?: 'sm' | 'md' | 'lg';
   /** The main area. Never remounted when tools open or close. */
@@ -123,8 +132,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     sizes,
     defaultSizes,
     onSizeChange,
-    // Narrow mode (collapseBelow) lands in a follow-up task; stripped so it never reaches the DOM.
-    collapseBelow: _collapseBelow,
+    collapseBelow,
     className,
     style,
     children,
@@ -164,11 +172,45 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     setMounted(nextMounted); // render-phase update: React re-renders before committing
   }
 
-  const setArea = (area: ToolWindowArea, id: string | null) => {
-    const next = normalizeOpen({ ...current, [area]: id }, tools);
+  const setOpen = (record: Partial<ToolWindowsOpen>) => {
+    const next = normalizeOpen(record, tools);
     setInternalOpen(next);
     onOpenChange?.(next);
   };
+  const setArea = (area: ToolWindowArea, id: string | null) => setOpen({ ...current, [area]: id });
+
+  // ---- Narrow mode ----
+  // Measured like Split: the frame's content width, inclusive at the threshold.
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!collapseBelow || !el) {
+      setNarrow(false);
+      return;
+    }
+    const measure = () => setNarrow(contentWidth(el) <= COLLAPSE_BREAKPOINT_PX[collapseBelow]);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [collapseBelow]);
+
+  // Open order, for which tool narrow mode shows. Appended (in record order)
+  // whenever an area's id changes to a new one, whether from a click or props.
+  // Idempotent in render: a repeat render sees no change.
+  const lastOpened = useRef<string[]>([]);
+  const prevOpen = useRef<Partial<ToolWindowsOpen>>({});
+  for (const [area, id] of Object.entries(current) as [ToolWindowArea, string | null][]) {
+    if (id !== null && prevOpen.current[area] !== id) {
+      lastOpened.current = [...lastOpened.current.filter((x) => x !== id), id];
+    }
+  }
+  prevOpen.current = current;
+  const visible = narrow ? narrowVisible(current, lastOpened.current) : null;
+  /** Shown = open in wide mode; the one visible tool in narrow mode. */
+  const isShown = (tool: ToolWindow) =>
+    narrow ? visible === tool.id : current[areaOf(tool)] === tool.id;
 
   // Only the component's own interactions move focus; prop-driven changes never do.
   // Kept until that tool is open (a controlled parent may commit `open` a render
@@ -207,7 +249,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
 
   const toggle = (tool: ToolWindow) => {
     const area = areaOf(tool);
-    if (current[area] === tool.id) {
+    if (isShown(tool)) {
       pendingFocus.current = null;
       setArea(area, null);
     } else {
@@ -217,11 +259,45 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
       pendingTimer.current = setTimeout(() => {
         if (pendingFocus.current === request) pendingFocus.current = null;
       }, 0);
-      setArea(area, tool.id);
+      // Narrow shows one tool, so opening one closes every other area.
+      if (narrow) setOpen({ [area]: tool.id });
+      else setArea(area, tool.id);
     }
   };
 
   const focusButton = (tool: ToolWindow) => document.getElementById(ids(tool.id).button)?.focus();
+
+  // Closing the sheet (Escape, outside pointer-down) returns focus to its strip
+  // button only if focus was inside it; a hidden panel would otherwise drop it.
+  const closeSheet = (tool: ToolWindow) => {
+    pendingFocus.current = null;
+    if (document.getElementById(ids(tool.id).panel)?.contains(document.activeElement)) {
+      focusButton(tool);
+    }
+    setArea(areaOf(tool), null);
+  };
+
+  // Outside pointer-down closes the sheet. The sheet marks its own pointer-downs
+  // (React bubbles them from portals too, so an overlay opened from the sheet
+  // counts as inside); any strip button is ignored, so its click toggles once.
+  // An open overlay or floating surface takes the pointer-down instead.
+  const visibleTool = tools.find((tool) => tool.id === visible);
+  const sheetPointerDown = useRef<Event | null>(null);
+  const closeSheetRef = useRef<() => void>(() => {});
+  closeSheetRef.current = () => visibleTool && closeSheet(visibleTool);
+  useEffect(() => {
+    if (visible === null) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (e === sheetPointerDown.current) return;
+      const target = e.target instanceof Element ? e.target : null;
+      const button = target?.closest('[role="toolbar"] button');
+      if (button && rootRef.current?.contains(button)) return;
+      if (overlayStack.hasOpenFloating() || overlayStack.topDepth() > 0) return;
+      closeSheetRef.current();
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [visible]);
 
   const panelsOf = (area: ToolWindowArea) =>
     tools
@@ -230,14 +306,18 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
         <ToolPanel
           key={tool.id}
           tool={tool}
-          open={current[areaOf(tool)] === tool.id}
+          open={isShown(tool)}
           ids={ids(tool.id)}
           onHide={() => {
             pendingFocus.current = null;
             focusButton(tool);
             setArea(areaOf(tool), null);
           }}
-          onEscape={() => focusButton(tool)}
+          // Wide: back to the strip, the panel stays. Narrow: the sheet covers main, so close it.
+          onEscape={() => (narrow ? closeSheet(tool) : focusButton(tool))}
+          onPointerDown={(e) => {
+            sheetPointerDown.current = e.nativeEvent;
+          }}
           onUnmountWithFocus={() => {
             lostFocus.current = tool.side;
           }}
@@ -251,7 +331,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
       <ToolStrip
         side={side}
         tools={sideTools}
-        isOpen={(t) => current[areaOf(t)] === t.id}
+        isOpen={isShown}
         controls={(t) => (nextMounted.has(t.id) ? ids(t.id).panel : undefined)}
         buttonId={(t) => ids(t.id).button}
         onToggle={toggle}
@@ -308,6 +388,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     startOpen,
     endOpen,
     bottomOpen,
+    narrow,
   ]);
 
   const frame = {
@@ -315,7 +396,12 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     chromeW: chrome.stripsW + chrome.splittersW,
     chromeH: chrome.splittersH,
   };
-  const fit = fitSizes(frame, current, raw);
+  // Narrow: the sheet takes the stored size (minimums only); CSS caps it to a share of the frame.
+  const fit = fitSizes(
+    narrow ? { width: 0, height: 0, chromeW: 0, chromeH: 0 } : frame,
+    current,
+    raw,
+  );
   const shown = fit.sizes;
 
   const resize = (key: keyof ToolWindowSizes) => ({
@@ -331,7 +417,9 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     onEnd: () => setDrag(null),
   });
 
-  const toolOf = (area: ToolWindowArea) => tools.find((tool) => tool.id === current[area]);
+  // No splitters while narrow.
+  const toolOf = (area: ToolWindowArea) =>
+    narrow ? undefined : tools.find((tool) => tool.id === current[area]);
   const sideSplitter = (area: 'start' | 'end') => {
     const tool = toolOf(area);
     if (!tool) return null;
@@ -417,12 +505,14 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
       ref={frameRef}
       className={clsx(
         styles.root,
-        current.start !== null && styles.startOpen,
-        current.end !== null && styles.endOpen,
-        (current.bottomStart !== null || current.bottomEnd !== null) && styles.bottomOpen,
+        narrow && styles.narrow,
+        !narrow && current.start !== null && styles.startOpen,
+        !narrow && current.end !== null && styles.endOpen,
+        !narrow && bottomOpen && styles.bottomOpen,
         className,
       )}
       style={{ ...style, ...vars }}
+      data-collapsed={collapseBelow ? String(narrow) : undefined}
     >
       {strip('start')}
       {panelsOf('start')}

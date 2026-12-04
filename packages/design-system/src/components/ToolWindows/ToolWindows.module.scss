@@ -225,3 +225,52 @@
   min-height: 0;
   overflow: auto;
 }
+
+// ---- Narrow mode (collapseBelow) ------------------------------------------
+// Part of the frame's own documented internal layout, like AppLayout's overlay
+// sidebar: the one visible panel becomes a non-modal sheet over main. The
+// panels leave the grid (absolutely positioned, so their tracks collapse to 0;
+// no splitters render) and the bottom wrapper dissolves so bottom panels are
+// root grid items too. Each sheet's containing block is the grid area from
+// main down to the bottom row, i.e. everything between the strips, so the
+// positioning never leaves the frame. Main is an isolated stacking context so
+// nothing positioned inside it paints over the sheet; it stays interactive.
+.narrow {
+  position: relative;
+
+  .main {
+    isolation: isolate;
+  }
+
+  .bottom:not([hidden]) {
+    display: contents;
+  }
+
+  .panel {
+    position: absolute;
+    grid-area: main-start / main-start / bottom-end / main-end;
+    box-shadow: var(--tool-windows-sheet-shadow);
+  }
+
+  .start,
+  .end {
+    inset-block: 0;
+  }
+
+  .start {
+    inset-inline-start: 0;
+    width: min(var(--tool-windows-start), var(--tool-windows-sheet-max));
+  }
+
+  .end {
+    inset-inline-end: 0;
+    width: min(var(--tool-windows-end), var(--tool-windows-sheet-max));
+  }
+
+  .bottomStart,
+  .bottomEnd {
+    inset-inline: 0;
+    inset-block-end: 0;
+    height: min(var(--tool-windows-bottom), var(--tool-windows-sheet-max));
+  }
+}

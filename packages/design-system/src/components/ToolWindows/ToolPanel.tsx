@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import clsx from 'clsx';
 import { Minus } from 'lucide-react';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -17,6 +17,8 @@ interface ToolPanelProps {
   onEscape: () => void;
   /** The panel is being removed while focus is inside it. */
   onUnmountWithFocus: () => void;
+  /** Pointer-down inside the panel, including in portals rendered from it (React bubbling). */
+  onPointerDown: (e: PointerEvent<HTMLElement>) => void;
 }
 
 /** A tool's panel: header (title, actions, Hide) and scrolling body. Internal to ToolWindows. */
@@ -27,6 +29,7 @@ export function ToolPanel({
   onHide,
   onEscape,
   onUnmountWithFocus,
+  onPointerDown,
 }: ToolPanelProps) {
   const t = useTranslation();
   const sectionRef = useRef<HTMLElement>(null);
@@ -59,6 +62,7 @@ export function ToolPanel({
       hidden={!open}
       className={clsx(styles.panel, styles[areaOf(tool)])}
       onKeyDown={onKeyDown}
+      onPointerDown={onPointerDown}
     >
       <div className={styles.header}>
         <span id={ids.title} className={styles.title}>
