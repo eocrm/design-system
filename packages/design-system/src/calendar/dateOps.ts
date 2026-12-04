@@ -107,6 +107,11 @@ function createZoneOps(timeZone: string): DateOps {
     return { year: p.year, month: p.month - 1, day: p.day, hour: p.hour, minute: p.minute };
   }
 
+  // ponytail: historical limits — Date.UTC maps years 0-99 to 1900-1999 (same
+  // as dateMath's `new Date(y, …)`), and Intl wall time is minute-precision, so
+  // pre-standard-time LMT offsets with seconds come out up to 59 s off. Upgrade
+  // path: setUTCFullYear for small years, and add `second` to the formatter if
+  // pre-1900 instants ever matter (or move to Temporal when it ships).
   const wallAsUtc = (w: WallTime) => Date.UTC(w.year, w.month, w.day, w.hour, w.minute);
 
   /** Zone offset (ms, east positive) in effect at `t`. */

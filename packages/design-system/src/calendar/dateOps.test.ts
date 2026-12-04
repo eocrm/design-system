@@ -75,6 +75,21 @@ describe('zoneOps(Europe/London)', () => {
     expect(iso(ops.startOfMonth(d))).toBe('2026-12-01T00:00:00.000Z');
     expect(iso(ops.endOfMonth(d))).toBe('2026-12-31T00:00:00.000Z');
   });
+
+  it('counts the 25h fall-back day as one calendar day', () => {
+    const oct25 = ops.fromDateKey('2026-10-25');
+    expect(ops.daysBetween(oct25, ops.fromDateKey('2026-10-26'))).toBe(1);
+  });
+});
+
+describe('zoneOps(America/Santiago) — midnight skipped', () => {
+  const ops = zoneOps('America/Santiago');
+
+  it('starts 6 Sep 2026 at its first instant (01:00 -03)', () => {
+    const start = ops.startOfDay(new Date('2026-09-06T15:00:00Z'));
+    expect(iso(start)).toBe('2026-09-06T04:00:00.000Z');
+    expect(ops.fromDateKey('2026-09-06')).toEqual(start);
+  });
 });
 
 describe('zoneOps(America/New_York) on its own transitions', () => {
