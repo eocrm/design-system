@@ -64,6 +64,9 @@ export function ToolPanel({
       aria-labelledby={ids.title}
       tabIndex={-1}
       hidden={!open}
+      // Closing: still painted for its transition, but out of the tab order,
+      // the a11y tree and pointer hits, matching aria-expanded="false".
+      inert={closing}
       className={clsx(styles.panel, styles[areaOf(tool)], closing && styles.closing)}
       onKeyDown={onKeyDown}
       onPointerDown={onPointerDown}

@@ -71,3 +71,23 @@ it('splitterHitArea classes map to --space-1 / --space-2 / --space-3 presets', (
     expect(tokens).toContain(`--tool-windows-splitter-hit-${size}: var(--space-${space});`);
   }
 });
+
+// Review DS-122: a ToolWindows nested in a panel or in main must not be styled
+// by its host frame's state classes. Every compiled selector that reaches a
+// part (panel, area, main, bottom) from a frame state class does so through
+// child combinators only.
+it("frame-state selectors reach only the frame's own parts (child combinators)", () => {
+  const css = compile(resolve(__dirname, 'ToolWindows.module.scss')).css;
+  const selectors = [...css.matchAll(/([^{}]+)\{/g)]
+    // Top-level commas only (`:where(a, b)` stays whole).
+    .flatMap((m) => m[1]!.split(/,(?![^(]*\))/))
+    .map((sel) => sel.trim())
+    .filter((sel) => /^\.(narrow|animating|root:not\(\.narrow\))/.test(sel));
+  expect(selectors.length).toBeGreaterThan(0);
+  const parts = /\.(panel|start|end|bottom|bottomStart|bottomEnd|closing|main)\b/;
+  const descendant = selectors.filter((sel) => {
+    const rest = sel.replace(/^(\.[\w-]+|:not\([^)]*\)|:where\([^)]*\))+/, '');
+    return parts.test(rest) && /^\s+(?!>)/.test(rest);
+  });
+  expect(descendant).toEqual([]);
+});

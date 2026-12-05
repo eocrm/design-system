@@ -172,13 +172,14 @@ export function stepMotion(
   open: ToolWindowsOpen,
   sheet: string | null,
   narrow: boolean,
-  animate: boolean,
+  /** Asked only when a panel actually opens or closes (it reads layout). */
+  canAnimate: () => boolean,
 ): Motion | null {
   if (AREAS.every((a) => m.seen[a] === open[a]) && m.sheet === sheet && m.narrow === narrow) {
     return null;
   }
   const base = { seen: open, sheet, narrow };
-  if (m.narrow !== narrow || !animate) return { ...base, closing: {}, active: false, seq: m.seq };
+  if (m.narrow !== narrow) return { ...base, closing: {}, active: false, seq: m.seq };
   const bottom = (o: ToolWindowsOpen) => o.bottomStart !== null || o.bottomEnd !== null;
   const trackOpen = (o: ToolWindowsOpen, a: ToolWindowArea) =>
     a === 'start' || a === 'end' ? o[a] !== null : bottom(o);
@@ -199,11 +200,16 @@ export function stepMotion(
     }
   }
   if (!flipped) return { ...base, closing, active: m.active, seq: m.seq };
+  if (!canAnimate()) return { ...base, closing: {}, active: false, seq: m.seq };
   return { ...base, closing, active: true, seq: m.seq + 1 };
 }
 
-/** The first time in a `transition` shorthand (e.g. `140ms ease-out`), in ms; 0 when none. */
+/**
+ * Duration + delay of a `transition` shorthand (e.g. `140ms ease-out`, or
+ * `0.2s ease 50ms`), in ms: its first and second time values. 0 when none.
+ */
 export function motionMs(transition: string): number {
-  const t = /(\d*\.?\d+)(ms|s)\b/.exec(transition);
-  return t ? parseFloat(t[1]!) * (t[2] === 's' ? 1000 : 1) : 0;
+  return [...transition.matchAll(/(\d*\.?\d+)(ms|s)\b/g)]
+    .slice(0, 2)
+    .reduce((ms, t) => ms + parseFloat(t[1]!) * (t[2] === 's' ? 1000 : 1), 0);
 }

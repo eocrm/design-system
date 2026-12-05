@@ -8114,8 +8114,8 @@
           "name": "splitterHitArea",
           "type": "\"sm\" | \"md\" | \"lg\"",
           "required": false,
-          "default": "--tool-windows-splitter-hit",
-          "description": "Grab area on EACH side of a splitter's 1px line. The area overlays the\nneighbouring panels and takes no layout space.\n- `sm` — 4px (`--space-1`): the default look; the line stays precise.\n- `md` — 8px (`--space-2`): easier to grab with a mouse.\n- `lg` — 12px (`--space-3`): for touch-heavy or accessibility-first screens.\n\nSets `--tool-windows-splitter-hit` on the root, so it wins over a token\noverride on an ancestor. Leave it unset to keep a theme or consumer\noverride of `--tool-windows-splitter-hit` (default `sm`, 4px)."
+          "default": "sm",
+          "description": "Grab area on EACH side of a splitter's 1px line. The area overlays the\nneighbouring panels and takes no layout space.\n- `sm` — 4px (`--space-1`): the default look; the line stays precise.\n- `md` — 8px (`--space-2`): easier to grab with a mouse.\n- `lg` — 12px (`--space-3`): for touch-heavy or accessibility-first screens.\n\nSets `--tool-windows-splitter-hit` on the root, so it wins over a token\noverride on an ancestor. Leave it unset to keep a theme or consumer\noverride of `--tool-windows-splitter-hit`; with neither, the grab area is\n`sm`."
         },
         {
           "name": "children",

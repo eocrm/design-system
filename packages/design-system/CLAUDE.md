@@ -96,6 +96,8 @@ These are the _parent's_ responsibility. If a CRM page needs to position a Butto
 
 **One exception: `@include touch-hit-area`** (`src/styles/mixins.scss`, DS-35). Inside `@media (pointer: coarse)` it sets a zero-specificity `position: relative` on the host (`:where()`, so a consumer `className` position wins) and an absolutely positioned `::before` sized by `--size-touch`, so a small control inside a compact part (a chip's remove button) keeps its compact visual while its tap target reaches 44px. This is the only sanctioned `position`/inset in a component stylesheet, and only through the mixin; `structure.test.ts` fails on a hand-rolled `--size-touch` pseudo-element.
 
+**Layout-owning frames** (AppLayout, Page, Screen, Rail, Split, ToolWindows) own their internal layout. Their positioning stays inside the frame and is commented in place: AppLayout's sticky top bar and pinned sidebar (`--z-app-chrome`, root isolated); ToolWindows' splitter grab-area `::before` overlays and narrow-mode sheet (absolute + z-index inside the isolated frame root). Nothing else in a component may position itself.
+
 ### 5. Export discipline
 
 Every public component is re-exported from `src/index.ts` with both its component and its types:

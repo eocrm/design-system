@@ -117,7 +117,9 @@ export interface ToolWindowsProps extends HTMLAttributes<HTMLDivElement> {
    *
    * Sets `--tool-windows-splitter-hit` on the root, so it wins over a token
    * override on an ancestor. Leave it unset to keep a theme or consumer
-   * override of `--tool-windows-splitter-hit` (default `sm`, 4px).
+   * override of `--tool-windows-splitter-hit`; with neither, the grab area is
+   * `sm`.
+   * @default 'sm'
    */
   splitterHitArea?: 'sm' | 'md' | 'lg';
   /** The main area. Never remounted when tools open or close. */
@@ -126,7 +128,10 @@ export interface ToolWindowsProps extends HTMLAttributes<HTMLDivElement> {
 
 const encode = (id: string) => encodeURIComponent(id);
 
-/** Open/close duration in ms from the root's --tool-windows-motion; 0 under reduced motion. */
+/** Fallback past the transition's own end, so transitionend normally wins. */
+const FALLBACK_SLACK_MS = 50;
+
+/** Open/close duration (+ delay) in ms from the root's --tool-windows-motion; 0 under reduced motion. */
 function motionDuration(root: HTMLElement | null): number {
   if (!root) return 0;
   if (typeof window.matchMedia === 'function') {
@@ -281,7 +286,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     current,
     visible,
     narrow,
-    motionDuration(rootRef.current) > 0,
+    () => motionDuration(rootRef.current) > 0,
   );
   if (nextMotion) setMotion(nextMotion);
   const closingOf = (tool: ToolWindow) => motion.closing[areaOf(tool)] === tool.id;
@@ -299,7 +304,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     root.addEventListener('transitionend', onEnd);
     // transitionend may never come (display: none, an interrupted style): end
     // with the token's own duration.
-    const timer = setTimeout(done, motionDuration(root));
+    const timer = setTimeout(done, motionDuration(root) + FALLBACK_SLACK_MS);
     return () => {
       root.removeEventListener('transitionend', onEnd);
       clearTimeout(timer);
@@ -343,7 +348,9 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     // A panel hidden while holding focus (narrow mode now shows another tool, or
     // a prop change closed it): hand focus to its strip button, not to body.
     const active = document.activeElement;
-    const hiddenPanel = active?.closest('section[hidden]');
+    // A closing panel is inert at once (it stays painted for its transition):
+    // a browser would drop its focus to body.
+    const hiddenPanel = active?.closest('section[hidden], section[inert]');
     if (hiddenPanel && rootRef.current?.contains(hiddenPanel)) {
       const tool = tools.find((candidate) => ids(candidate.id).panel === hiddenPanel.id);
       if (tool) focusButton(tool);

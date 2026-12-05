@@ -45,6 +45,14 @@
   --tool-windows-splitter-hit: var(--tool-windows-splitter-hit-lg);
 }
 
+// Closed tracks, declared on every root so a nested frame never inherits its
+// host's open tracks through these custom properties.
+.root {
+  --tool-windows-start-track: 0;
+  --tool-windows-end-track: 0;
+  --tool-windows-bottom-track: 0;
+}
+
 .startOpen {
   --tool-windows-start-track: var(--tool-windows-start, auto);
 }
@@ -69,8 +77,11 @@
   grid-area: splitBottom;
 }
 
-// The consumer's content decides how main scrolls.
+// The consumer's content decides how main scrolls. Main isolates, so nothing
+// z-indexed inside it paints over the splitters' grab areas (or, narrow, over
+// the sheet).
 .main {
+  isolation: isolate;
   grid-area: main;
   min-width: 0;
   min-height: 0;
@@ -220,7 +231,13 @@
   min-width: 0;
 }
 
+// Above the splitters' grab areas (z-index 1, Splitter.module.scss), so a
+// grab area that reaches into a panel header never takes the header's Hide or
+// action clicks; it still wins over the panel body and its scrollbar edge.
+// Part of the frame's internal stacking (the root isolates).
 .header {
+  position: relative;
+  z-index: 2;
   display: grid;
   grid-auto-flow: column;
   grid-template-columns: minmax(0, 1fr);
@@ -259,45 +276,45 @@
 // root grid items too. Each sheet's containing block is the grid area from
 // main down to the bottom row, i.e. everything between the strips, so the
 // positioning never leaves the frame. Stacking: main is an isolated stacking
-// context (z-index auto, painted in DOM order), and start panels precede it in
-// the DOM, so the sheet takes z-index 1 to paint over main and take its hits.
+// context (see .main), and start panels precede it in the DOM, so the sheet
+// takes z-index 1 to paint over main and take its hits.
 // The root isolates (see .root), so that z-index never competes with anything
 // outside the frame. Main stays interactive (no backdrop).
+// Every selector from here on reaches this frame's own parts with child
+// combinators (bottom panels sit in .bottom, which dissolves when narrow), so
+// a ToolWindows nested in a panel or in main is never styled by its host.
 .narrow {
   position: relative;
 
-  .main {
-    isolation: isolate;
-  }
-
-  .bottom:not([hidden]) {
+  > .bottom:not([hidden]) {
     display: contents;
   }
 
-  .panel {
+  > .panel,
+  > .bottom > .panel {
     position: absolute;
     grid-area: main-start / main-start / bottom-end / main-end;
     z-index: 1;
     box-shadow: var(--tool-windows-sheet-shadow);
   }
 
-  .start,
-  .end {
+  > .start,
+  > .end {
     inset-block: 0;
   }
 
-  .start {
+  > .start {
     inset-inline-start: 0;
     width: min(var(--tool-windows-start, 100%), var(--tool-windows-sheet-max));
   }
 
-  .end {
+  > .end {
     inset-inline-end: 0;
     width: min(var(--tool-windows-end, 100%), var(--tool-windows-sheet-max));
   }
 
-  .bottomStart,
-  .bottomEnd {
+  > .bottom > .bottomStart,
+  > .bottom > .bottomEnd {
     inset-inline: 0;
     inset-block-end: 0;
     height: min(var(--tool-windows-bottom, 100%), var(--tool-windows-sheet-max));
@@ -319,77 +336,81 @@
 // reflows. The content hugs the panel's outer edge, so the clip reveals it
 // from the main side.
 .root:not(.narrow) {
-  .start {
+  > .start {
     grid-template-columns: minmax(var(--tool-windows-start, 0), 1fr);
   }
 
-  .end {
+  > .end {
     grid-template-columns: minmax(var(--tool-windows-end, 0), 1fr);
     justify-content: end;
   }
 
-  .bottom {
+  > .bottom {
     align-content: end;
   }
 
-  .bottomStart,
-  .bottomEnd {
+  > .bottom > .bottomStart,
+  > .bottom > .bottomEnd {
     min-block-size: var(--tool-windows-bottom, 0);
   }
 }
 
 // Clip the bottom area only while it animates: at rest its panels fit it, and
 // a standing clip would cut the split splitter's outset focus ring.
-.animating:not(.narrow) .bottom {
+.animating:not(.narrow) > .bottom {
   overflow: hidden;
 }
 
 // Narrow: off-screen position per edge (logical: start is the right in RTL,
-// whether `dir` sits on the frame or an ancestor).
+// whether `dir` sits on the frame or an ancestor). `[dir]`, not `:dir()`: the
+// repo's stylelint bans `:dir()` (eocrm/no-dir-pseudo-class).
 .narrow {
-  .start {
+  > .start {
     --tool-windows-sheet-from: translateX(-100%);
   }
 
-  .end {
+  > .end {
     --tool-windows-sheet-from: translateX(100%);
   }
 
-  .bottomStart,
-  .bottomEnd {
+  > .bottom > .bottomStart,
+  > .bottom > .bottomEnd {
     --tool-windows-sheet-from: translateY(100%);
   }
 }
 
 .narrow:where([dir='rtl'], [dir='rtl'] *) {
-  .start {
+  > .start {
     --tool-windows-sheet-from: translateX(100%);
   }
 
-  .end {
+  > .end {
     --tool-windows-sheet-from: translateX(-100%);
   }
 }
 
-.narrow.animating .panel {
-  transition:
-    transform var(--tool-windows-motion),
-    opacity var(--tool-windows-motion);
+.narrow.animating {
+  > .panel,
+  > .bottom > .panel {
+    transition:
+      transform var(--tool-windows-motion),
+      opacity var(--tool-windows-motion);
 
-  @starting-style {
+    @starting-style {
+      opacity: var(--tool-windows-sheet-opacity-hidden);
+      transform: var(--tool-windows-sheet-from);
+    }
+  }
+
+  > .closing,
+  > .bottom > .closing {
     opacity: var(--tool-windows-sheet-opacity-hidden);
     transform: var(--tool-windows-sheet-from);
   }
 }
 
-.narrow.animating .closing {
-  opacity: var(--tool-windows-sheet-opacity-hidden);
-  transform: var(--tool-windows-sheet-from);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .animating,
-  .animating .panel {
+  .animating {
     transition: none;
   }
 }

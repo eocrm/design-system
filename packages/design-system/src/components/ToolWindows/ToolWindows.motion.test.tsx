@@ -90,11 +90,11 @@ describe('ToolWindows motion (DS-122)', () => {
     expect(animating()).toBe(false);
   });
 
-  it('without transitionend the close ends on a fallback timer of the token duration', () => {
+  it('without transitionend the close ends on a fallback timer (duration + 50ms slack)', () => {
     vi.useFakeTimers();
     render(frame({ defaultOpen: { start: 'catalog' } }));
     fireEvent.click(btn('Catalog'));
-    act(() => vi.advanceTimersByTime(139));
+    act(() => vi.advanceTimersByTime(189));
     expect(panel('Catalog')).not.toHaveAttribute('hidden');
     act(() => vi.advanceTimersByTime(1));
     expect(panel('Catalog')).toHaveAttribute('hidden');
@@ -110,7 +110,7 @@ describe('ToolWindows motion (DS-122)', () => {
     expect(btn('Catalog')).toHaveAttribute('aria-expanded', 'true');
     expect(animating()).toBe(true);
     // The first close's timer must not hide the reopened panel.
-    act(() => vi.advanceTimersByTime(100));
+    act(() => vi.advanceTimersByTime(150));
     expect(panel('Catalog')).not.toHaveAttribute('hidden');
     act(() => vi.advanceTimersByTime(100));
     expect(panel('Catalog')).not.toHaveAttribute('hidden');
@@ -133,5 +133,19 @@ describe('ToolWindows motion (DS-122)', () => {
       key: 'ArrowLeft',
     });
     expect(animating()).toBe(false);
+  });
+
+  it('a closing panel is inert and focus inside it moves to its strip button', () => {
+    const { rerender } = render(frame({ open: { start: 'catalog' } }));
+    const input = document.createElement('input');
+    panel('Catalog').querySelector('p')!.append(input);
+    input.focus();
+    rerender(frame({ open: { start: null } }));
+    expect(panel('Catalog')).not.toHaveAttribute('hidden');
+    expect(panel('Catalog')).toHaveAttribute('inert');
+    expect(btn('Catalog')).toHaveFocus();
+    fireEvent.transitionEnd(root());
+    expect(panel('Catalog')).toHaveAttribute('hidden');
+    expect(panel('Catalog')).not.toHaveAttribute('inert');
   });
 });
