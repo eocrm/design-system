@@ -231,13 +231,7 @@
   min-width: 0;
 }
 
-// Above the splitters' grab areas (z-index 1, Splitter.module.scss), so a
-// grab area that reaches into a panel header never takes the header's Hide or
-// action clicks; it still wins over the panel body and its scrollbar edge.
-// Part of the frame's internal stacking (the root isolates).
 .header {
-  position: relative;
-  z-index: 2;
   display: grid;
   grid-auto-flow: column;
   grid-template-columns: minmax(0, 1fr);
@@ -255,6 +249,16 @@
   font-weight: var(--tool-windows-title-font-weight);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+// A header's controls sit above the splitters' grab areas (z-index 1,
+// Splitter.module.scss), so a grab area reaching into a header never takes the
+// Hide or action clicks; over the title, body and scrollbar edge the grab area
+// wins. Internal stacking only: the frame root isolates.
+.actions,
+.hide {
+  position: relative;
+  z-index: 2;
 }
 
 .actions {

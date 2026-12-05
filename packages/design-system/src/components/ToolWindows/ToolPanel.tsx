@@ -77,6 +77,7 @@ export function ToolPanel({
         </span>
         {tool.actions != null && <div className={styles.actions}>{tool.actions}</div>}
         <Button
+          className={styles.hide}
           variant="ghost"
           size="xs"
           iconOnly

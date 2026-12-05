@@ -151,9 +151,10 @@ describe('Splitter', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  // DS-121: a pointer drag never moves focus, so :focus-visible can't paint a
-  // ring that outlives the drag (Chrome keeps keyboard modality after a key).
-  it('a pointer drag leaves focus where it was', () => {
+  // DS-121: no programmatic focus on pointerdown, so Chrome doesn't carry
+  // keyboard modality into the drag and paint a :focus-visible ring. (A real
+  // mouse press may still focus it natively; the Playwright spec checks the ring.)
+  it('a pointer drag does not focus the splitter programmatically', () => {
     const { sep } = setup();
     const other = document.createElement('button');
     document.body.append(other);

@@ -94,9 +94,9 @@ Forbidden inside a component's `.module.scss`:
 
 These are the _parent's_ responsibility. If a CRM page needs to position a Button, it does so via its own `.module.scss` (passed via `className`) or by wrapping in `Stack`/`Cluster`.
 
-**One exception: `@include touch-hit-area`** (`src/styles/mixins.scss`, DS-35). Inside `@media (pointer: coarse)` it sets a zero-specificity `position: relative` on the host (`:where()`, so a consumer `className` position wins) and an absolutely positioned `::before` sized by `--size-touch`, so a small control inside a compact part (a chip's remove button) keeps its compact visual while its tap target reaches 44px. This is the only sanctioned `position`/inset in a component stylesheet, and only through the mixin; `structure.test.ts` fails on a hand-rolled `--size-touch` pseudo-element.
+**Scope: the component's root.** The list above is about a component placing ITSELF within its parent. A component's own internal parts may be positioned, but only inside its root: commented in place, with any `z-index` scoped to an isolated root (or, for a portaled overlay, a documented global tier).
 
-**Layout-owning frames** (AppLayout, Page, Screen, Rail, Split, ToolWindows) own their internal layout. Their positioning stays inside the frame and is commented in place: AppLayout's sticky top bar and pinned sidebar (`--z-app-chrome`, root isolated); ToolWindows' splitter grab-area `::before` overlays and narrow-mode sheet (absolute + z-index inside the isolated frame root). Nothing else in a component may position itself.
+**Enlarging a tap target: `@include touch-hit-area`** (`src/styles/mixins.scss`, DS-35). Inside `@media (pointer: coarse)` it sets a zero-specificity `position: relative` on the host (`:where()`, so a consumer `className` position wins) and an absolutely positioned `::before` sized by `--size-touch`, so a small control inside a compact part (a chip's remove button) keeps its compact visual while its tap target reaches 44px. It is the sanctioned way to do that; `structure.test.ts` fails on a hand-rolled `--size-touch` pseudo-element.
 
 ### 5. Export discipline
 

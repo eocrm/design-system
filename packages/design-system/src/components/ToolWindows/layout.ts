@@ -164,8 +164,9 @@ export interface Motion {
  * The next motion state, or `null` when nothing changed. Animates only when a
  * panel track opens or closes (wide) or the sheet appears or goes (narrow) —
  * never a tool switch within an open area, and never a crossing of the narrow
- * breakpoint (that cancels any running motion). `animate` false (reduced
- * motion, zero duration) applies every change instantly.
+ * breakpoint (that cancels any running motion). When a panel opens or closes
+ * and `canAnimate()` is false (reduced motion, zero duration), the change
+ * applies instantly.
  */
 export function stepMotion(
   m: Motion,
@@ -205,8 +206,9 @@ export function stepMotion(
 }
 
 /**
- * Duration + delay of a `transition` shorthand (e.g. `140ms ease-out`, or
- * `0.2s ease 50ms`), in ms: its first and second time values. 0 when none.
+ * Duration + delay, in ms, of the single transition the motion token holds
+ * (e.g. `140ms ease-out`, or `0.2s ease 50ms`): its first and second time
+ * values. 0 when none.
  */
 export function motionMs(transition: string): number {
   return [...transition.matchAll(/(\d*\.?\d+)(ms|s)\b/g)]
