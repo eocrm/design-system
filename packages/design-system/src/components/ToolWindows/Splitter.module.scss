@@ -3,9 +3,9 @@
 // The splitter takes only its 1px line (a border) in the frame's grid, so panel
 // header borders meet the line. Its wider hit area is a ::before overlaying both
 // neighbours by --tool-windows-splitter-hit, stacked above them so it gets the
-// pointer. This position/inset is part of ToolWindows' documented internal
-// frame layout exception (see ToolWindows.module.scss); the frame root isolates,
-// so the z-index never competes with anything outside the frame.
+// pointer. The positioning is internal to the ToolWindows frame (it never moves
+// the frame within its parent); the frame root isolates, so the z-index never
+// competes with anything outside the frame.
 .splitter {
   position: relative;
   box-sizing: content-box;
