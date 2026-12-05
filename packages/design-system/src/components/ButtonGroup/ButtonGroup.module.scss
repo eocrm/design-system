@@ -14,8 +14,10 @@
   // Don't stretch to fill cross-axis when placed inside a flex/grid parent
   // (e.g. Stack with default align="stretch"). A joined button group is an
   // intrinsically compact UI control — like Button itself, like Tabs — and
-  // should not expand to container width. Rule 4 disallows align-self in
-  // general; this is the documented exception for inline-shaped UI controls.
+  // should not expand to container width. Hard rule 4 forbids align-self on a
+  // root and does NOT list ButtonGroup: this is a known deviation (it also
+  // overrides a Cluster's cross-axis alignment), to be replaced by sizing the
+  // own box (`width: fit-content`, the PersonDisplay `shrink` precedent).
   // stylelint-disable-next-line property-disallowed-list -- inline control intrinsic shrink
   align-self: flex-start;
 }

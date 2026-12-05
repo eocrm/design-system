@@ -2,10 +2,10 @@
 @use './Rail.tokens';
 
 // ─── Root ───────────────────────────────────────────────────────────────
-// stylelint-disable property-disallowed-list -- Rail is a layout-owning
-// primitive (Hard rule 4 exception). Like <Modal>, <Drawer>, <Page>, the
-// rail owns its OWN width and height: that IS its job as a left-nav layout
-// container. The consumer chooses where to place the rail by styling its
+// stylelint-disable property-disallowed-list -- Rail is a layout frame, one
+// of the components Hard rule 4 lets place its own root (like AppLayout /
+// ToolWindows): it owns its OWN width and fills its parent's height
+// (`height: 100%`): that IS its job as a left-nav layout container. The consumer chooses where to place the rail by styling its
 // parent; the rail itself is a flex column with animated width.
 .rail {
   width: var(--rail-width-expanded);

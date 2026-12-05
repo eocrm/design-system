@@ -81,20 +81,34 @@ Right:
 
 **Exception — text inputs and textareas.** A text input always needs a visible focus ring when typed into, regardless of how focus arrived. Modern browsers treat typing as keyboard interaction, so `:focus-visible` works fine here too — the library's `<Input>` uses `:focus-visible` for consistency. `:focus` is also acceptable for text inputs. Either is fine; pick one and stay consistent in a given file.
 
-### 4. No layout properties on components
+### 4. A component never places itself in its parent
 
-Forbidden inside a component's `.module.scss`:
+Where a component sits, how far it is from its siblings and how much of the row it takes is the _parent's_ job: `Stack` / `Cluster` / `Grid` / `Split`, or the parent's own `.module.scss` via `className`. So on a component's **root** element, forbidden:
 
-- `margin` (any side)
-- `position` (when not `relative` for an internal child anchor)
-- `top` / `left` / `right` / `bottom`
-- `flex: 1`, `flex-grow`, `align-self`
-- `width` other than `100%` of intrinsic / `auto`
-- `grid-column` / `grid-row`
+- `margin` (any side). Resetting a UA default to `margin: 0` on a `<ul>` / `<h2>` / `<p>` / `<fieldset>` root is fine.
+- `position` other than `relative`, any inset (`top` / `right` / `bottom` / `left` / `inset-*`), `z-index`
+- `flex: 1` / `flex-grow` / `flex-basis`, `align-self` / `justify-self`
+- `width` other than `100%` / `auto`, unless it is the component's own token-driven size (a `Dot`, a `TimeField`, a popover panel), never a size chosen to fit one layout
+- `grid-column` / `grid-row` / `grid-area`
 
-These are the _parent's_ responsibility. If a CRM page needs to position a Button, it does so via its own `.module.scss` (passed via `className`) or by wrapping in `Stack`/`Cluster`.
+**Internal parts may use all of these.** Anything inside the root (child elements, pseudo-elements) may be positioned, inset, z-indexed, margined or grid-placed when the component's own design needs it: absolutely positioned parts on a `position: relative` root (Slider fill/thumb, Tooltip arrow, Rail badge dot), sticky parts in the component's own scroll box (Table header), compound children placed in the component's own grid (PageHeader areas, `Grid.Item`), negative margins that join or overlap siblings (ButtonGroup, AvatarGroup), the visually-hidden input's `margin: -1px`. Conditions:
 
-**One exception: `@include touch-hit-area`** (`src/styles/mixins.scss`, DS-35). Inside `@media (pointer: coarse)` it sets a zero-specificity `position: relative` on the host (`:where()`, so a consumer `className` position wins) and an absolutely positioned `::before` sized by `--size-touch`, so a small control inside a compact part (a chip's remove button) keeps its compact visual while its tap target reaches 44px. This is the only sanctioned `position`/inset in a component stylesheet, and only through the mixin; `structure.test.ts` fails on a hand-rolled `--size-touch` pseudo-element.
+- Comment each one in place with why. stylelint's `property-disallowed-list` blocks `margin*`, `flex-grow`, `flex-basis`, `align-self`, `justify-self`, `grid-column` and `grid-row` in every component stylesheet, so those need `// stylelint-disable-next-line property-disallowed-list -- <reason>`.
+- Keep `z-index` local: a small integer that orders parts within the component. When a part can overlap something outside the root, give the root `isolation: isolate` so the value can't compete with page content (ToolWindows, AppLayout). Portaled and viewport-fixed overlays use a global tier token (`--z-popover`, `--z-overlay-floating`, `--z-toast`, `--z-chat-launcher`, a component's own `--<name>-z`), never a raw number.
+- `position: fixed` is banned by stylelint; a viewport layer disables it inline with the reason (Toast stack, Lightbox, ChatLauncher, Modal/Drawer overlay, FlowCanvas maximized).
+
+**Layout primitives arranging their own children** (`Stack`, `Cluster`, `Grid`, `Split`, `Page`, `Indent`) are doing internal layout, not placing themselves: no exception needed.
+
+**Components that may place their own root.** Only these; each says so in its stylesheet header and its doc:
+
+- `Sticky`: `position: sticky`, `top`, `align-self: start` (a stretched grid/flex item has nowhere to stick), layer `--sticky-layer-z`.
+- `TopBar`: `position: sticky; top: 0` on the global tier `--topbar-z-index`, plus its own height.
+- `Divider` (vertical): `align-self: stretch`, so it spans its row.
+- `Constrain`: width / height / flex on its own box; it is the sizing wrapper.
+- Compound items in their parent compound's grid: `Grid.Item`, `Sortable` items, `DashboardCanvas` items set `grid-column` / `grid-row`.
+- Layout frames that fill their parent or the viewport: `AppLayout` and `Screen` (`min-height: 100vh`; Screen `fill="block"` fills its container), `Rail` (its own width, `height: 100%`), `ToolWindows` and `FlowCanvas` (`height: 100%`; FlowCanvas's maximized mode is a viewport layer). They need a parent with a height (or the viewport) and never set margin or an inset.
+
+**Tap targets: `@include touch-hit-area`** (`src/styles/mixins.scss`, DS-35). Inside `@media (pointer: coarse)` it sets a zero-specificity `position: relative` on the host (`:where()`, so a consumer `className` position wins) and an absolutely positioned `::before` sized by `--size-touch`, so a small control inside a compact part (a chip's remove button) keeps its compact visual while its tap target reaches 44px. Enlarge a tap target only through the mixin (or `touch-dense-group` for library dense groups); `structure.test.ts` fails on a hand-rolled `--size-touch` pseudo-element.
 
 ### 5. Export discipline
 

@@ -34,4 +34,4 @@
 <!-- props:end -->
 
 - Page-root layout for **chromeless** screens that render outside the app shell (sign-in, 404, error, onboarding). Three slots: pinned `header`, centered `children` (main), pinned `footer`.
-- Layout-owning primitive (the `<Page>` / `<Rail>` exception to "no layout properties"). Don't nest inside `<Page>` or another `<Screen>`. For a normal in-shell page use `<Page>`; to center a small element use `<Cluster>` / `<Stack>`.
+- Layout frame (named in Hard rule 4, like `<AppLayout>` / `<Rail>`): its root fills the viewport (`min-height: 100vh`), or its container with `fill="block"`. Don't nest inside `<Page>` or another `<Screen>`. For a normal in-shell page use `<Page>`; to center a small element use `<Cluster>` / `<Stack>`.

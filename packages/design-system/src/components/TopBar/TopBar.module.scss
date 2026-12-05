@@ -2,10 +2,10 @@
 @use './TopBar.tokens';
 
 // ─── Root ───────────────────────────────────────────────────────────────
-// stylelint-disable property-disallowed-list -- TopBar is a layout-owning
-// primitive (Hard rule 4 exception). Like <Modal>, <Drawer>, <Page>, <Rail>,
-// the top bar owns its OWN height + padding + sticky positioning because
-// that IS its job as a top-bar chrome. The consumer chooses WHERE the bar
+// stylelint-disable property-disallowed-list -- TopBar is one of the
+// components Hard rule 4 lets place its own root (like <Sticky>): sticky
+// `top: 0` on the global tier --topbar-z-index, plus its OWN height + padding,
+// because that IS its job as a top-bar chrome. The consumer chooses WHERE the bar
 // lives (typically a CSS-grid app shell) by styling its parent; the bar
 // itself fills the available inline space.
 .topBar {
@@ -194,10 +194,8 @@
 // ─── IconButton + notification indicator ────────────────────────────────
 // stylelint-disable property-disallowed-list -- icon button needs an
 // explicit width + position:relative so the indicator dot (absolute-
-// positioned in its upper-right) has an anchor. The dot itself is
-// absolutely positioned, which Rule 4 normally bans on components — but
-// it's a topbar-scoped visual marker, not a layout container, so the
-// exception is justified inline.
+// positioned in its upper-right) has an anchor. The dot is an internal
+// part, which Hard rule 4 allows to be absolutely positioned.
 .iconButton {
   width: var(--topbar-icon-button-size);
   height: var(--topbar-icon-button-size);

@@ -81,7 +81,7 @@ import { Bell, Plus } from 'lucide-react';
 <!-- props:end -->
 
 - **Compound API** — `TopBar.Start` / `TopBar.End` / `TopBar.Search` / `TopBar.IconButton`.
-- **Layout-owning primitive (Hard rule 4 exception)** — like `<Modal>`, `<Drawer>`, `<Page>`, `<Rail>`, the bar owns its own height (56px), sticky positioning, padding, background, and bottom border because that IS its job as a top-bar chrome.
+- **Places its own root (named in Hard rule 4, like `<Sticky>`)** — the bar is `position: sticky; top: 0` on the global `--topbar-z-index` tier and owns its own height (56px), padding, background, and bottom border because that IS its job as a top-bar chrome. Where it lives (typically an app-shell grid) is still the parent's choice.
 - **`<TopBar.Start>`** — flex-grows (`flex: 1`) so a sibling `<TopBar.End>` is pushed to the right edge with no spacer needed.
 - **`<TopBar.End>`** — shrinks to its content. Use for trailing actions + avatar.
 - **`<TopBar.Search>`** — a real `<input type="search">` (browsers expose `role="searchbox"`). `placeholder` is consumer-controlled. `aria-label` defaults to the placeholder, then to `t('topBar.search')`. The `hotkey` prop renders a trailing `<kbd>` hint — purely **visual**; binding ⌘K to focus is the consumer's responsibility. Spread `value` / `onChange` through normally — they reach the underlying input. The component sets `autoComplete="off"` plus `data-1p-ignore` / `data-lpignore` / `data-form-type="other"` so password managers and browser autofill skip it.
