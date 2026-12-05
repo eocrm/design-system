@@ -20,6 +20,10 @@
 }
 
 .grid {
+  // The now-line and lane / hover-lifted event blocks use local z-indexes
+  // (up to 100). Isolating the grid keeps them inside the calendar, so app
+  // chrome such as a sticky TopBar stays on top of a scrolled week/day view.
+  isolation: isolate;
   display: grid;
   background: var(--calendar-hour-grid-bg);
 }
