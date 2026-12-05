@@ -8,10 +8,10 @@ const tools: ToolWindow[] = [
   { id: 'output', label: 'Output', icon: null, side: 'end', group: 'bottom', content: null },
 ];
 
-// Frame 1200x800, 40px strips, 8px splitters; the ResizeObserver stub lets useSize measure.
+// Frame 1200x800, 40px strips, 1px splitter lines (DS-120); the ResizeObserver stub lets useSize measure.
 const FRAME = { width: 1200, height: 800 };
 const STRIP = 40;
-const SPLITTER = 8;
+const SPLITTER = 1;
 function stubFrame() {
   vi.stubGlobal(
     'ResizeObserver',
@@ -72,8 +72,8 @@ describe('ToolWindows resizing', () => {
     expect(s.getAttribute('aria-controls')).toBe(
       screen.getByRole('region', { name: 'Catalog' }).id,
     );
-    // max = 1200 - 2*40 strips - 8 splitter - 240 main (end closed)
-    expect(s).toHaveAttribute('aria-valuemax', '872');
+    // max = 1200 - 2*40 strips - 1 splitter - 240 main (end closed)
+    expect(s).toHaveAttribute('aria-valuemax', '879');
     fireEvent.keyDown(s, { key: 'ArrowRight' });
     expect(onSizeChange).toHaveBeenCalledWith({
       start: 296,
@@ -92,7 +92,7 @@ describe('ToolWindows resizing', () => {
     expect(onSizeChange).toHaveBeenLastCalledWith(expect.objectContaining({ end: 264 }));
     const bottom = sep('Resize Log');
     expect(bottom).toHaveAttribute('aria-orientation', 'horizontal');
-    expect(bottom).toHaveAttribute('aria-valuemax', '632'); // 800 - 8 splitter - 160 main
+    expect(bottom).toHaveAttribute('aria-valuemax', '639'); // 800 - 1 splitter - 160 main
     fireEvent.keyDown(bottom, { key: 'ArrowDown', shiftKey: true });
     expect(onSizeChange).toHaveBeenLastCalledWith(expect.objectContaining({ bottom: 176 }));
   });
@@ -100,15 +100,15 @@ describe('ToolWindows resizing', () => {
   it('renders a controlled size clamped to its max without echoing it back', () => {
     const onSizeChange = vi.fn();
     render(frame({ open: { start: 'catalog' }, sizes: { start: 9999 }, onSizeChange }));
-    expect(sep('Resize Catalog')).toHaveAttribute('aria-valuenow', '872');
-    expect(root().style.getPropertyValue('--tool-windows-start')).toBe('872px');
+    expect(sep('Resize Catalog')).toHaveAttribute('aria-valuenow', '879');
+    expect(root().style.getPropertyValue('--tool-windows-start')).toBe('879px');
     expect(onSizeChange).not.toHaveBeenCalled();
   });
 
   it('a side limited by the other open side uses its rendered size', () => {
     render(frame({ defaultOpen: { start: 'catalog', end: 'props' }, sizes: { end: 9999 } }));
-    // chrome = 80 strips + 2*8 splitters; end: 1200 - 96 - 280 - 240 = 584; start: 1200 - 96 - 584 - 240 = 280
-    expect(sep('Resize Properties')).toHaveAttribute('aria-valuenow', '584');
+    // chrome = 80 strips + 2*1 splitters; end: 1200 - 82 - 280 - 240 = 598; start: 1200 - 82 - 598 - 240 = 280
+    expect(sep('Resize Properties')).toHaveAttribute('aria-valuenow', '598');
     expect(sep('Resize Catalog')).toHaveAttribute('aria-valuemax', '280');
   });
 

@@ -1,11 +1,23 @@
 @use '../../styles/mixins' as *;
 
-// The 1px line is a border; padding widens the hit area without positioning.
+// The splitter takes only its 1px line (a border) in the frame's grid, so panel
+// header borders meet the line. Its wider hit area is a ::before overlaying both
+// neighbours by --tool-windows-splitter-hit, stacked above them so it gets the
+// pointer. The positioning is internal to the ToolWindows frame (it never moves
+// the frame within its parent); the frame root isolates, so the z-index never
+// competes with anything outside the frame.
 .splitter {
+  position: relative;
   box-sizing: content-box;
   touch-action: none;
   user-select: none;
   background: transparent;
+
+  &::before {
+    content: '';
+    position: absolute;
+    z-index: 1;
+  }
 
   &:hover,
   &:active {
@@ -18,13 +30,21 @@
 }
 
 .vertical {
-  padding-inline: var(--tool-windows-splitter-hit);
   border-inline-start: var(--border-width) solid var(--tool-windows-splitter-line);
   cursor: col-resize;
+
+  &::before {
+    inset-block: 0;
+    inset-inline: calc(-1 * var(--tool-windows-splitter-hit));
+  }
 }
 
 .horizontal {
-  padding-block: var(--tool-windows-splitter-hit);
   border-block-start: var(--border-width) solid var(--tool-windows-splitter-line);
   cursor: row-resize;
+
+  &::before {
+    inset-inline: 0;
+    inset-block: calc(-1 * var(--tool-windows-splitter-hit));
+  }
 }

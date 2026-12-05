@@ -5,12 +5,14 @@
   // Strip
   --tool-windows-strip-width: var(--space-10);
   --tool-windows-strip-padding: var(--space-1);
+  --tool-windows-strip-padding-inline: var(--tool-windows-strip-padding);
   --tool-windows-strip-gap: var(--space-1);
   --tool-windows-strip-bg: var(--color-bg-subtle);
   --tool-windows-border-color: var(--color-border);
 
   // Strip button
   --tool-windows-button-padding-y: var(--space-2);
+  --tool-windows-button-min-block-size: auto;
   --tool-windows-button-gap: var(--space-1);
   --tool-windows-button-radius: var(--radius-sm);
   --tool-windows-button-font-size: var(--font-size-sm);
@@ -32,12 +34,35 @@
   --tool-windows-title-font-size: var(--font-size-sm);
   --tool-windows-title-font-weight: var(--font-weight-semibold);
 
-  // Splitter: the 1px line, its hover/drag colour, and the padding that widens the hit area.
+  // Splitter: the 1px line, its hover/drag colour, and how far its hit area overlays each neighbour.
   --tool-windows-splitter-line: var(--color-border);
   --tool-windows-splitter-line-active: var(--color-accent);
   --tool-windows-splitter-hit: var(--space-1);
 
+  // splitterHitArea presets.
+  --tool-windows-splitter-hit-sm: var(--space-1);
+  --tool-windows-splitter-hit-md: var(--space-2);
+  --tool-windows-splitter-hit-lg: var(--space-3);
+
+  // Panel open / close (DS-122): a `transition` shorthand time + easing; a theme
+  // turns motion off with a zero duration (`0s`).
+  --tool-windows-motion: var(--transition-base);
+
   // Narrow-mode sheet: largest share of the frame it may cover, and its shadow.
   --tool-windows-sheet-max: 85%;
   --tool-windows-sheet-shadow: var(--shadow-lg);
+  --tool-windows-sheet-opacity-hidden: var(--opacity-hidden);
+}
+
+// Touch devices (DS-118): the strip scrolls, so a button's 44px target can't
+// overhang it. The strip drops its inline padding and is --size-touch plus its
+// one border wide, so each button face is exactly 44px; a short button grows to
+// 44px tall.
+@media (pointer: coarse) {
+  :root,
+  :where(:root [data-theme='light'], :root [data-theme='dark']) {
+    --tool-windows-strip-width: calc(var(--size-touch) + var(--border-width));
+    --tool-windows-strip-padding-inline: 0;
+    --tool-windows-button-min-block-size: var(--size-touch);
+  }
 }

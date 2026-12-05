@@ -150,4 +150,29 @@ describe('Splitter', () => {
     fireEvent.pointerMove(sep, { clientX: 130, pointerId: 1 });
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  // DS-121: no programmatic focus on pointerdown, so Chrome doesn't carry
+  // keyboard modality into the drag and paint a :focus-visible ring. (A real
+  // mouse press may still focus it natively; the Playwright spec checks the ring.)
+  it('a pointer drag does not focus the splitter programmatically', () => {
+    const { sep } = setup();
+    const other = document.createElement('button');
+    document.body.append(other);
+    other.focus();
+    fireEvent.pointerDown(sep, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(sep, { clientX: 120, pointerId: 1 });
+    fireEvent.pointerUp(sep, { clientX: 120, pointerId: 1 });
+    expect(other).toHaveFocus();
+    other.remove();
+  });
+
+  it('a keyboard-focused splitter stays focused through a drag', () => {
+    const { sep, onChange } = setup();
+    sep.focus();
+    fireEvent.pointerDown(sep, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(sep, { clientX: 120, pointerId: 1 });
+    fireEvent.pointerUp(sep, { clientX: 120, pointerId: 1 });
+    expect(onChange).toHaveBeenLastCalledWith(320);
+    expect(sep).toHaveFocus();
+  });
 });

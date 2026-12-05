@@ -58,7 +58,7 @@ describe('layoutEventsForMonth', () => {
 
   it('places a multi-day event within one week', () => {
     const out = layoutEventsForMonth(
-      [event('a', new Date(2026, 4, 11), new Date(2026, 4, 13))],
+      [event('a', new Date(2026, 4, 11), new Date(2026, 4, 13), { allDay: true })],
       may2026(),
       3,
     );
@@ -74,7 +74,7 @@ describe('layoutEventsForMonth', () => {
 
   it('splits an event across a week boundary into two bars with continuation flags', () => {
     const out = layoutEventsForMonth(
-      [event('a', new Date(2026, 4, 15), new Date(2026, 4, 18))],
+      [event('a', new Date(2026, 4, 15), new Date(2026, 4, 18), { allDay: true })],
       may2026(),
       3,
     );
@@ -98,7 +98,7 @@ describe('layoutEventsForMonth', () => {
 
   it('produces a 3-bar layout for an event spanning 3 weeks (middle bar has both flags)', () => {
     const out = layoutEventsForMonth(
-      [event('a', new Date(2026, 4, 6), new Date(2026, 4, 20))],
+      [event('a', new Date(2026, 4, 6), new Date(2026, 4, 20), { allDay: true })],
       may2026(),
       3,
     );
@@ -173,7 +173,7 @@ describe('layoutEventsForMonth', () => {
 
   it('clips an event partially before the grid to the grid start', () => {
     const out = layoutEventsForMonth(
-      [event('a', new Date(2026, 3, 24), new Date(2026, 3, 28))],
+      [event('a', new Date(2026, 3, 24), new Date(2026, 3, 28), { allDay: true })],
       may2026(),
       3,
     );
@@ -191,7 +191,7 @@ describe('layoutEventsForMonth', () => {
     // May 14 (startsAt) > May 12 (endsAt) — both in week 2, so normalisation
     // produces a single bar with startCol <= endCol after the swap.
     const out = layoutEventsForMonth(
-      [event('a', new Date(2026, 4, 14), new Date(2026, 4, 12))],
+      [event('a', new Date(2026, 4, 14), new Date(2026, 4, 12), { allDay: true })],
       may2026(),
       3,
     );
@@ -207,7 +207,10 @@ describe('layoutEventsForMonth', () => {
 
   it('sorts events with same start by duration descending (longer events go to lower lanes)', () => {
     const out = layoutEventsForMonth(
-      [event('a', new Date(2026, 4, 11)), event('b', new Date(2026, 4, 11), new Date(2026, 4, 13))],
+      [
+        event('a', new Date(2026, 4, 11)),
+        event('b', new Date(2026, 4, 11), new Date(2026, 4, 13), { allDay: true }),
+      ],
       may2026(),
       3,
     );
@@ -219,10 +222,10 @@ describe('layoutEventsForMonth', () => {
   it('emits hiddenCounts for every day of a hidden multi-day event', () => {
     const out = layoutEventsForMonth(
       [
-        event('a', new Date(2026, 4, 12), new Date(2026, 4, 14)),
-        event('b', new Date(2026, 4, 12), new Date(2026, 4, 14)),
-        event('c', new Date(2026, 4, 12), new Date(2026, 4, 14)),
-        event('d', new Date(2026, 4, 12), new Date(2026, 4, 14)),
+        event('a', new Date(2026, 4, 12), new Date(2026, 4, 14), { allDay: true }),
+        event('b', new Date(2026, 4, 12), new Date(2026, 4, 14), { allDay: true }),
+        event('c', new Date(2026, 4, 12), new Date(2026, 4, 14), { allDay: true }),
+        event('d', new Date(2026, 4, 12), new Date(2026, 4, 14), { allDay: true }),
       ],
       may2026(),
       3,
@@ -815,5 +818,46 @@ describe('formatEventDuration', () => {
 
   it('counts allDay event with no endsAt as "1d"', () => {
     expect(formatEventDuration(new Date(2026, 4, 20), undefined, true)).toBe('1d');
+  });
+});
+
+// DS-119: a timed event's `endsAt` is exclusive — ending exactly at the next
+// midnight keeps it on its start day. All-day events keep their inclusive end.
+describe('timed events ending at midnight (DS-119)', () => {
+  const lateEvent = (endH: number, endM: number) =>
+    event('late', new Date(2026, 4, 20, 23, 30), new Date(2026, 4, 21, endH, endM));
+
+  it('month: 23:30–00:00 is a one-day bar; 23:30–00:30 still spans two days', () => {
+    const [single] = layoutEventsForMonth([lateEvent(0, 0)], may2026(), 3).bars;
+    expect(single).toMatchObject({ startCol: 4, endCol: 4, continuesRight: false });
+    const [spill] = layoutEventsForMonth([lateEvent(0, 30)], may2026(), 3).bars;
+    expect(spill).toMatchObject({ startCol: 4, endCol: 5 });
+  });
+
+  it('month: a zero-duration event at midnight stays on its day', () => {
+    const at = new Date(2026, 4, 21);
+    const [bar] = layoutEventsForMonth([event('z', at, at)], may2026(), 3).bars;
+    expect(bar).toMatchObject({ startCol: 5, endCol: 5 });
+  });
+
+  it('month: an all-day event ending at the next midnight keeps its inclusive end', () => {
+    const ad = event('ad', new Date(2026, 4, 20), new Date(2026, 4, 21), { allDay: true });
+    const [bar] = layoutEventsForMonth([ad], may2026(), 3).bars;
+    expect(bar).toMatchObject({ startCol: 4, endCol: 5 });
+  });
+
+  it('hour grid: 23:30–00:00 ends at the bottom of its start-day column only', () => {
+    const week = Array.from({ length: 7 }, (_, i) => ({
+      date: new Date(2026, 4, 17 + i),
+      key: String(i),
+    }));
+    const { timedBlocks, allDayBars } = layoutEventsForHourGrid([lateEvent(0, 0)], week, [0, 24]);
+    expect(timedBlocks).toMatchObject([{ dayIndex: 3, startMinutes: 1410, endMinutes: 1440 }]);
+    expect(allDayBars).toEqual([]);
+  });
+
+  it('formatEventDuration: 23:30–00:00 reads 30m', () => {
+    const { startsAt, endsAt } = lateEvent(0, 0);
+    expect(formatEventDuration(startsAt, endsAt)).toBe('30m');
   });
 });

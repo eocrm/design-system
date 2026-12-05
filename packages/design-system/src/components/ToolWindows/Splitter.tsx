@@ -85,8 +85,11 @@ export function Splitter({
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    // No text selection while dragging. No programmatic focus (DS-121): a
+    // `.focus()` here made Chrome carry over keyboard modality from the last
+    // key press and paint the :focus-visible ring after a mouse drag. A mouse
+    // press may still focus the splitter natively, without the ring.
     e.preventDefault();
-    e.currentTarget.focus();
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {

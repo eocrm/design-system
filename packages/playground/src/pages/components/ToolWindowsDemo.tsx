@@ -238,6 +238,24 @@ export function ToolWindowsDemo() {
           </ToolWindows>
         </div>
       </Example>
+      <Example
+        fullWidth
+        title="Wider grab area: splitterHitArea"
+        description="The grab area on each side of a splitter's 1px line: sm 4px (default), md 8px, lg 12px. It overlays the panels and takes no layout space, so the panels sit exactly where they do with sm."
+        code={`<ToolWindows tools={tools} splitterHitArea="lg" defaultOpen={{ start: 'catalog', bottomStart: 'list' }}>
+  <Viewport />
+</ToolWindows>`}
+      >
+        <div style={frameStyle}>
+          <ToolWindows
+            tools={fullTools}
+            splitterHitArea="lg"
+            defaultOpen={{ start: 'catalog', bottomStart: 'list' }}
+          >
+            <Viewport />
+          </ToolWindows>
+        </div>
+      </Example>
     </DemoLayout>
   );
 }

@@ -8111,6 +8111,13 @@
           "description": "Frame width (container, not viewport) at or below which the frame turns\nnarrow: `sm` 480px / `md` 640px / `lg` 768px, the same scale as `Split`.\nNarrow shows only the most recently opened open tool, as a non-modal sheet\nover main from its edge (stored size, capped to a share of the frame); main\nstays interactive (Tab can reach main's controls under the sheet), and there\nare no splitters. Escape, Hide, its strip button\nor a pointer-down outside the sheet closes it. Opening a tool while narrow\ncloses every other area (one `onOpenChange`); crossing the breakpoint never\nchanges `open`, and widening shows the full layout again. The root carries\n`data-collapsed=\"true\" | \"false\"` when set. Default: never collapses."
         },
         {
+          "name": "splitterHitArea",
+          "type": "\"sm\" | \"md\" | \"lg\"",
+          "required": false,
+          "default": "sm",
+          "description": "Grab area on EACH side of a splitter's 1px line. The area overlays the\nneighbouring panels and takes no layout space.\n- `sm` — 4px (`--space-1`): the default look; the line stays precise.\n- `md` — 8px (`--space-2`): easier to grab with a mouse.\n- `lg` — 12px (`--space-3`): for touch-heavy or accessibility-first screens.\n\nSets `--tool-windows-splitter-hit` on the root, so it wins over a token\noverride on an ancestor. Leave it unset to keep a theme or consumer\noverride of `--tool-windows-splitter-hit`; with neither, the grab area is\n`sm`."
+        },
+        {
           "name": "children",
           "type": "string | number | bigint | boolean | ReactElement<unknown, string | JSXElementConstructor<any>> | Iterable<ReactNode> | ReactPortal | Promise<AwaitedReactNode> | null",
           "required": true,
