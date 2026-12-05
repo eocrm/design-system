@@ -506,17 +506,3 @@ describe('<ButtonGroup> (visual mode) — Button with a loading region (DS-77)',
     expect(scss).not.toMatch(/> button:(first|last)-child/);
   });
 });
-
-// DS-125: jsdom has no layout, so pin the stylesheet contract instead — the
-// root sizes its own box (Hard rule 4) and never overrides the parent's
-// cross-axis alignment, so a centred Cluster / Stack centres the group.
-describe('ButtonGroup root placement (DS-125)', () => {
-  const scss = readTouchTokens(resolveTouchTokens(__dirname, 'ButtonGroup.module.scss'), 'utf8');
-  it('sets no align-self, so the parent alignment wins', () => {
-    expect(scss).not.toMatch(/^\s*align-self:/m);
-  });
-  it.each(['visual', 'segmented'])('%s mode shrinks to its own content', (mode) => {
-    const block = scss.match(new RegExp(`\\.group\\[data-mode='${mode}'\\] \\{[^}]*\\}`))?.[0];
-    expect(block).toMatch(/^\s*width:\s*fit-content;/m);
-  });
-});

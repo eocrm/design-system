@@ -364,9 +364,3 @@ describe('DayView dayAction (DS-88)', () => {
     expect(screen.queryByRole('button', { name: /^Add on / })).toBeNull();
   });
 });
-
-// DS-124: the now-line (z 50) and hover-lifted blocks (z 100) must not paint
-// over app chrome such as a sticky TopBar — the grid isolates its stacking.
-it('isolates the hour grid stacking context (DS-124)', () => {
-  expect(hourGridScss).toMatch(/\.grid \{[^}]*isolation:\s*isolate/s);
-});

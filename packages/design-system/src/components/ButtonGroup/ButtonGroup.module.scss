@@ -1,6 +1,16 @@
 @use '../../styles/mixins' as *;
 @use './ButtonGroup.tokens';
 
+// A button group is an intrinsically compact control (like Button): size the
+// own box to its content so a stretching parent (Stack's default
+// align="stretch") can't widen it, while the parent's cross-axis alignment
+// (e.g. Stack align="center") still places it. Hard rule 4: own intrinsic
+// width, no align-self. Single-class selector so a consumer className can
+// still override the width.
+.group {
+  width: fit-content;
+}
+
 // ─── Visual mode ────────────────────────────────────────────────────────
 // Joined Button children: flatten inner borders, round outer corners.
 // Targets the native `> button` element so we don't have to know Button's
@@ -10,13 +20,6 @@
   @include touch-dense-group;
 
   display: inline-flex;
-
-  // A joined button group is an intrinsically compact control (like Button):
-  // size the own box to its content so a stretching parent (Stack's default
-  // align="stretch") can't widen it, while the parent's cross-axis alignment
-  // (e.g. Stack align="center") still places it. Hard rule 4: own intrinsic
-  // width, no align-self.
-  width: fit-content;
 }
 
 .group[data-mode='visual'] > button {
@@ -64,9 +67,6 @@
   padding: var(--button-group-segmented-padding);
   display: inline-flex;
   gap: var(--button-group-segmented-gap);
-
-  // Own intrinsic width, like the visual mode above.
-  width: fit-content;
 }
 
 .item {
