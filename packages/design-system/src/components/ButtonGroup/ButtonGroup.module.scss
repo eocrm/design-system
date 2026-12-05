@@ -1,6 +1,16 @@
 @use '../../styles/mixins' as *;
 @use './ButtonGroup.tokens';
 
+// A button group is an intrinsically compact control (like Button): size the
+// own box to its content so a stretching parent (Stack's default
+// align="stretch") can't widen it, while the parent's cross-axis alignment
+// (e.g. Stack align="center") still places it. Hard rule 4: own intrinsic
+// width, no align-self. Single-class selector so a consumer className can
+// still override the width.
+.group {
+  width: fit-content;
+}
+
 // ─── Visual mode ────────────────────────────────────────────────────────
 // Joined Button children: flatten inner borders, round outer corners.
 // Targets the native `> button` element so we don't have to know Button's
@@ -10,17 +20,6 @@
   @include touch-dense-group;
 
   display: inline-flex;
-
-  // Don't stretch to fill cross-axis when placed inside a flex/grid parent
-  // (e.g. Stack with default align="stretch"). A joined button group is an
-  // intrinsically compact UI control — like Button itself, like Tabs — and
-  // should not expand to container width. Hard rule 4 forbids align-self on a
-  // root and does NOT list ButtonGroup: this is a known deviation tracked as
-  // DS-125 (it also overrides a Cluster's cross-axis alignment), to be
-  // replaced by sizing the own box (`width: fit-content`, the PersonDisplay
-  // `shrink` precedent).
-  // stylelint-disable-next-line property-disallowed-list -- inline control intrinsic shrink
-  align-self: flex-start;
 }
 
 .group[data-mode='visual'] > button {
@@ -68,11 +67,6 @@
   padding: var(--button-group-segmented-padding);
   display: inline-flex;
   gap: var(--button-group-segmented-gap);
-
-  // Shrink-to-content inside flex/grid parents (e.g. Stack with align=stretch).
-  // Known Hard rule 4 deviation tracked as DS-125 (see the visual mode above).
-  // stylelint-disable-next-line property-disallowed-list -- inline control intrinsic shrink
-  align-self: flex-start;
 }
 
 .item {
