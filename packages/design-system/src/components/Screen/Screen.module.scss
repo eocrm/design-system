@@ -1,9 +1,9 @@
 @use './Screen.tokens';
 
-// Screen is a layout-owning primitive — the documented exception to the
-// "no layout properties on components" rule (like Page / Rail). It takes over
-// the viewport (min-height) and grows its main slot (flex) because laying out a
-// full-bleed screen is its entire job. (stylelint's property-disallowed-list
+// Screen is a layout frame — one of the components Hard rule 4 lets place its
+// own root (like AppLayout / Rail): it takes over the viewport (min-height).
+// Growing its main slot (flex) is internal layout. Laying out a full-bleed
+// screen is its entire job. (stylelint's property-disallowed-list
 // blocks flex-grow / flex-basis but not the `flex` shorthand or min-height, so
 // no disable is needed here.)
 .root {

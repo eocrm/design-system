@@ -1,5 +1,5 @@
-// AppLayout is a layout-owning primitive — the documented exception to the
-// "no layout properties on components" rule (like Page / Screen / Rail). Owning
+// AppLayout is a layout frame — one of the components Hard rule 4 lets place
+// its own root (like Screen / Rail / ToolWindows): `min-height: 100vh`. Owning
 // the viewport-filling shell is its whole job. The topBar / sidebar slots bring
 // their own surfaces; the main region's only own-styling is its content gutter
 // (--app-layout-content-padding) + subtle canvas (--app-layout-content-background)

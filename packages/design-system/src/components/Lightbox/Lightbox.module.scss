@@ -1,7 +1,7 @@
 @use '../../styles/mixins' as *;
 @use './Lightbox.tokens';
 
-// stylelint-disable property-disallowed-list -- internal overlay positioning, not consumer layout
+// stylelint-disable property-disallowed-list -- viewport layer (Hard rule 4): the root is fixed to the viewport on a global z tier
 
 .root {
   // stylelint-disable-next-line declaration-property-value-disallowed-list -- overlay must be fixed to fill the viewport

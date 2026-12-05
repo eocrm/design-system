@@ -72,5 +72,5 @@ When NOT to use: equal columns → `<Grid columns={2}>`; wrapping peer row → `
 </Split>
 ```
 
-- Split owns only its internal grid (like `AppLayout` / `Page` / `Screen`, a documented exception to "components don't own layout"). Unlike `Cluster` it never wraps the panel below the rail; unlike `Grid columns={2}` the rail keeps its natural width instead of taking half.
+- Split owns only its internal grid: it arranges its own children, like `Stack` / `Grid` / `Page`, and never places itself (no Hard rule 4 exception needed). Unlike `Cluster` it never wraps the panel below the rail; unlike `Grid columns={2}` the rail keeps its natural width instead of taking half.
 - ❌ Primary page navigation in `aside`: that belongs in the app shell (`<Rail>` / `<AppLayout sidebar>`); Split's aside is intra-page.

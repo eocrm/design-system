@@ -121,7 +121,7 @@ A non-finite stored size falls back to the default (280 / 280 / 240 / 0.5); an u
 
 ## Layout exception
 
-ToolWindows owns its internal grid and fills its parent (`height: 100%`) — a documented exception to "components don't own layout", like `Split` and `AppLayout`. ❌ Putting it in a parent without a height (it collapses to its content). Main's scrolling is the content's job.
+ToolWindows fills its parent (`height: 100%`) — a layout frame named in Hard rule 4, like `AppLayout` and `Rail`; its internal grid is ordinary internal layout. ❌ Putting it in a parent without a height (it collapses to its content). Main's scrolling is the content's job.
 
 ## When NOT to use
 

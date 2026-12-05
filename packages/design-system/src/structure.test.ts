@@ -1871,7 +1871,7 @@ describe('component SCSS uses logical text-align (RTL)', () => {
 /**
  * D2 (DS-35): the invisible touch hit area is the `touch-hit-area` mixin's job
  * alone. A component that hand-rolls an absolutely positioned pseudo-element
- * sized by `--size-touch` bypasses the one documented Rule 4 exception.
+ * sized by `--size-touch` bypasses Hard rule 4's sanctioned tap-target enlarger.
  */
 describe('touch hit areas come from the mixin', () => {
   const scssFiles = (dir: string): string[] =>

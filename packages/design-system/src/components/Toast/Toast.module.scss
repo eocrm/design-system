@@ -2,6 +2,7 @@
 @use './Toast.tokens';
 
 // ─── Viewport stacks ─────────────────────────────────────────────────────
+// Viewport layer (Hard rule 4): each stack is fixed to the viewport on --z-toast.
 .stack {
   // stylelint-disable-next-line declaration-property-value-disallowed-list -- viewport owns its own positioning, not a flow component
   position: fixed;

@@ -1,8 +1,9 @@
 @use '../../styles/mixins' as *;
 @use './ToolWindows.tokens';
 
-// Layout frame (documented exception, like Split / AppLayout): it owns its
-// internal grid and fills a parent that has a height.
+// Layout frame (Hard rule 4 lets it place its own root, like AppLayout /
+// Rail): it fills a parent that has a height (`height: 100%`); its internal
+// grid is ordinary internal layout.
 //   [strip] [start panel] | [main] | [end panel] [strip]
 //   [strip] ----------------------------------- [strip]
 //   [strip] [bottom ................................] [strip]

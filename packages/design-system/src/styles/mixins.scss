@@ -153,8 +153,8 @@
 // DS-35 D2: an invisible hit area for a small control inside a compact part
 // (a chip's remove button, a tag's close). On coarse pointers the host grows an
 // absolutely positioned ::before at least --size-touch square, centred on the
-// host, so the VISUAL stays compact and the tap target reaches 44px. The one
-// documented exception to Rule 4 (no position/inset in component SCSS).
+// host, so the VISUAL stays compact and the tap target reaches 44px. Hard rule
+// 4's sanctioned tap-target enlarger: the only way a component grows one.
 // Centring uses logical insets of (50% - size / 2), not translate(-50%): that
 // is direction-agnostic, so no [dir='rtl'] branch exists to get wrong for a host
 // that carries dir itself or an LTR subtree inside an RTL page.
