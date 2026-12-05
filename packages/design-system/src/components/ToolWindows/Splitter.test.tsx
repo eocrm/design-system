@@ -150,4 +150,28 @@ describe('Splitter', () => {
     fireEvent.pointerMove(sep, { clientX: 130, pointerId: 1 });
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  // DS-121: a pointer drag never moves focus, so :focus-visible can't paint a
+  // ring that outlives the drag (Chrome keeps keyboard modality after a key).
+  it('a pointer drag leaves focus where it was', () => {
+    const { sep } = setup();
+    const other = document.createElement('button');
+    document.body.append(other);
+    other.focus();
+    fireEvent.pointerDown(sep, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(sep, { clientX: 120, pointerId: 1 });
+    fireEvent.pointerUp(sep, { clientX: 120, pointerId: 1 });
+    expect(other).toHaveFocus();
+    other.remove();
+  });
+
+  it('a keyboard-focused splitter stays focused through a drag', () => {
+    const { sep, onChange } = setup();
+    sep.focus();
+    fireEvent.pointerDown(sep, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(sep, { clientX: 120, pointerId: 1 });
+    fireEvent.pointerUp(sep, { clientX: 120, pointerId: 1 });
+    expect(onChange).toHaveBeenLastCalledWith(320);
+    expect(sep).toHaveFocus();
+  });
 });

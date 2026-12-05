@@ -85,8 +85,10 @@ export function Splitter({
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    // No text selection while dragging. Focus is left alone (DS-121): focusing
+    // here would let :focus-visible paint a ring after the drag whenever the
+    // last input was a key; a keyboard-focused splitter simply stays focused.
     e.preventDefault();
-    e.currentTarget.focus();
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {

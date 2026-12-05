@@ -82,3 +82,27 @@ test('a header button inside the lg grab area still takes the click', async ({ p
   });
   expect(r).toEqual({ inBand: true, onButton: true, hitsHide: true });
 });
+
+// DS-121: after a key press (keyboard modality) a mouse drag on a splitter must
+// not leave a focus-visible ring on it.
+test('a mouse drag after a key press leaves no focus ring on the splitter', async ({ page }) => {
+  await page.goto('/components/tool-windows');
+  const sep = page.getByRole('separator', { name: 'Resize Каталог' }).first();
+  await sep.scrollIntoViewIfNeeded();
+  await page.keyboard.press('Escape');
+  const b = (await sep.boundingBox())!;
+  const x = b.x + b.width / 2;
+  const y = b.y + b.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 30, y, { steps: 3 });
+  await page.mouse.up();
+  expect(await sep.evaluate((el) => el.matches(':focus-visible'))).toBe(false);
+  // Tab focus still shows it.
+  await sep.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  expect(
+    await sep.evaluate((el) => el === document.activeElement && el.matches(':focus-visible')),
+  ).toBe(true);
+});
