@@ -25,7 +25,7 @@
 // ─── Start / End clusters ───────────────────────────────────────────────
 // stylelint-disable property-disallowed-list -- Start/End are TopBar's
 // internal layout regions: Start flex-grows so End is pushed to the right
-// edge with no spacer. Same rule-4 exception as the bar itself.
+// edge with no spacer. Internal parts, which Hard rule 4 allows.
 .start {
   display: flex;
   align-items: center;

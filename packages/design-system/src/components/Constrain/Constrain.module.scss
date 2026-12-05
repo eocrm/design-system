@@ -1,3 +1,5 @@
+// Root placement: Hard rule 4 names Constrain as the sizing wrapper, so its
+// root may set width / height / flex on its own box.
 // No base class — a Constrain with no props is a plain <div>; all styling comes
 // from the width/flex modifier classes below. Mirrors how Stack/Cluster carry
 // their scale in modifier classes.

@@ -12,9 +12,9 @@
   border-top: var(--border-width) solid var(--divider-fg);
 }
 
-// Rule 4 exception: vertical separators need parent height. Without
-// align-self the line collapses to 0 in flex/grid parents. Same documented
-// exception as ButtonGroup uses for `align-self: flex-start`.
+// Root placement: Hard rule 4 names the vertical Divider as sanctioned
+// self-placement — a vertical separator needs its row's height. Without
+// align-self the line collapses to 0 in flex/grid parents.
 .vertical {
   // stylelint-disable-next-line property-disallowed-list -- vertical separator needs parent height
   align-self: stretch;
@@ -60,7 +60,7 @@
   border-left: 0;
 }
 
-// Same Rule 4 exception as the no-label .vertical case.
+// Same Hard rule 4 entry as the no-label .vertical case.
 .labeled.vertical {
   flex-direction: column;
   // stylelint-disable-next-line property-disallowed-list -- vertical separator needs parent height; same exception as the no-label case

@@ -27,7 +27,7 @@ Missing any of these = component does not exist as far as the design system is c
 ## Conventions (apply everywhere)
 
 - **Tokens, not raw values.** No raw colors / spacing / radii in any `.module.scss`. Shared token values are edited only in `packages/design-tokens/src/tokens.json`; generated Sass and Kotlin must never be edited directly. Run `npm run tokens:check` after every token change.
-- **Components don't place themselves.** A component's root sets no `margin`, non-`relative` `position`, insets, `z-index`, `flex: 1` / `align-self`, grid placement, or `width` other than `100%` / its own token size. Placement is the parent's job; internal parts may be positioned inside the root. Named exceptions (Sticky, TopBar, layout frames) are in `packages/design-system/CLAUDE.md` Hard rule 4.
+- **Components don't place themselves.** A component's root sets no `margin` (a `margin: 0` UA reset aside), non-`relative` `position`, insets, `z-index`, `flex: 1` / `align-self`, grid placement, or `width` other than `100%` / its own intrinsic size. Placement is the parent's job; internal parts may be positioned inside the root. Named exceptions (Sticky, TopBar, vertical Divider, Constrain, compound grid items, layout frames, viewport layers) are in `packages/design-system/CLAUDE.md` Hard rule 4.
 - **Use `Stack` / `Cluster` for layout**, not ad-hoc `display: flex` divs.
 - **Imports in playground always use `@eocrm/design-system`**, never relative paths into the library. Only exception: demo `?raw` source-display imports via the `@lib-source/*` alias.
 - **The test-placement principles** in `packages/design-system/CLAUDE.md` ("Test placement") apply to every package's tests, including `packages/design-tokens/test` (Vitest project names are design-system-specific).

@@ -2,7 +2,7 @@
 @use './Drawer.tokens';
 
 // ─── Overlay ────────────────────────────────────────────────────────────
-// stylelint-disable property-disallowed-list -- internal positioning, not consumer layout
+// stylelint-disable property-disallowed-list -- viewport layer (Hard rule 4): the overlay is fixed to the viewport on a global z tier
 .overlay {
   // stylelint-disable-next-line declaration-property-value-disallowed-list -- overlay must be fixed
   position: fixed;
@@ -57,6 +57,7 @@
 // stylelint-enable property-disallowed-list
 
 // ─── Content (dialog) ───────────────────────────────────────────────────
+// Viewport layer (Hard rule 4): the dialog is fixed to a viewport edge.
 // stylelint-disable property-disallowed-list
 .content {
   // stylelint-disable-next-line declaration-property-value-disallowed-list -- drawer is fixed to a viewport edge

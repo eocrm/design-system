@@ -8,7 +8,7 @@
 // the display-toggle stacking model, at most one overlay is visible at a
 // time, so depth-aware z-index ordering is largely a no-op.
 
-// stylelint-disable property-disallowed-list -- internal positioning, not consumer layout
+// stylelint-disable property-disallowed-list -- viewport layer (Hard rule 4): the overlay is fixed to the viewport on a global z tier
 .overlay {
   // stylelint-disable-next-line declaration-property-value-disallowed-list -- overlay must be fixed to fill viewport
   position: fixed;

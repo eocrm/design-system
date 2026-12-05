@@ -48,7 +48,7 @@ export interface TopBarProps extends Omit<HTMLAttributes<HTMLElement>, 'aria-lab
 }
 
 /**
- * Sticky application top-bar primitive; a layout-owning compound (`TopBar.Start`, `.End`, `.Search`, `.IconButton`).
+ * Sticky application top-bar primitive (places its own root, per Hard rule 4); a compound (`TopBar.Start`, `.End`, `.Search`, `.IconButton`).
  * @see docs/components/TopBar.md
  */
 const TopBarRoot = forwardRef<HTMLElement, TopBarProps>(function TopBar(

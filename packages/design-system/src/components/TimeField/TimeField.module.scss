@@ -114,8 +114,8 @@
 }
 
 // Reset list defaults. The global reset (`* { margin: 0 }`) zeroes the UA
-// `<ul>` margin so we don't need an explicit `margin` rule here — which is
-// also forbidden by Hard Rule 4.
+// `<ul>` margin so we don't need an explicit `margin` rule here (stylelint's
+// property-disallowed-list would need a disable for it).
 .timeColumn {
   list-style: none;
   padding: 0;

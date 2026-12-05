@@ -51,6 +51,9 @@
   cursor: grabbing;
 }
 
+// Root placement: FlowCanvas is a Hard rule 4 layout frame (`.root` fills its
+// parent with `height: 100%`); maximized, it places itself as a viewport layer
+// (fixed, inset 0, global tier --flow-canvas-maximized-z).
 .rootMaximized {
   // stylelint-disable-next-line declaration-property-value-disallowed-list -- must be fixed to fill the viewport
   position: fixed;

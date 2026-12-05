@@ -1,12 +1,12 @@
-// Rule 4: <Sticky> is a LAYOUT PRIMITIVE — `position: sticky` + `top` are its
-// entire purpose (the same way Stack owns flex/gap and Split owns grid).
+// Root placement (Hard rule 4 names Sticky as a component that may place its
+// own root): `position: sticky` + `top` are its entire purpose.
 // `align-self: start` keeps it from stretching to the row height when it's a
 // grid/flex item (e.g. a <Split> aside), which would otherwise defeat sticky.
 .sticky {
   position: sticky;
 
-  // align-self is on the Rule-4 disallow-list (components shouldn't place
-  // themselves in a parent's layout) — but it IS this layout primitive's job:
+  // align-self on a root is forbidden by Hard rule 4 — but Sticky is named
+  // there as sanctioned self-placement, and this IS its job:
   // a grid/flex item stretches to the row height by default, leaving nowhere to
   // stick, so a sticky primitive MUST opt out of that stretch (see issue #190).
   // stylelint-disable-next-line property-disallowed-list
@@ -49,7 +49,7 @@
   --sticky-default-bottom-gap: var(--space-4);
 }
 
-// Scroll-viewport mode (Rule 4: <Sticky> is a layout primitive — capping its own
+// Scroll-viewport mode (Hard rule 4 sanctions Sticky's root placement — capping its own
 // pinned box + internal overflow is its job, like position:sticky itself). Caps
 // at the dynamic viewport height minus the top offset and a bottom gap. The
 // bottom gap defaults to the top offset for backward-compatible symmetry. Steps

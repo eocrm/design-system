@@ -203,8 +203,8 @@
 }
 
 // A 1px vertical rule between toolbar groups, drawn as a left border so it
-// carries no explicit width (Rule 4 forbids non-100%/auto widths). A fixed
-// height (not `align-self: stretch`, also Rule-4-disallowed) sizes it to roughly
+// carries no explicit width. A fixed height (not `align-self: stretch`, which
+// stylelint's property-disallowed-list blocks) sizes it to roughly
 // the small-button height.
 .toolbarSep {
   height: var(--size-sm);

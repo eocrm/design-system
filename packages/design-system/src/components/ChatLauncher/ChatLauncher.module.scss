@@ -2,6 +2,7 @@
 
 // The component IS a viewport layer (like Toast's stack), so it owns its own
 // fixed corner. Panel stacks above the launcher, both flush to the end edge.
+// Viewport layer (Hard rule 4): fixed to a viewport corner on --z-chat-launcher.
 .root {
   // stylelint-disable-next-line declaration-property-value-disallowed-list -- viewport layer owns its own positioning, not a flow component (same as Toast)
   position: fixed;
