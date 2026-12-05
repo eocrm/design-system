@@ -9,7 +9,7 @@
   // there as sanctioned self-placement, and this IS its job:
   // a grid/flex item stretches to the row height by default, leaving nowhere to
   // stick, so a sticky primitive MUST opt out of that stretch (see issue #190).
-  // stylelint-disable-next-line property-disallowed-list
+  // stylelint-disable-next-line property-disallowed-list -- Sticky is a sanctioned self-placing primitive (Hard rule 4)
   align-self: start;
 }
 
