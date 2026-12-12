@@ -21,7 +21,7 @@ export interface CodeToken {
 
 export const LANGUAGE_LABELS: Record<CodeBlockLanguage, string> = CODE_LANGUAGE_LABELS;
 
-// Every `CodeBlockLanguage`: Prism bundles all but bash/java/csharp/php (registered below); `html` is Prism's markup alias.
+// Every `CodeBlockLanguage`: Prism bundles all but bash/java/csharp/php/liquid (registered below); `html` is Prism's markup alias.
 const HIGHLIGHTABLE = new Set<string>(Object.keys(CODE_LANGUAGE_LABELS));
 
 // prism-react-renderer ships no bash grammar; register a small one once.
@@ -106,6 +106,36 @@ if (!Prism.languages.php) {
     delimiter: { pattern: /<\?(?:php|=)?|\?>/i, alias: 'important' },
     variable: /\$+\w+/,
   });
+}
+
+// Nor Liquid. Text outside `{{ }}` / `{% %}` stays plain, so Liquid inside HTML or JSON (webhook bodies) reads fine.
+// Outer token names (`liquid-*`) are unmapped on purpose: keyOf takes the first mapped type, outermost first.
+if (!Prism.languages.liquid) {
+  const inside: Prism.Grammar = {
+    'tag-name': { pattern: /(^\{%-?\s*)\w+/, lookbehind: true, alias: 'keyword' },
+    delimiter: { pattern: /^\{[{%]-?|-?[}%]\}$/, alias: 'punctuation' },
+    string: /"[^"]*"|'[^']*'/,
+    filter: { pattern: /(\|\s*)\w+/, lookbehind: true, alias: 'function' },
+    keyword: /\b(?:and|or|contains|in|with|as|true|false|nil|null|empty|blank)\b/,
+    number: /-?\b\d+(?:\.\d+)?\b/,
+    variable: /\b[a-z_][\w-]*\b/i,
+    operator: /==|!=|<>|<=|>=|[<>=|]/,
+    punctuation: /\.\.|[.,:()[\]]/,
+  };
+  const tag = /\{%[\s\S]*?%\}|\{\{[\s\S]*?\}\}/;
+  Prism.languages.liquid = {
+    comment: {
+      pattern: /\{%-?\s*comment\s*-?%\}[\s\S]*?\{%-?\s*endcomment\s*-?%\}|\{%-?\s*#[\s\S]*?%\}/,
+      greedy: true,
+    },
+    // The body between `{% raw %}` and `{% endraw %}` is literal text, so only its two tags are tokenized.
+    'liquid-raw': {
+      pattern: /\{%-?\s*raw\s*-?%\}[\s\S]*?\{%-?\s*endraw\s*-?%\}/,
+      greedy: true,
+      inside: { 'liquid-tag': { pattern: /^\{%[\s\S]*?%\}|\{%[^%]*%\}$/, inside } },
+    },
+    'liquid-tag': { pattern: tag, greedy: true, inside },
+  };
 }
 
 const ALIASES: Record<string, string> = {

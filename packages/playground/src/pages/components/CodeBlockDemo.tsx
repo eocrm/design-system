@@ -122,6 +122,13 @@ async fn fetch_contact(id: &str) -> Result<Contact, reqwest::Error> {
   },
 ];
 
+const LIQUID = `{% comment %} Greeting for the deal owner {% endcomment %}
+Hi {{ contact.first_name | default: "there" | capitalize }},
+{%- if deal.amount >= 10000 and deal.stage == 'won' %}
+Your deal "{{ deal.name }}" closed at {{ deal.amount | money }}.
+{%- endif %}
+{% raw %}{{ shown as-is }}{% endraw %}`;
+
 const SNIPPET = `function greet(name) {
   const msg = 'Hello, ' + name;
   console.log(msg);
@@ -170,6 +177,14 @@ export function CodeBlockDemo() {
         code={`<CodeBlock samples={TYPED} />`}
       >
         <CodeBlock samples={TYPED} />
+      </Example>
+
+      <Example
+        title="Liquid"
+        description="Output, tags, filters, strings and numbers are coloured; comment bodies read as comments and raw bodies stay literal. Text outside the tags stays plain, so Liquid inside HTML or JSON works too."
+        code={`<CodeBlock language="liquid" code={LIQUID} />`}
+      >
+        <CodeBlock language="liquid" code={LIQUID} />
       </Example>
 
       <Example

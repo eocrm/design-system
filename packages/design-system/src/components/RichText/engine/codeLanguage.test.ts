@@ -16,7 +16,7 @@ describe('normalizeCodeLanguage', () => {
   });
   it('unknown passes through lower-cased', () => expect(n('Elixir')).toBe('elixir'));
   it('canonical names are fixed points', () => {
-    expect(CODE_LANGUAGES).toHaveLength(16);
+    expect(CODE_LANGUAGES).toHaveLength(17);
     for (const l of CODE_LANGUAGES) expect(n(l)).toBe(l);
   });
 });

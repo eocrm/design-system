@@ -1,4 +1,4 @@
-import { tokenizeLines, highlightedLineSet } from './highlight';
+import { tokenizeLines, highlightedLineSet, LANGUAGE_LABELS } from './highlight';
 const text = (lines: ReturnType<typeof tokenizeLines>) =>
   lines.map((l) => l.map((t) => t.content).join(''));
 
@@ -142,4 +142,54 @@ it('php: variables and strings get their own keys', () => {
   expect(line.find((t) => t.content === '$a')?.key).toBe('property');
   expect(line.some((t) => t.key === 'string')).toBe(true);
   expect(line.some((t) => t.key === 'comment')).toBe(true);
+});
+
+describe('liquid', () => {
+  const keyOf = (line: ReturnType<typeof tokenizeLines>[number], content: string) =>
+    line.find((t) => t.content.includes(content))?.key;
+
+  it('output: delimiters, variable, filter, string, number', () => {
+    const [line] = tokenizeLines(
+      'Hi {{ customer.name | default: "friend" | truncate: 20 }}!',
+      'liquid',
+    );
+    expect(line[0]).toEqual({ content: 'Hi ', key: 'plain' });
+    expect(keyOf(line, '{{')).toBe('punctuation');
+    expect(keyOf(line, 'customer')).toBe('property');
+    expect(keyOf(line, 'default')).toBe('function');
+    expect(keyOf(line, '"friend"')).toBe('string');
+    expect(keyOf(line, '20')).toBe('number');
+    expect(line.at(-1)).toEqual({ content: '!', key: 'plain' });
+  });
+
+  it('tags: tag name and word operators are keywords, comparison is punctuation', () => {
+    const [line] = tokenizeLines('{%- if deal.amount >= 100 and won -%}', 'liquid');
+    expect(keyOf(line, 'if')).toBe('keyword');
+    expect(keyOf(line, 'and')).toBe('keyword');
+    expect(line.some((t) => t.key === 'punctuation' && t.content.includes('>='))).toBe(true);
+    // Any tag name is a keyword, custom ones included.
+    expect(keyOf(tokenizeLines("{% render 'card' %}", 'liquid')[0], 'render')).toBe('keyword');
+  });
+
+  it('comment bodies are comments, across lines and inline `#`', () => {
+    const lines = tokenizeLines('{% comment %}\n{{ not.output }}\n{% endcomment %}', 'liquid');
+    expect(lines.flat().every((t) => t.key === 'comment')).toBe(true);
+    expect(tokenizeLines('{% # note %}', 'liquid')[0]).toEqual([
+      { content: '{% # note %}', key: 'comment' },
+    ]);
+  });
+
+  it('raw bodies stay plain; the raw tags themselves are highlighted', () => {
+    const [line] = tokenizeLines('{% raw %}{{ x | upcase }}{% endraw %}', 'liquid');
+    expect(line.find((t) => t.content.includes('{{ x'))?.key).toBe('plain');
+    expect(keyOf(line, 'endraw')).toBe('keyword');
+  });
+
+  it('Liquid inside JSON: only the Liquid parts are coloured', () => {
+    const [line] = tokenizeLines('{"id": "{{ contact.id }}"}', 'liquid');
+    expect(line[0]).toEqual({ content: '{"id": "', key: 'plain' });
+    expect(keyOf(line, 'contact')).toBe('property');
+  });
+
+  it('labels as Liquid', () => expect(LANGUAGE_LABELS.liquid).toBe('Liquid'));
 });

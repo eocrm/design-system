@@ -41,8 +41,8 @@ export interface CodeBlockProps extends Omit<HTMLAttributes<HTMLDivElement>, 'ti
   /**
    * Single-sample mode: grammar for highlighting — `'json'`, `'bash'`,
    * `'javascript'`, `'typescript'`, `'python'`, `'go'`, `'kotlin'`, `'java'`,
-   * `'csharp'`, `'rust'`, `'php'`, `'sql'`, `'yaml'`, `'html'`, `'css'` or
-   * `'markdown'` (aliases `sh`, `shell`, `js`, `ts`, `py`, `golang`,
+   * `'csharp'`, `'rust'`, `'php'`, `'sql'`, `'yaml'`, `'html'`, `'css'`,
+   * `'markdown'` or `'liquid'` (aliases `sh`, `shell`, `js`, `ts`, `py`, `golang`,
    * `kt`, `kts`, `cs`, `c#`, `rs`). Anything else renders as plain text.
    */
   language?: CodeBlockLanguage | (string & {});
