@@ -183,12 +183,44 @@ describe('liquid', () => {
     const [line] = tokenizeLines('{% raw %}{{ x | upcase }}{% endraw %}', 'liquid');
     expect(line.find((t) => t.content.includes('{{ x'))?.key).toBe('plain');
     expect(keyOf(line, 'endraw')).toBe('keyword');
+    const [tags] = tokenizeLines('{% raw %}{% if x %}{% endif %}{% endraw %}', 'liquid');
+    expect(tags.find((t) => t.content.includes('{% if x %}{% endif %}'))?.key).toBe('plain');
   });
 
   it('Liquid inside JSON: only the Liquid parts are coloured', () => {
     const [line] = tokenizeLines('{"id": "{{ contact.id }}"}', 'liquid');
     expect(line[0]).toEqual({ content: '{"id": "', key: 'plain' });
     expect(keyOf(line, 'contact')).toBe('property');
+  });
+
+  it('a closing delimiter inside a string does not end the tag', () => {
+    const [out] = tokenizeLines('{{ "a }} b" | append: x }}', 'liquid');
+    expect(keyOf(out, '"a }} b"')).toBe('string');
+    expect(keyOf(out, 'append')).toBe('function');
+    const [tag] = tokenizeLines("{% assign s = 'x %} y' %}", 'liquid');
+    expect(keyOf(tag, "'x %} y'")).toBe('string');
+  });
+
+  it('{% liquid %} blocks: each line starts with a tag name', () => {
+    const lines = tokenizeLines('{% liquid\n  assign n = 1\n  echo n | plus: 2\n%}', 'liquid');
+    expect(keyOf(lines[1], 'assign')).toBe('keyword');
+    expect(keyOf(lines[2], 'echo')).toBe('keyword');
+    expect(keyOf(lines[2], 'plus')).toBe('function');
+  });
+
+  it('hyphenated names stay one name; ranges and negatives are numbers', () => {
+    expect(keyOf(tokenizeLines('{{ x-1 }}', 'liquid')[0], 'x-1')).toBe('property');
+    const [path] = tokenizeLines('{{ product.in-stock }}', 'liquid');
+    expect(path.some((t) => t.key === 'keyword')).toBe(false);
+    const [line] = tokenizeLines('{% for i in (1..5) %}{{ -2 }}', 'liquid');
+    expect(keyOf(line, '1')).toBe('number');
+    expect(keyOf(line, '-2')).toBe('number');
+  });
+
+  it('runs of unclosed `{{` stay fast', () => {
+    const t = performance.now();
+    tokenizeLines('{{'.repeat(40_000), 'liquid');
+    expect(performance.now() - t).toBeLessThan(500);
   });
 
   it('labels as Liquid', () => expect(LANGUAGE_LABELS.liquid).toBe('Liquid'));
