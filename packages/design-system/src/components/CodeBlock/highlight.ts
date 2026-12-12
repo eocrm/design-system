@@ -21,7 +21,7 @@ export interface CodeToken {
 
 export const LANGUAGE_LABELS: Record<CodeBlockLanguage, string> = CODE_LANGUAGE_LABELS;
 
-// Every `CodeBlockLanguage`: Prism bundles all but bash/java/csharp/php (registered below); `html` is Prism's markup alias.
+// Every `CodeBlockLanguage`: Prism bundles all but bash/java/csharp/php/liquid (registered below); `html` is Prism's markup alias.
 const HIGHLIGHTABLE = new Set<string>(Object.keys(CODE_LANGUAGE_LABELS));
 
 // prism-react-renderer ships no bash grammar; register a small one once.
@@ -106,6 +106,56 @@ if (!Prism.languages.php) {
     delimiter: { pattern: /<\?(?:php|=)?|\?>/i, alias: 'important' },
     variable: /\$+\w+/,
   });
+}
+
+// Nor Liquid. Text outside `{{ }}` / `{% %}` stays plain, so Liquid inside HTML or JSON (webhook bodies) reads fine.
+// Outer token names (`liquid-*`) are unmapped on purpose: keyOf takes the first mapped type, outermost first.
+// LiquidEditor has its own tokenizer (liquidTokenizer.ts) for its editing overlay; this one only colours static samples.
+if (!Prism.languages.liquid) {
+  const inside: Prism.Grammar = {
+    'tag-name': { pattern: /(^\{%-?\s*)\w+/, lookbehind: true, alias: 'keyword' },
+    delimiter: { pattern: /^\{[{%]-?|-?[}%]\}$/, alias: 'punctuation' },
+    string: /"[^"]*"|'[^']*'/,
+    filter: { pattern: /(\|\s*)\w+/, lookbehind: true, alias: 'function' },
+    // Not part of a name or path: `product.in-stock` holds no keyword.
+    keyword: {
+      pattern: /(^|[^\w.-])(?:and|or|contains|in|with|as|true|false|nil|null|empty|blank)(?![\w-])/,
+      lookbehind: true,
+    },
+    // Not after a name character: Liquid has no minus, so `x-1` is one name.
+    number: { pattern: /(^|[^\w-])-?\d+(?:\.\d+)?\b/, lookbehind: true },
+    variable: /\b[a-z_][\w-]*\b/i,
+    operator: /==|!=|<>|<=|>=|[<>=|]/,
+    punctuation: /\.\.|[.,:()[\]]/,
+  };
+  // Quote-aware, so `{{ "a }} b" }}` is one tag. A `{` ends an unclosed tag's scan, keeping runs of `{{` linear.
+  const tag =
+    /\{%(?:[^"'%{]|"[^"]*"|'[^']*'|%(?!\}))*%\}|\{\{(?:[^"'}{]|"[^"]*"|'[^']*'|\}(?!\}))*\}\}/;
+  Prism.languages.liquid = {
+    comment: {
+      pattern: /\{%-?\s*comment\s*-?%\}[\s\S]*?\{%-?\s*endcomment\s*-?%\}|\{%-?\s*#[\s\S]*?%\}/,
+      greedy: true,
+    },
+    // The body between `{% raw %}` and `{% endraw %}` is literal text, so only its two tags are tokenized.
+    'liquid-raw': {
+      pattern: /\{%-?\s*raw\s*-?%\}[\s\S]*?\{%-?\s*endraw\s*-?%\}/,
+      greedy: true,
+      inside: {
+        // Anchored on the words: `^`/`$` apply per leftover fragment, so `{% if %}` in the body must not match.
+        'liquid-tag': { pattern: /^\{%-?\s*raw\s*-?%\}|\{%-?\s*endraw\s*-?%\}$/, inside },
+      },
+    },
+    // `{% liquid %}`: one statement per line, each led by a tag name.
+    'liquid-block': {
+      pattern: /\{%-?\s*liquid\b(?:[^"'%{]|"[^"]*"|'[^']*'|%(?!\}))*%\}/,
+      greedy: true,
+      inside: {
+        ...inside,
+        'tag-name': { pattern: /(^\{%-?\s*|\n\s*)\w+/, lookbehind: true, alias: 'keyword' },
+      },
+    },
+    'liquid-tag': { pattern: tag, greedy: true, inside },
+  };
 }
 
 const ALIASES: Record<string, string> = {

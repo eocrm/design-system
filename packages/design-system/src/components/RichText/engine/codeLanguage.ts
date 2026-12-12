@@ -18,6 +18,7 @@ export const CODE_LANGUAGES: readonly CodeBlockLanguage[] = [
   'java',
   'csharp',
   'rust',
+  'liquid',
 ];
 
 const ALIASES: Record<string, string> = {

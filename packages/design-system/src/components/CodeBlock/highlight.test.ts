@@ -1,4 +1,4 @@
-import { tokenizeLines, highlightedLineSet } from './highlight';
+import { tokenizeLines, highlightedLineSet, LANGUAGE_LABELS } from './highlight';
 const text = (lines: ReturnType<typeof tokenizeLines>) =>
   lines.map((l) => l.map((t) => t.content).join(''));
 
@@ -142,4 +142,86 @@ it('php: variables and strings get their own keys', () => {
   expect(line.find((t) => t.content === '$a')?.key).toBe('property');
   expect(line.some((t) => t.key === 'string')).toBe(true);
   expect(line.some((t) => t.key === 'comment')).toBe(true);
+});
+
+describe('liquid', () => {
+  const keyOf = (line: ReturnType<typeof tokenizeLines>[number], content: string) =>
+    line.find((t) => t.content.includes(content))?.key;
+
+  it('output: delimiters, variable, filter, string, number', () => {
+    const [line] = tokenizeLines(
+      'Hi {{ customer.name | default: "friend" | truncate: 20 }}!',
+      'liquid',
+    );
+    expect(line[0]).toEqual({ content: 'Hi ', key: 'plain' });
+    expect(keyOf(line, '{{')).toBe('punctuation');
+    expect(keyOf(line, 'customer')).toBe('property');
+    expect(keyOf(line, 'default')).toBe('function');
+    expect(keyOf(line, '"friend"')).toBe('string');
+    expect(keyOf(line, '20')).toBe('number');
+    expect(line.at(-1)).toEqual({ content: '!', key: 'plain' });
+  });
+
+  it('tags: tag name and word operators are keywords, comparison is punctuation', () => {
+    const [line] = tokenizeLines('{%- if deal.amount >= 100 and won -%}', 'liquid');
+    expect(keyOf(line, 'if')).toBe('keyword');
+    expect(keyOf(line, 'and')).toBe('keyword');
+    expect(line.some((t) => t.key === 'punctuation' && t.content.includes('>='))).toBe(true);
+    // Any tag name is a keyword, custom ones included.
+    expect(keyOf(tokenizeLines("{% render 'card' %}", 'liquid')[0], 'render')).toBe('keyword');
+  });
+
+  it('comment bodies are comments, across lines and inline `#`', () => {
+    const lines = tokenizeLines('{% comment %}\n{{ not.output }}\n{% endcomment %}', 'liquid');
+    expect(lines.flat().every((t) => t.key === 'comment')).toBe(true);
+    expect(tokenizeLines('{% # note %}', 'liquid')[0]).toEqual([
+      { content: '{% # note %}', key: 'comment' },
+    ]);
+  });
+
+  it('raw bodies stay plain; the raw tags themselves are highlighted', () => {
+    const [line] = tokenizeLines('{% raw %}{{ x | upcase }}{% endraw %}', 'liquid');
+    expect(line.find((t) => t.content.includes('{{ x'))?.key).toBe('plain');
+    expect(keyOf(line, 'endraw')).toBe('keyword');
+    const [tags] = tokenizeLines('{% raw %}{% if x %}{% endif %}{% endraw %}', 'liquid');
+    expect(tags.find((t) => t.content.includes('{% if x %}{% endif %}'))?.key).toBe('plain');
+  });
+
+  it('Liquid inside JSON: only the Liquid parts are coloured', () => {
+    const [line] = tokenizeLines('{"id": "{{ contact.id }}"}', 'liquid');
+    expect(line[0]).toEqual({ content: '{"id": "', key: 'plain' });
+    expect(keyOf(line, 'contact')).toBe('property');
+  });
+
+  it('a closing delimiter inside a string does not end the tag', () => {
+    const [out] = tokenizeLines('{{ "a }} b" | append: x }}', 'liquid');
+    expect(keyOf(out, '"a }} b"')).toBe('string');
+    expect(keyOf(out, 'append')).toBe('function');
+    const [tag] = tokenizeLines("{% assign s = 'x %} y' %}", 'liquid');
+    expect(keyOf(tag, "'x %} y'")).toBe('string');
+  });
+
+  it('{% liquid %} blocks: each line starts with a tag name', () => {
+    const lines = tokenizeLines('{% liquid\n  assign n = 1\n  echo n | plus: 2\n%}', 'liquid');
+    expect(keyOf(lines[1], 'assign')).toBe('keyword');
+    expect(keyOf(lines[2], 'echo')).toBe('keyword');
+    expect(keyOf(lines[2], 'plus')).toBe('function');
+  });
+
+  it('hyphenated names stay one name; ranges and negatives are numbers', () => {
+    expect(keyOf(tokenizeLines('{{ x-1 }}', 'liquid')[0], 'x-1')).toBe('property');
+    const [path] = tokenizeLines('{{ product.in-stock }}', 'liquid');
+    expect(path.some((t) => t.key === 'keyword')).toBe(false);
+    const [line] = tokenizeLines('{% for i in (1..5) %}{{ -2 }}', 'liquid');
+    expect(keyOf(line, '1')).toBe('number');
+    expect(keyOf(line, '-2')).toBe('number');
+  });
+
+  it('runs of unclosed `{{` stay fast', () => {
+    const t = performance.now();
+    tokenizeLines('{{'.repeat(40_000), 'liquid');
+    expect(performance.now() - t).toBeLessThan(500);
+  });
+
+  it('labels as Liquid', () => expect(LANGUAGE_LABELS.liquid).toBe('Liquid'));
 });

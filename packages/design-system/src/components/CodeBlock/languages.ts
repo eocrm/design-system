@@ -15,7 +15,8 @@ export type CodeBlockLanguage =
   | 'yaml'
   | 'html'
   | 'css'
-  | 'markdown';
+  | 'markdown'
+  | 'liquid';
 
 export const CODE_LANGUAGE_LABELS: Record<CodeBlockLanguage, string> = {
   json: 'JSON',
@@ -34,4 +35,5 @@ export const CODE_LANGUAGE_LABELS: Record<CodeBlockLanguage, string> = {
   html: 'HTML',
   css: 'CSS',
   markdown: 'Markdown',
+  liquid: 'Liquid',
 };
