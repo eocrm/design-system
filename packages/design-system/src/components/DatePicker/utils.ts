@@ -214,52 +214,34 @@ export function formatDateTime(date: Date, locale: string, cycle: '12' | '24' = 
 /**
  * Parse a user-typed date+time string into a local Date.
  *
- * Accepts:
- * - ISO `YYYY-MM-DDTHH:mm` and `YYYY-MM-DD HH:mm`
- * - Locale-formatted date followed by a space and `HH:mm`
- * - Locale-formatted date followed by a space and `h:mm AM/PM`
- *   (case-insensitive, optional period in `P.M.`)
- * - Pure date (no time) → defaults to 00:00 — useful for partial typing
+ * Accepts a date (ISO `YYYY-MM-DD` or locale-formatted) followed by `T` or a
+ * space and any time {@link parseTime} accepts: `14:30`, `1430`, `9`,
+ * `2:30 PM`, `230pm`. A pure date (no time) defaults to 00:00, which is
+ * useful for partial typing.
  *
- * Returns `null` for empty input, malformed time (`25:99`, etc.), or
- * date-parse failures. Single-digit hours and minutes are accepted via the
- * same chunking pattern as parseDate.
+ * Returns `null` for empty input, a malformed or out-of-range time (`25:99`,
+ * `2460`), or a date-parse failure.
+ *
+ * @example
+ * parseDateTime('05/28/2026 1230', 'en-US'); // May 28 2026, 12:30
+ * parseDateTime('2026-05-28T2:30 PM', 'en-US'); // May 28 2026, 14:30
  */
 export function parseDateTime(raw: string, locale: string): Date | null {
   const str = raw.trim();
   if (str === '') return null;
 
-  // Try AM/PM tail first — its shape is unambiguous and we want
-  // "05/28/2026 2:30 PM" to bind both digits and the suffix to the time
-  // tail (rather than letting the 24h regex below pick off just "2:30").
-  const ampmMatch = str.match(/[T\s]([0-9]{1,2})(?::([0-9]{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)$/i);
-  if (ampmMatch) {
-    const h12 = Number(ampmMatch[1]);
-    const m = ampmMatch[2] != null ? Number(ampmMatch[2]) : 0;
-    const isPm = /p/i.test(ampmMatch[3]);
-    if (h12 < 1 || h12 > 12 || m > 59) return null;
-    const h24 = (h12 % 12) + (isPm ? 12 : 0);
-    const datePart = str.slice(0, str.length - ampmMatch[0].length).trim();
-    const date = parseDate(datePart, locale);
-    if (date == null) return null;
-    return combineDateAndTime(date, h24, m);
+  // The tail after the last `T` / space (AM/PM may follow a space) goes through parseTime, so
+  // typed text accepts every shape the TimeField does: `14:30`, `1430`, `9`, `2:30 PM`, `230pm` (DS-127).
+  const tail = str.match(/[T\s]([0-9]{1,4}(?::[0-9]{2})?(?:\s*(?:a\.?\s*m\.?|p\.?\s*m\.?))?)$/i);
+  if (tail) {
+    const date = parseDate(str.slice(0, str.length - tail[0].length), locale);
+    // No date before it: the "time" was the date's own last chunk (`05 28 2026`), so parse the whole string.
+    if (date != null) {
+      const time = parseTime(tail[1]);
+      return time && combineDateAndTime(date, time.hours, time.minutes);
+    }
   }
-
-  // 24-hour tail. ISO uses T; otherwise the last space before HH:mm-shaped
-  // token. If no time-shaped tail, fall through to date-only.
-  const timeMatch = str.match(/[T\s]([0-9]{1,2}):([0-9]{2})$/);
-  if (timeMatch == null) {
-    const dateOnly = parseDate(str, locale);
-    if (dateOnly == null) return null;
-    return dateOnly;
-  }
-  const hours = Number(timeMatch[1]);
-  const minutes = Number(timeMatch[2]);
-  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
-  const datePart = str.slice(0, str.length - timeMatch[0].length).trim();
-  const date = parseDate(datePart, locale);
-  if (date == null) return null;
-  return combineDateAndTime(date, hours, minutes);
+  return parseDate(str, locale);
 }
 
 /** ISO local datetime: `YYYY-MM-DDTHH:mm` (no TZ, no seconds). */

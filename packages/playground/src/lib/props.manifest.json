@@ -2241,7 +2241,7 @@
           "type": "HourCycle",
           "required": false,
           "default": "'auto'",
-          "description": "Display cycle for the embedded `<TimeField>` + the trigger's time tail.\n\n- `'24'` — `\"HH:mm\"` in the trigger; 24h hour list in the time popover.\n- `'12'` — `\"h:mm AM/PM\"` in the trigger; 12h hour list + AM/PM column.\n- `'auto'` (default) — derives from the active locale via Intl. en-US →\n  `'12'`; ru-RU / de-DE / fr-FR → `'24'`.\n\nOnly meaningful when `granularity='minute'`. Typed input is lenient\nregardless of cycle — both `\"14:30\"` and `\"2:30 PM\"` parse on blur."
+          "description": "Display cycle for the embedded `<TimeField>` + the trigger's time tail.\n\n- `'24'` — `\"HH:mm\"` in the trigger; 24h hour list in the time popover.\n- `'12'` — `\"h:mm AM/PM\"` in the trigger; 12h hour list + AM/PM column.\n- `'auto'` (default) — derives from the active locale via Intl. en-US →\n  `'12'`; ru-RU / de-DE / fr-FR → `'24'`.\n\nOnly meaningful when `granularity='minute'`. Typed input is lenient\nregardless of cycle — `\"14:30\"`, `\"1430\"`, `\"9\"`, `\"2:30 PM\"` and\n`\"230pm\"` all parse on blur, in the trigger text and the time fields alike."
         }
       ]
     },
@@ -2357,7 +2357,7 @@
           "type": "HourCycle",
           "required": false,
           "default": "'auto'",
-          "description": "Display cycle for the two embedded `<TimeField>`s + the trigger's\ntime tails.\n\n- `'24'` — `\"HH:mm\"` in trigger + 24h hour lists in popovers.\n- `'12'` — `\"h:mm AM/PM\"` in trigger + 12h hour lists + AM/PM column.\n- `'auto'` (default) — derives from the active locale via Intl. en-US →\n  `'12'`; ru-RU → `'24'`.\n\nOnly meaningful when `granularity='minute'`. Typed input is lenient\nregardless of cycle — both `\"14:30\"` and `\"2:30 PM\"` parse on blur."
+          "description": "Display cycle for the two embedded `<TimeField>`s + the trigger's\ntime tails.\n\n- `'24'` — `\"HH:mm\"` in trigger + 24h hour lists in popovers.\n- `'12'` — `\"h:mm AM/PM\"` in trigger + 12h hour lists + AM/PM column.\n- `'auto'` (default) — derives from the active locale via Intl. en-US →\n  `'12'`; ru-RU → `'24'`.\n\nOnly meaningful when `granularity='minute'`. Typed input is lenient\nregardless of cycle — `\"14:30\"`, `\"1430\"`, `\"9\"`, `\"2:30 PM\"` and\n`\"230pm\"` all parse on blur, in the trigger text and the time fields alike."
         }
       ]
     },
