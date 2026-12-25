@@ -250,6 +250,26 @@ describe('DatePicker utils', () => {
         new Date(2026, 4, 28, 12, 0, 0, 0),
       );
     });
+    // DS-127: the time tail accepts every shape the TimeField's parseTime does.
+    it.each([
+      ['05/28/2026 1230', 12, 30],
+      ['05/28/2026 930', 9, 30],
+      ['05/28/2026 9', 9, 0],
+      ['05/28/2026 1230pm', 12, 30],
+      ['05/28/2026 230 PM', 14, 30],
+      ['2026-05-28T1430', 14, 30],
+      ['28.05.2026 1230', 12, 30, 'ru-RU'],
+    ])('parses a colon-less time tail (%s)', (raw, h, m, locale = 'en-US') => {
+      expect(parseDateTime(raw, locale)).toEqual(new Date(2026, 4, 28, h, m, 0, 0));
+    });
+    it('a space-separated date is not mistaken for a date + time', () => {
+      expect(parseDateTime('05 28 2026', 'en-US')).toEqual(new Date(2026, 4, 28, 0, 0, 0, 0));
+      expect(parseDateTime('05 28 2026 1230', 'en-US')).toEqual(new Date(2026, 4, 28, 12, 30));
+    });
+    it('rejects an out-of-range colon-less time (2460, 1299, 1330pm)', () => {
+      for (const t of ['2460', '1299', '1330pm'])
+        expect(parseDateTime(`05/28/2026 ${t}`, 'en-US')).toBeNull();
+    });
     it('parses AM/PM with no leading-zero minutes form ("2 PM")', () => {
       expect(parseDateTime('05/28/2026 2 PM', 'en-US')).toEqual(new Date(2026, 4, 28, 14, 0, 0, 0));
     });

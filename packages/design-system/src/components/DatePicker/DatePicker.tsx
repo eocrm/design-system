@@ -117,7 +117,8 @@ export interface DatePickerProps extends Omit<
    *   `'12'`; ru-RU / de-DE / fr-FR → `'24'`.
    *
    * Only meaningful when `granularity='minute'`. Typed input is lenient
-   * regardless of cycle — both `"14:30"` and `"2:30 PM"` parse on blur.
+   * regardless of cycle — `"14:30"`, `"1430"`, `"9"`, `"2:30 PM"` and
+   * `"230pm"` all parse on blur, in the trigger text and the time fields alike.
    */
   hourCycle?: HourCycle;
 }
