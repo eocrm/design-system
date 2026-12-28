@@ -104,5 +104,15 @@
       height: auto !important; // stylelint-disable-line declaration-no-important -- beats the inline height
       overflow: visible !important; // stylelint-disable-line declaration-no-important -- beats the inline overflow
     }
+
+    // field-sizing ignores `rows`, so keep the minRows floor: an empty field on
+    // a printed form is there to be written in.
+    @each $class, $size in ('sizeSm': 'sm', 'sizeMd': 'md', 'sizeLg': 'lg') {
+      $edge: calc(var(--textarea-padding-y-#{$size}) + var(--border-width));
+
+      .#{$class} {
+        min-height: calc(var(--textarea-min-rows, 1) * 1lh + 2 * #{$edge});
+      }
+    }
   }
 }

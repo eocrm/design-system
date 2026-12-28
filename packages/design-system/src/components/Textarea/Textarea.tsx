@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type CSSProperties,
   type TextareaHTMLAttributes,
 } from 'react';
 import clsx from 'clsx';
@@ -247,7 +248,8 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
   const shouldShowCount = showCount ?? maxLength !== undefined;
 
   return (
-    <div className={styles.wrapper}>
+    // The print rule reads the row floor: field-sizing ignores `rows`.
+    <div className={styles.wrapper} style={{ '--textarea-min-rows': minRows } as CSSProperties}>
       <textarea
         ref={setRefs}
         rows={minRows}

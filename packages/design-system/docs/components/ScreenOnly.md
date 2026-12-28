@@ -23,7 +23,7 @@
 - With no box, a `className` or `style` that draws one (padding, background, width) has no effect on it. Style the children instead.
 - `forwardRef` to the rendered element; spreads `HTMLAttributes<HTMLElement>` last.
 
-**When NOT to use:** around `Rail`, `TopBar`, `Toast`, `ChatLauncher` or `AppLayout`'s chrome, which already stay out of print. To hide something on screen too, use a conditional render. For screen-reader-only text, use `VisuallyHidden`. Not between a `ButtonGroup` and its Buttons, whose joined edges need direct children: wrap the whole group. The same goes for a `Cluster stretchWrapped`, which styles its direct children: wrap each child instead of several at once, or the whole Cluster.
+**When NOT to use:** around `Rail`, `TopBar`, `Toast`, `ChatLauncher` or `AppLayout`'s chrome, which already stay out of print. To hide something on screen too, use a conditional render. For screen-reader-only text, use `VisuallyHidden`. Not between a `ButtonGroup` and its Buttons, whose joined edges need direct children: wrap the whole group. The same goes for a `Cluster stretchWrapped`, which styles its direct children: wrap the whole Cluster, not its children.
 
 ```tsx
 <PageHeader>

@@ -100,6 +100,30 @@ test('a Textarea shows all its text on narrower paper', async ({ page }) => {
   expect(hidden).toBeLessThanOrEqual(0);
 });
 
+test('an empty Textarea keeps its minRows on paper', async ({ page }) => {
+  await page.goto('/components/textarea');
+  const heights = () =>
+    page.locator('textarea').evaluateAll((els) =>
+      els.map((el) => {
+        const field = el as HTMLTextAreaElement;
+        return Math.round(field.getBoundingClientRect().height);
+      }),
+    );
+  // Every size and both autoGrow modes. None may print shorter than its empty screen height.
+  await page.locator('textarea:enabled:not([readonly])').evaluateAll((els) =>
+    els.forEach((el) => {
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      set.call(el, '');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }),
+  );
+  const onScreen = await heights();
+  await page.emulateMedia({ media: 'print' });
+  const inPrint = await heights();
+  expect(onScreen.length).toBeGreaterThan(5);
+  inPrint.forEach((height, i) => expect(height).toBeGreaterThanOrEqual(onScreen[i] - 1));
+});
+
 test('an Accordion prints open items unclipped and closed ones as a header', async ({ page }) => {
   await page.goto('/components/accordion');
   const open = page.locator('[class*="_content_"][data-state="open"]').first();
@@ -109,6 +133,9 @@ test('an Accordion prints open items unclipped and closed ones as a header', asy
   await expect(open).toHaveCSS('display', 'block');
   await expect(open.locator('> div')).toHaveCSS('overflow-x', 'visible');
   await expect(closed).toHaveCSS('display', 'none');
+  // With a gap each item is a card with a clip of its own.
+  const card = page.locator('[class*="_accordion_"][data-gap] > [class*="_item_"]').first();
+  await expect(card).toHaveCSS('overflow-x', 'visible');
 });
 
 test('DataTable pins and Sticky are in flow', async ({ page }) => {

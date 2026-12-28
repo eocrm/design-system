@@ -327,6 +327,7 @@
 // (they would cut a wide table), closed items as their header alone.
 @media print {
   .accordion,
+  .accordion[data-gap] .item,
   .inner {
     overflow: visible;
   }
