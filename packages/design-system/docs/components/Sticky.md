@@ -37,6 +37,7 @@ Pins its box to the top of the scroll container while the page scrolls past — 
 
 - Sticky defaults are emitted by the global token entry, so a consumer override loaded after `@eocrm/design-system/styles/tokens.css` wins predictably. Write it on `:root, [data-theme='light'], [data-theme='dark']`, or pass it to `<AppProvider tokens>`, so it also applies inside themed subtrees (see `docs/theming.md`). Override `--sticky-top-topbar` to match custom application chrome.
 - Inside a `<Split>` aside, pair with `align="stretch"` (else the content-height aside track gives nowhere to pin).
+- In print it is plain content: no pin, no `scroll` cap, no `surface` paint.
 - As a `<Split collapseBelow>` aside, it automatically becomes a plain block (no pin, no `scroll` cap/inner scroll) while the Split is stacked — no consumer shim needed. Applies only when the `Sticky` is the `aside` itself.
 
 When NOT to use: arranging children → `<Stack>`/`<Cluster>`; a fixed overlay above content → `position: fixed` chrome (`Popover`/`Modal`/app bar); the split itself → `<Split>`. Note: `position: sticky` breaks if a clipping ancestor (`overflow: hidden/auto`) isn't the intended scroll container.

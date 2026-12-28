@@ -92,3 +92,27 @@
   color: var(--textarea-counter-fg);
   line-height: 1;
 }
+
+// Print (DS-129): paper is narrower than the screen the inline height was
+// measured on, and can't scroll, so let the browser size the field to its text.
+// Without field-sizing the measured height stays: `auto` would fall back to
+// `rows` and cut more. !important beats auto-grow's inline styles.
+@media print {
+  @supports (field-sizing: content) {
+    .textarea {
+      field-sizing: content;
+      height: auto !important; // stylelint-disable-line declaration-no-important -- beats the inline height
+      overflow: visible !important; // stylelint-disable-line declaration-no-important -- beats the inline overflow
+    }
+
+    // field-sizing ignores `rows`, so keep the minRows floor: an empty field on
+    // a printed form is there to be written in.
+    @each $class, $size in ('sizeSm': 'sm', 'sizeMd': 'md', 'sizeLg': 'lg') {
+      $edge: calc(var(--textarea-padding-y-#{$size}) + var(--border-width));
+
+      .#{$class} {
+        min-height: calc(var(--textarea-min-rows, 1) * 1lh + 2 * #{$edge});
+      }
+    }
+  }
+}

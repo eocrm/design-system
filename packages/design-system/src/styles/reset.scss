@@ -76,3 +76,11 @@ button {
   border: none;
   padding: 0;
 }
+
+// Paper is the background. Only visible when the user prints with background
+// graphics on, where the grey app canvas would tint every page (DS-129).
+@media print {
+  body {
+    background: none;
+  }
+}

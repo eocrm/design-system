@@ -10,6 +10,7 @@ import { Split } from '../Split';
 import { FormRow } from '../FormRow';
 import { Masonry } from '../Masonry';
 import { Card } from '../Card';
+import { ScreenOnly } from '../ScreenOnly';
 import { Sticky } from '../Sticky';
 import { List } from '../List';
 import { ScrollArea } from '../ScrollArea';
@@ -195,6 +196,7 @@ describe('useFieldWiring — wire() keeps DS props off DOM nodes (DS-95)', () =>
         FormRow,
         Masonry,
         Card,
+        ScreenOnly,
         Sticky,
         List,
         ScrollArea,

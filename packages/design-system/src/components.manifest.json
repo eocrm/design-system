@@ -959,6 +959,12 @@
     "composes": [],
     "composedBy": []
   },
+  "ScreenOnly": {
+    "tier": "primitive",
+    "cluster": "Layout",
+    "composes": [],
+    "composedBy": []
+  },
   "ScrollArea": {
     "tier": "primitive",
     "cluster": "Layout",

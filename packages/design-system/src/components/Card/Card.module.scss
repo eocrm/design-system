@@ -266,3 +266,11 @@ $meta-hide-below: 48px;
 .listRow:last-child {
   border-bottom: 0;
 }
+
+// Print (DS-129): the corner clip would cut the last columns off a wide table,
+// and hide the overflow the browser needs to see to scale the page down.
+@media print {
+  .card {
+    overflow: visible;
+  }
+}

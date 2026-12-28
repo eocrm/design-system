@@ -55,9 +55,11 @@ const rows: Row[] = [
 
 const getRowId = (r: Row) => r.id;
 
+// Screen rules only: print overrides sit at the end of the file and would win.
 function compiledRule(parent: Root | AtRule, selector: string): Rule | undefined {
   let match: Rule | undefined;
   parent.walkRules((rule) => {
+    if (rule.parent?.type === 'atrule' && (rule.parent as AtRule).params === 'print') return;
     if (rule.selectors.includes(selector)) match = rule;
   });
   return match;

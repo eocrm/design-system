@@ -231,3 +231,10 @@
 .indicatorAccent {
   background: var(--topbar-indicator-bg-accent);
 }
+
+// Left out of print (DS-129): app chrome has no use on paper.
+@media print {
+  .topBar {
+    display: none;
+  }
+}

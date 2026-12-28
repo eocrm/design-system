@@ -63,6 +63,10 @@ const OS_DARK_SELECTOR =
 const subtreeSelector = (theme: 'light' | 'dark') =>
   `:root:root [data-theme='${theme}'], :root:root[data-accent] [data-theme='${theme}']`;
 
+/** One rule inside `@media screen`: print is always light, like the library's own `dark.scss`. */
+const screenOnly = (selector: string, entries: Array<[string, string]>) =>
+  `@media screen {\n  ${selector} {\n${declarations(entries, '    ')}\n  }\n}`;
+
 /**
  * Build the CSS for consumer token overrides, mirroring `dark.scss`'s scopes so
  * the cascade resolves correctly:
@@ -70,6 +74,7 @@ const subtreeSelector = (theme: 'light' | 'dark') =>
  *   win over the generated `data-accent` blocks by specificity, AND re-emitted
  *   into the dark scopes so a single map applies in both themes.
  * - `darkTokens` → layered AFTER `tokens` inside the dark scopes only.
+ * - The dark scopes are screen-only (DS-129): print uses `tokens` alone.
  * - Both are re-emitted for `[data-theme]` subtrees (DS-21), light and dark.
  *
  * Returns `null` when there is nothing to emit, so `<AppProvider>` renders no
@@ -90,9 +95,9 @@ export function buildThemeTokenCss(tokens?: TokenMap, darkTokens?: TokenMap): st
   // layered after so they win.
   const darkScope = [...base, ...dark];
   if (darkScope.length > 0) {
-    blocks.push(`${DARK_SELECTOR} {\n${declarations(darkScope, '  ')}\n}`);
+    blocks.push(screenOnly(DARK_SELECTOR, darkScope));
     blocks.push(
-      `@media (prefers-color-scheme: dark) {\n` +
+      `@media screen and (prefers-color-scheme: dark) {\n` +
         `  ${OS_DARK_SELECTOR} {\n` +
         `${declarations(darkScope, '    ')}\n` +
         `  }\n}`,
@@ -100,11 +105,14 @@ export function buildThemeTokenCss(tokens?: TokenMap, darkTokens?: TokenMap): st
   }
 
   // Subtree twins last, so the root blocks keep their order.
+  // The base one covers dark subtrees too: they print with the light tokens.
   if (base.length > 0) {
-    blocks.push(`${subtreeSelector('light')} {\n${declarations(base, '  ')}\n}`);
+    blocks.push(
+      `${subtreeSelector('light')}, ${subtreeSelector('dark')} {\n${declarations(base, '  ')}\n}`,
+    );
   }
   if (darkScope.length > 0) {
-    blocks.push(`${subtreeSelector('dark')} {\n${declarations(darkScope, '  ')}\n}`);
+    blocks.push(screenOnly(subtreeSelector('dark'), darkScope));
   }
 
   return blocks.join('\n');

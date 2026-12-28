@@ -195,6 +195,46 @@ describe('<Textarea>', () => {
       const heightAfter = textarea.style.height;
       expect(heightAfter).not.toBe(heightBefore);
     });
+
+    it('re-measures when the width changes, and only then (DS-128)', () => {
+      vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+        callback(0);
+        return 0;
+      });
+      let notify = () => {};
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: () => void) {
+            notify = callback;
+          }
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+      let width = 400;
+      const rect = vi
+        .spyOn(HTMLTextAreaElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(() => ({ width }) as DOMRect);
+      try {
+        stubbedScrollHeight = 50;
+        render(<Textarea aria-label="Notes" defaultValue="two lines" />);
+        const textarea = screen.getByRole('textbox');
+        expect(textarea.style.height).toBe('50px');
+
+        stubbedScrollHeight = 80;
+        notify(); // same width: a height-only resize must not measure
+        expect(textarea.style.height).toBe('50px');
+
+        width = 200;
+        notify();
+        expect(textarea.style.height).toBe('80px');
+      } finally {
+        rect.mockRestore();
+        vi.unstubAllGlobals();
+      }
+    });
   });
 
   // ─── Resize handle ─────────────────────────────────────────────────────

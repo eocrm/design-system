@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type CSSProperties,
   type TextareaHTMLAttributes,
 } from 'react';
 import clsx from 'clsx';
@@ -70,7 +71,8 @@ export interface TextareaProps extends Omit<
   maxRows?: number;
 
   /**
-   * When true, height adapts to content between `minRows` and `maxRows`.
+   * When true, height adapts to content between `minRows` and `maxRows`, and
+   * follows the field's width as the text re-wraps.
    * Default: `true`. When false, height locks at `minRows` and a scrollbar
    * appears past it.
    */
@@ -165,9 +167,9 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
     onChange?.(e);
   };
 
-  // Auto-grow: synchronously after render, reset height to auto, then
-  // set to scrollHeight clamped between minRows and maxRows.
-  useLayoutEffect(() => {
+  // Auto-grow: reset height to auto, then set to scrollHeight clamped between
+  // minRows and maxRows.
+  const measure = useCallback(() => {
     const el = textareaRef.current;
     if (!el) return;
 
@@ -194,13 +196,45 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
     const minHeight = lineHeight * minRows + paddingY + borderY;
     const maxHeight = maxRows !== undefined ? lineHeight * maxRows + paddingY + borderY : Infinity;
 
-    const desired = el.scrollHeight + borderY;
-    const target = Math.min(Math.max(desired, minHeight), maxHeight);
-    el.style.height = `${target}px`;
-    el.style.overflowY = desired > maxHeight ? 'auto' : 'hidden';
-    // NOTE: `size` is in the deps array because it changes padding, which
-    // changes paddingY in the math above. Don't remove it.
-  }, [currentValue, autoGrow, minRows, maxRows, size]);
+    const fit = () => {
+      const desired = el.scrollHeight + borderY;
+      const target = Math.min(Math.max(desired, minHeight), maxHeight);
+      el.style.height = `${target}px`;
+      el.style.overflowY = desired > maxHeight ? 'auto' : 'hidden';
+    };
+    fit();
+    // The new height can bring back a scrollbar that 'auto' had removed from an
+    // ancestor (or show the field's own past maxRows), which narrows the field
+    // and re-wraps the text: measure once more at the final width.
+    if (el.scrollHeight > el.clientHeight) fit();
+  }, [autoGrow, minRows, maxRows]);
+
+  // Synchronously after render, whenever the text or the measuring props change.
+  // `size` is in the deps because it changes the padding measured above.
+  useLayoutEffect(measure, [measure, currentValue, size]);
+
+  // A width change re-wraps the text, so the height follows it too (DS-128).
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!autoGrow || !el || typeof ResizeObserver === 'undefined') return;
+    let width = el.getBoundingClientRect().width;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      const next = el.getBoundingClientRect().width;
+      if (next === width) return; // our own height change, or observe()'s first call
+      width = next;
+      // Next frame, not here: resizing the field inside an observer callback raises
+      // "ResizeObserver loop completed with undelivered notifications", also for
+      // an observed ancestor (Masonry, ScrollArea).
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
+    observer.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [autoGrow, measure]);
 
   // Smart autofill default — same heuristic as Input.
   const hasAutocompleteHint =
@@ -214,7 +248,8 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
   const shouldShowCount = showCount ?? maxLength !== undefined;
 
   return (
-    <div className={styles.wrapper}>
+    // The print rule reads the row floor: field-sizing ignores `rows`.
+    <div className={styles.wrapper} style={{ '--textarea-min-rows': minRows } as CSSProperties}>
       <textarea
         ref={setRefs}
         rows={minRows}

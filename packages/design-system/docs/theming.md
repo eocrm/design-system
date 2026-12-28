@@ -75,6 +75,21 @@ Inline this in your app's `<head>` **before** your bundle loads. It applies the 
   - **Component tokens** (`--button-*`, …): write the override as `:root, [data-theme='light'], [data-theme='dark'] { … }` (examples below), or pass it to `<AppProvider tokens>`. The library's component blocks use the zero-specificity `:where(:root [data-theme='light'], :root [data-theme='dark'])`, so yours wins regardless of load order.
   - **Global tokens** (`--color-*`, …): use `<AppProvider tokens / darkTokens>`. The library's subtree blocks for these are theme- and accent-specific, so a hand-written rule would have to out-rank them in every theme and accent.
 
+## Printing
+
+The library prints sensibly with no setup:
+
+- **Always light.** The dark palette applies on screen only, so a page in the dark theme (forced, system, or a `data-theme="dark"` subtree) prints with the light tokens. `<AppProvider darkTokens>` is screen-only too; `tokens` still apply. Put your own dark rules inside `@media screen` for the same result.
+- **Left out of print:** `Rail`, `TopBar`, `Toast`, `ChatLauncher`, and `AppLayout`'s sidebar, top bar and banners. `AppLayout`'s main content prints, without its padding and canvas.
+- **`Table` and `DataTable`:** the header row repeats on every page (Chrome, Edge, Firefox), a row is not split between pages, the footer prints once at the end, and nothing scrolls. A table wider than the sheet is scaled down by the browser up to a limit and cut after that, so give a very wide one a landscape page. A `Card` or open `Accordion` around it stops clipping, so it doesn't cut columns either.
+- **`Accordion`** prints open items in full and closed items as their header alone.
+- **`Textarea`** grows to show all of its text and never prints shorter than `minRows` (browsers with `field-sizing`: Chrome, Edge, recent Safari; elsewhere it keeps its on-screen height and can cut the last lines).
+- **`Sticky`** prints as plain content at its full height.
+
+Wrap anything else that has no use on paper, such as the page's buttons, in [`<ScreenOnly>`](components/ScreenOnly.md).
+
+Browsers drop background colours unless the user turns on "Background graphics", so don't let a fill alone carry meaning on a printed page. A box you made scroll yourself (`ScrollArea`, a `Constrain` with a height, `Card.Body scroll`, an app shell with a fixed height) still prints only its visible part: leave such boxes out of a page meant for print. Paper size and margins are yours to set with `@page`.
+
 ## Theming via component tokens
 
 Every component defines `--<component>-<part>-<state>` CSS custom properties at `:root` (in the shipped CSS), and its styles reference those tokens instead of the global primitives. This lets consumers re-theme one component without affecting others.

@@ -846,6 +846,13 @@ const items: { to: string; name: string; description: string; preview: React.Rea
     preview: SCHEMATICS['Tour'],
   },
   {
+    to: '/components/screen-only',
+    name: 'ScreenOnly',
+    description:
+      'Leaves its children, such as the page buttons, out of print. Adds no box of its own on screen.',
+    preview: SCHEMATICS['ScreenOnly'],
+  },
+  {
     to: '/components/visually-hidden',
     name: 'VisuallyHidden',
     description:

@@ -122,6 +122,7 @@ export type ComponentName =
   | 'Sticky'
   | 'ScrollArea'
   | 'Switch'
+  | 'ScreenOnly'
   | 'Table'
   | 'TableOfContents'
   | 'Tabs'

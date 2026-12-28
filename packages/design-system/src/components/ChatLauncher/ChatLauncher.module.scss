@@ -67,3 +67,10 @@
   padding: var(--chat-launcher-footer-padding);
   border-top: var(--border-width) solid var(--chat-launcher-section-border-color);
 }
+
+// Left out of print (DS-129): a fixed box would repeat on every printed page.
+@media print {
+  .root {
+    display: none;
+  }
+}

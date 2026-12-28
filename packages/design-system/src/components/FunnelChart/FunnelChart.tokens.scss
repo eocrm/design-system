@@ -62,13 +62,16 @@
 
 // Dark ramp: same scopes as the generated dark.scss (forced dark, and OS dark unless forced light),
 // plus a dark subtree (DS-21). The OS block stays root-only; a light subtree gets the base above.
-:root[data-theme='dark'],
-:where(:root [data-theme='dark']) {
-  --funnel-chart-ramp-target: var(--color-fg);
-  --funnel-chart-ramp-max-mix: 65%;
+// Screen only, like dark.scss: print is always light (DS-129).
+@media screen {
+  :root[data-theme='dark'],
+  :where(:root [data-theme='dark']) {
+    --funnel-chart-ramp-target: var(--color-fg);
+    --funnel-chart-ramp-max-mix: 65%;
+  }
 }
 
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --funnel-chart-ramp-target: var(--color-fg);
     --funnel-chart-ramp-max-mix: 65%;

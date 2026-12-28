@@ -520,6 +520,11 @@
     "cluster": "Layout"
   },
   {
+    "name": "ScreenOnly",
+    "summary": "leaves its children out of print",
+    "cluster": "Layout"
+  },
+  {
     "name": "ScrollArea",
     "summary": "height-capped vertical scroll region",
     "cluster": "Layout"
