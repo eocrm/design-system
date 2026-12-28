@@ -322,3 +322,25 @@
     transition: none;
   }
 }
+
+// Print (DS-129): open items at full size without the clips the animation needs
+// (they would cut a wide table), closed items as their header alone.
+@media print {
+  .accordion,
+  .inner {
+    overflow: visible;
+  }
+
+  .inner {
+    transform: none;
+  }
+
+  .content {
+    display: none;
+    contain: none;
+  }
+
+  .content[data-state='open'] {
+    display: block;
+  }
+}

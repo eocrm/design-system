@@ -48,7 +48,8 @@ export interface AppProviderProps {
   /**
    * Token overrides applied ONLY in dark (forced `data-theme="dark"` and system
    * `prefers-color-scheme: dark`), merged over `tokens` — use it to tune a token
-   * for dark surfaces (e.g. a lighter accent). **Memoize this object.**
+   * for dark surfaces (e.g. a lighter accent). Screen only: print is always light and
+   * uses `tokens` alone. **Memoize this object.**
    */
   darkTokens?: TokenMap;
   children: ReactNode;

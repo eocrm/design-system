@@ -78,3 +78,49 @@ test('a Card does not clip a wide table', async ({ page }) => {
   await page.emulateMedia({ media: 'print' });
   await expect(card).toHaveCSS('overflow-x', 'visible');
 });
+
+test('ScreenOnly stays out of print when the consumer sets display', async ({ page }) => {
+  const wrapper = page.locator('div:has(> button)', { hasText: 'Print' }).last();
+  await wrapper.evaluate((el) => void (el.style.display = 'flex'));
+  await expect(wrapper).toHaveCSS('display', 'flex');
+  await page.emulateMedia({ media: 'print' });
+  await expect(wrapper).toHaveCSS('display', 'none');
+});
+
+test('a Textarea shows all its text on narrower paper', async ({ page }) => {
+  await page.goto('/components/textarea');
+  const field = page.locator('textarea').first();
+  await field.fill('Text that needs many more lines on paper. '.repeat(20));
+  await page.emulateMedia({ media: 'print' });
+  const hidden = await field.evaluate((el) => {
+    el.style.width = '240px';
+    // Read before any observer runs: a real print never delivers one.
+    return el.scrollHeight - el.clientHeight;
+  });
+  expect(hidden).toBeLessThanOrEqual(0);
+});
+
+test('an Accordion prints open items unclipped and closed ones as a header', async ({ page }) => {
+  await page.goto('/components/accordion');
+  const open = page.locator('[class*="_content_"][data-state="open"]').first();
+  const closed = page.locator('[class*="_content_"][data-state="closed"]').first();
+  await expect(open).toBeAttached();
+  await page.emulateMedia({ media: 'print' });
+  await expect(open).toHaveCSS('display', 'block');
+  await expect(open.locator('> div')).toHaveCSS('overflow-x', 'visible');
+  await expect(closed).toHaveCSS('display', 'none');
+});
+
+test('DataTable pins and Sticky are in flow', async ({ page }) => {
+  await page.goto('/components/datatable');
+  // Not the first table: the responsive one stacks into cards and unpins itself.
+  const pinned = page.locator('td[class*="_pinnedRight_"]').first();
+  await expect(pinned).toHaveCSS('position', 'sticky');
+  await page.emulateMedia({ media: 'print' });
+  await expect(pinned).toHaveCSS('position', 'relative');
+
+  await page.goto('/components/sticky');
+  const capped = page.locator('[data-sticky][class*="_scroll_"]').first();
+  await expect(capped).toHaveCSS('position', 'relative');
+  await expect(capped).toHaveCSS('max-height', 'none');
+});

@@ -81,7 +81,9 @@ The library prints sensibly with no setup:
 
 - **Always light.** The dark palette applies on screen only, so a page in the dark theme (forced, system, or a `data-theme="dark"` subtree) prints with the light tokens. `<AppProvider darkTokens>` is screen-only too; `tokens` still apply. Put your own dark rules inside `@media screen` for the same result.
 - **Left out of print:** `Rail`, `TopBar`, `Toast`, `ChatLauncher`, and `AppLayout`'s sidebar, top bar and banners. `AppLayout`'s main content prints, without its padding and canvas.
-- **`Table` and `DataTable`:** the header row repeats on every page (Chrome, Edge, Firefox), a row is not split between pages, the footer prints once at the end, and nothing scrolls. A table wider than the sheet is scaled down by the browser up to a limit and cut after that, so give a very wide one a landscape page. A `Card` around it stops clipping, so it doesn't cut columns either.
+- **`Table` and `DataTable`:** the header row repeats on every page (Chrome, Edge, Firefox), a row is not split between pages, the footer prints once at the end, and nothing scrolls. A table wider than the sheet is scaled down by the browser up to a limit and cut after that, so give a very wide one a landscape page. A `Card` or open `Accordion` around it stops clipping, so it doesn't cut columns either.
+- **`Accordion`** prints open items in full and closed items as their header alone.
+- **`Textarea`** grows to show all of its text (browsers with `field-sizing`: Chrome, Edge, recent Safari; elsewhere it keeps its on-screen height and can cut the last lines).
 - **`Sticky`** prints as plain content at its full height.
 
 Wrap anything else that has no use on paper, such as the page's buttons, in [`<ScreenOnly>`](components/ScreenOnly.md).

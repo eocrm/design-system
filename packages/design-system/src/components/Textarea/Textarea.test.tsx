@@ -197,6 +197,10 @@ describe('<Textarea>', () => {
     });
 
     it('re-measures when the width changes, and only then (DS-128)', () => {
+      vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+        callback(0);
+        return 0;
+      });
       let notify = () => {};
       vi.stubGlobal(
         'ResizeObserver',

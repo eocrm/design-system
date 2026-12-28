@@ -33,6 +33,6 @@ describe('<ScreenOnly>', () => {
       readFileSync(resolve(__dirname, 'ScreenOnly.module.scss'), 'utf8'),
     ).css;
     expect(css).toMatch(/^\.root \{\s*display: contents;/m);
-    expect(css).toMatch(/@media print \{\s*\.root \{\s*display: none;/);
+    expect(css).toMatch(/@media print \{\s*\.root \{\s*display: none !important;/);
   });
 });

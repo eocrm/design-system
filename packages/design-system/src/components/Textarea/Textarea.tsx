@@ -195,10 +195,17 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
     const minHeight = lineHeight * minRows + paddingY + borderY;
     const maxHeight = maxRows !== undefined ? lineHeight * maxRows + paddingY + borderY : Infinity;
 
-    const desired = el.scrollHeight + borderY;
-    const target = Math.min(Math.max(desired, minHeight), maxHeight);
-    el.style.height = `${target}px`;
-    el.style.overflowY = desired > maxHeight ? 'auto' : 'hidden';
+    const fit = () => {
+      const desired = el.scrollHeight + borderY;
+      const target = Math.min(Math.max(desired, minHeight), maxHeight);
+      el.style.height = `${target}px`;
+      el.style.overflowY = desired > maxHeight ? 'auto' : 'hidden';
+    };
+    fit();
+    // The new height can bring back a scrollbar that 'auto' had removed from an
+    // ancestor (or show the field's own past maxRows), which narrows the field
+    // and re-wraps the text: measure once more at the final width.
+    if (el.scrollHeight > el.clientHeight) fit();
   }, [autoGrow, minRows, maxRows]);
 
   // Synchronously after render, whenever the text or the measuring props change.
@@ -215,11 +222,11 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
       const next = el.getBoundingClientRect().width;
       if (next === width) return; // our own height change, or observe()'s first call
       width = next;
-      // Setting the height while observed raises "ResizeObserver loop completed
-      // with undelivered notifications", so stop observing until the next frame.
-      observer.unobserve(el);
-      measure();
-      frame = requestAnimationFrame(() => observer.observe(el));
+      // Next frame, not here: resizing the field inside an observer callback raises
+      // "ResizeObserver loop completed with undelivered notifications", also for
+      // an observed ancestor (Masonry, ScrollArea).
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
     });
     observer.observe(el);
     return () => {

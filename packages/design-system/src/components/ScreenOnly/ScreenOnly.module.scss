@@ -6,6 +6,7 @@
 
 @media print {
   .root {
-    display: none;
+    // A consumer className or style that sets `display` must not print the content.
+    display: none !important; // stylelint-disable-line declaration-no-important -- see above
   }
 }

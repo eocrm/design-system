@@ -14,6 +14,7 @@
 
 - **Light in print:** the dark palette is wrapped in `@media screen`, so print falls back to the light tokens with nothing duplicated. Same for `AppProvider`'s dark scopes and FunnelChart's dark ramp.
 - **Table / DataTable:** head repeats, rows stay whole, footer prints once, no scroll wrapper, sticky cells in flow. `Card` stops clipping so a wide table inside it can be scaled to the sheet.
+- **Accordion:** open items unclipped, closed ones as their header. **Textarea:** sized to its text by `field-sizing` where supported, since the inline height was measured at screen width.
 - **Sticky:** in flow, full height, no surface paint.
 - **Hidden:** `Rail`, `TopBar`, and `Toast` / `ChatLauncher` (fixed boxes repeat on every sheet).
 - **AppLayout:** the task says "left out of print"; taken literally that would hide the page itself. Only the sidebar, top bar and banners are hidden; the main content prints without padding or canvas.
