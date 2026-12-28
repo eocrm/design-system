@@ -35,6 +35,7 @@ import { InputDemo } from './pages/components/InputDemo';
 import { LiquidEditorDemo } from './pages/components/LiquidEditorDemo';
 import { KanbanDemo } from './pages/components/KanbanDemo';
 import { KbdDemo } from './pages/components/KbdDemo';
+import { ScreenOnlyDemo } from './pages/components/ScreenOnlyDemo';
 import { VisuallyHiddenDemo } from './pages/components/VisuallyHiddenDemo';
 import { LiveRegionDemo } from './pages/components/LiveRegionDemo';
 import { OtpInputDemo } from './pages/components/OtpInputDemo';
@@ -200,6 +201,7 @@ export default function App() {
             <Route path="/components/liquid-editor" element={<LiquidEditorDemo />} />
             <Route path="/components/kanban" element={<KanbanDemo />} />
             <Route path="/components/kbd" element={<KbdDemo />} />
+            <Route path="/components/screen-only" element={<ScreenOnlyDemo />} />
             <Route path="/components/visually-hidden" element={<VisuallyHiddenDemo />} />
             <Route path="/components/live-region" element={<LiveRegionDemo />} />
             <Route path="/components/pagination" element={<PaginationDemo />} />

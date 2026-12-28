@@ -35,6 +35,7 @@ const CLUSTERS = {
   ScrollArea: 'Layout',
   Page: 'Layout',
   Screen: 'Layout',
+  ScreenOnly: 'Layout',
   PageHeader: 'Layout',
 
   // Forms

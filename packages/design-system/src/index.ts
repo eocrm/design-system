@@ -33,6 +33,9 @@ export type { KbdProps, KbdSize } from './components/Kbd';
 export { VisuallyHidden } from './components/VisuallyHidden';
 export type { VisuallyHiddenProps, VisuallyHiddenAs } from './components/VisuallyHidden';
 
+export { ScreenOnly } from './components/ScreenOnly';
+export type { ScreenOnlyProps, ScreenOnlyAs } from './components/ScreenOnly';
+
 export { LiveRegion } from './components/LiveRegion';
 export type { LiveRegionProps, LiveRegionPoliteness } from './components/LiveRegion';
 export { Highlight } from './components/Highlight';

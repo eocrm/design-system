@@ -58,6 +58,8 @@
 
 - A `<Sticky>` inside the main region must clear the pinned `topBar`: use `<Sticky top="topbar">`, which resolves to the standard top-bar height plus the normal content gap. Override `--sticky-top-topbar` when your chrome uses a custom height or clearance.
 
+- **Print:** only the main content prints, without its padding and canvas. The banners, sidebar and top bar are left out. See [Printing](../theming.md#printing).
+
 #### When NOT to use
 
 - ❌ In-page content layout: use `<Stack>` / `<Cluster>` / `<Grid>`.

@@ -555,3 +555,10 @@
 .flyoutBody .sectionTitle {
   padding: var(--rail-flyout-subsection-title-padding);
 }
+
+// Left out of print (DS-129): navigation has no use on paper.
+@media print {
+  .rail {
+    display: none;
+  }
+}

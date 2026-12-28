@@ -2492,6 +2492,17 @@ export const SCHEMATICS: Record<string, ReactNode> = {
       </Panel>
     </Col>
   ),
+  ScreenOnly: (
+    <Panel w={96} h={64} style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8 }}>
+      <Row gap={4} style={{ justifyContent: 'space-between', width: '100%' }}>
+        <Bar w={32} />
+        <Dashed w={24} h={10} />
+      </Row>
+      <Bar w={76} />
+      <Bar w={76} />
+      <Bar w={60} />
+    </Panel>
+  ),
   VisuallyHidden: (
     <Row gap={10} style={{ alignItems: 'center' }}>
       <Dot solid size={16} />

@@ -38,6 +38,7 @@ Every user-facing string the library renders flows through `I18nProvider` (Engli
 
 - Dark theme: [docs/theming.md](docs/theming.md#dark-theme)
 - Theming via component tokens: [docs/theming.md](docs/theming.md#theming-via-component-tokens)
+- Printing: [docs/theming.md](docs/theming.md#printing)
 - Transient state and screen readers: [docs/transient-state.md](docs/transient-state.md)
 - TypeScript (no types in your editor?): [docs/typescript.md](docs/typescript.md)
 
@@ -186,6 +187,7 @@ Each `<Name>` below is documented in `docs/components/<Name>.md`.
 - `TimeField` — standalone time-of-day input
 - `useMonth` — `useMonth`, `useWeek`, `useDay`, `useAgenda` (optional `timeZone`; exported date-math helpers are browser-zone only)
 - `useBelowBreakpoint` — viewport breakpoint hook
+- `ScreenOnly` — leaves its children out of print (buttons on a printed page)
 - `VisuallyHidden` — content for assistive tech only
 - `LiveRegion` — announcement region for consumer-level outcomes
 

@@ -57,6 +57,7 @@ const CLUSTERS: Record<string, string> = {
   ScrollArea: 'Layout',
   Page: 'Layout',
   Screen: 'Layout',
+  ScreenOnly: 'Layout',
   PageHeader: 'Layout',
 
   // Forms

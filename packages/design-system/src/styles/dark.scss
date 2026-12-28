@@ -1,4 +1,11 @@
-// Package export subpaths include the extension; omitting it makes Sass
-// resolve the unexported "./styles/_dark" partial instead.
-// stylelint-disable-next-line scss/load-partial-extension
-@forward '@eocrm/design-tokens/styles/dark.scss';
+@use 'sass:meta';
+
+// Screen only: paper is white, so print keeps the light tokens whatever the
+// theme is (DS-129). Component- and app-level dark rules must be screen-only too
+// (FunnelChart.tokens.scss, app/themeTokens.ts).
+@media screen {
+  // The extension is part of the package's export subpath; without it Sass looks
+  // for an unexported "./styles/_dark" partial.
+  // stylelint-disable-next-line scss/load-partial-extension
+  @include meta.load-css('@eocrm/design-tokens/styles/dark.scss');
+}

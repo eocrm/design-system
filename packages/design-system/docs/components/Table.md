@@ -168,6 +168,8 @@
 </Table>
 ```
 
+**Printing:** the header repeats on every page, rows are not split between pages, `Table.Footer` prints once at the end, and the scroll wrapper stops scrolling. See [Printing](../theming.md#printing).
+
 **Sizing:** the `<table>` is `min-width: 100%` (not `width: 100%`), so it fills the wrap for narrow content but grows past it when cell content or explicit `<col>` widths sum wider; the default `scroll` wrapper then scrolls horizontally.
 
 **When NOT to use**

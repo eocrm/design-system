@@ -11,9 +11,9 @@ describe('buildThemeTokenCss', () => {
     const css = buildThemeTokenCss({ '--color-accent': '#7c3aed' })!;
     expect(css).toContain(':root, :root:root[data-accent] {\n  --color-accent: #7c3aed;\n}');
     expect(css).toContain(
-      ":root[data-theme='dark'], :root:root[data-accent][data-theme='dark'] {\n  --color-accent: #7c3aed;\n}",
+      "@media screen {\n  :root[data-theme='dark'], :root:root[data-accent][data-theme='dark'] {\n    --color-accent: #7c3aed;\n  }\n}",
     );
-    expect(css).toContain('@media (prefers-color-scheme: dark) {');
+    expect(css).toContain('@media screen and (prefers-color-scheme: dark) {');
     expect(css).toContain(
       "  :root:not([data-theme='light']), :root:root[data-accent]:not([data-theme='light']) {\n    --color-accent: #7c3aed;\n  }",
     );
@@ -86,7 +86,7 @@ describe('buildThemeTokenCss', () => {
       ':root, :root:root[data-accent]',
       ":root[data-theme='dark'], :root:root[data-accent][data-theme='dark']",
       ":root:not([data-theme='light']), :root:root[data-accent]:not([data-theme='light'])",
-      ":root:root [data-theme='light'], :root:root[data-accent] [data-theme='light']",
+      ":root:root [data-theme='light'], :root:root[data-accent] [data-theme='light'], :root:root [data-theme='dark'], :root:root[data-accent] [data-theme='dark']",
       ":root:root [data-theme='dark'], :root:root[data-accent] [data-theme='dark']",
     ]);
     // accent blocks: light (0,2,0), dark (0,3,0)
@@ -105,21 +105,28 @@ describe('buildThemeTokenCss', () => {
   // which would hide a root-level override inherited from <html>.
   it('re-emits overrides on data-theme subtrees, out-specifying the library subtree blocks', () => {
     const css = buildThemeTokenCss({ '--a': '1' }, { '--a': '2' })!;
-    const block = (selector: string) => css.slice(css.indexOf(`${selector} {`)).split('}')[0];
-    const lightSubtree =
-      ":root:root [data-theme='light'], :root:root[data-accent] [data-theme='light']";
     const darkSubtree =
       ":root:root [data-theme='dark'], :root:root[data-accent] [data-theme='dark']";
-    expect(block(lightSubtree)).toContain('--a: 1;');
-    expect(block(lightSubtree)).not.toContain('--a: 2;');
+    // The base block covers dark subtrees as well: it is all they get in print (DS-129).
+    const bothSubtrees = `:root:root [data-theme='light'], :root:root[data-accent] [data-theme='light'], ${darkSubtree}`;
+    const block = (selector: string) => css.slice(css.indexOf(`\n${selector} {`)).split('}')[0];
+    expect(block(bothSubtrees)).toContain('--a: 1;');
+    expect(block(bothSubtrees)).not.toContain('--a: 2;');
     // tokens first, darkTokens after, so darkTokens win inside dark subtrees too.
-    expect(block(darkSubtree)).toMatch(/--a: 1;\n\s*--a: 2;/);
+    expect(block(`@media screen {\n  ${darkSubtree}`)).toMatch(/--a: 1;\n\s*--a: 2;/);
     expect(specificity(":root:root [data-theme='dark']")).toBeGreaterThan(
       specificity(":root [data-theme='dark']"),
     );
     expect(specificity(":root:root[data-accent] [data-theme='dark']")).toBeGreaterThan(
       specificity(":root[data-accent='x'] [data-theme='dark']"),
     );
+  });
+
+  it('keeps every dark-only value out of print (DS-129)', () => {
+    const css = buildThemeTokenCss({ '--a': '1' }, { '--a': '2' })!;
+    const printable = css.replace(/@media screen[^{]*\{[\s\S]*?\n\}/g, '');
+    expect(printable).toContain('--a: 1;');
+    expect(printable).not.toContain('--a: 2;');
   });
 
   it('darkTokens with an accent set still beat tokens in dark', () => {

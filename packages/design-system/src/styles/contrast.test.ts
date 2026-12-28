@@ -549,7 +549,7 @@ describe.each(THEMED_ACCENTS)(
     // Theme blocks first: tokenValue() takes the first declaration in scope.
     const scope = [
       ...(theme === 'dark'
-        ? [body(funnel, ":root[data-theme='dark'],\n:where(:root [data-theme='dark'])")]
+        ? [body(funnel, ":root[data-theme='dark'],\n  :where(:root [data-theme='dark'])")]
         : []),
       // Component token blocks carry a DS-21 subtree twin.
       body(funnel, ":root,\n:where(:root [data-theme='light'], :root [data-theme='dark'])"),

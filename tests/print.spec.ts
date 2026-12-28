@@ -1,0 +1,80 @@
+import { test, expect, type Page } from '@playwright/test';
+
+/** DS-129: what a page looks like in print. jsdom has no print media. */
+
+const cssOf = (page: Page, selector: string, property: string) =>
+  page
+    .locator(selector)
+    .first()
+    .evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property);
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/components/screen-only');
+  await expect(page.getByRole('table', { name: 'Cutting list' })).toBeVisible();
+});
+
+test('the shell and ScreenOnly content are left out, the content stays', async ({ page }) => {
+  const button = page.getByRole('button', { name: 'Print', exact: true });
+  await expect(button).toBeVisible();
+  await expect(page.getByRole('banner')).toBeVisible();
+
+  await page.emulateMedia({ media: 'print' });
+  await expect(button).toBeHidden();
+  await expect(page.getByRole('banner')).toBeHidden();
+  await expect(page.getByRole('navigation').first()).toBeHidden();
+  await expect(page.getByRole('table', { name: 'Cutting list' })).toBeVisible();
+});
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`dark themes print with the light tokens (OS ${colorScheme})`, async ({ page }) => {
+    const read = () =>
+      page.evaluate(() => {
+        const subtree = document.createElement('div');
+        subtree.dataset.theme = 'dark';
+        document.body.append(subtree);
+        const tokens = [
+          '--color-fg',
+          '--color-bg',
+          '--color-border',
+          '--funnel-chart-ramp-max-mix',
+        ];
+        const values = [document.documentElement, subtree].map((el) =>
+          tokens.map((name) => getComputedStyle(el).getPropertyValue(name)),
+        );
+        subtree.remove();
+        return values;
+      });
+    const theme = (value: string) =>
+      page.evaluate((v) => void (document.documentElement.dataset.theme = v), value);
+
+    await page.emulateMedia({ media: 'screen', colorScheme });
+    await theme('light');
+    const [light] = await read();
+    await theme('dark');
+    const [dark] = await read();
+    expect(dark).not.toEqual(light);
+
+    await page.emulateMedia({ media: 'print', colorScheme });
+    expect(await read()).toEqual([light, light]);
+    await theme('system'); // any other value follows the OS
+    expect(await read()).toEqual([light, light]);
+  });
+}
+
+test('a table repeats its head, keeps rows whole and does not scroll', async ({ page }) => {
+  await page.emulateMedia({ media: 'print' });
+  const table = 'table[aria-label="Cutting list"]';
+  expect(await cssOf(page, `${table} thead`, 'display')).toBe('table-header-group');
+  expect(await cssOf(page, `${table} tfoot`, 'display')).toBe('table-row-group');
+  expect(await cssOf(page, `${table} tbody tr`, 'break-inside')).toBe('avoid');
+  expect(await cssOf(page, `${table} th`, 'position')).toBe('relative');
+  expect(await cssOf(page, `div:has(> ${table})`, 'overflow-x')).toBe('visible');
+});
+
+test('a Card does not clip a wide table', async ({ page }) => {
+  await page.goto('/components/card');
+  const card = page.locator('[class*="_card_"]').first();
+  await expect(card).toHaveCSS('overflow-x', 'hidden');
+  await page.emulateMedia({ media: 'print' });
+  await expect(card).toHaveCSS('overflow-x', 'visible');
+});

@@ -128,3 +128,29 @@
   flex: 1 1 auto;
   min-height: 0;
 }
+
+// Print (DS-129): the page is the main content alone, on paper. Block instead of
+// flex because browsers break block flow across pages most reliably.
+@media print {
+  .root {
+    display: block;
+    min-height: 0;
+  }
+
+  .row,
+  .body {
+    display: block;
+  }
+
+  .banner,
+  .contextBanner,
+  .sidebar,
+  .topBar {
+    display: none;
+  }
+
+  .main {
+    padding: 0;
+    background: none;
+  }
+}

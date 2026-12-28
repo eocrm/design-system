@@ -6590,6 +6590,17 @@
         }
       ]
     },
+    "ScreenOnly": {
+      "props": [
+        {
+          "name": "as",
+          "type": "ScreenOnlyAs",
+          "required": false,
+          "default": "div",
+          "description": "Element to render. `'div'` around buttons, toolbars and other blocks.\n`'span'` inside text, where a `<div>` is invalid HTML (within a `<Text>`\nparagraph)."
+        }
+      ]
+    },
     "ScrollArea": {
       "props": [
         {
@@ -7836,7 +7847,7 @@
           "type": "boolean",
           "required": false,
           "default": "",
-          "description": "When true, height adapts to content between `minRows` and `maxRows`.\nDefault: `true`. When false, height locks at `minRows` and a scrollbar\nappears past it."
+          "description": "When true, height adapts to content between `minRows` and `maxRows`, and\nfollows the field's width as the text re-wraps.\nDefault: `true`. When false, height locks at `minRows` and a scrollbar\nappears past it."
         },
         {
           "name": "resize",
@@ -8440,6 +8451,7 @@
     "KanbanStatusChangeEvent": "{ cardId: string | number; from: { columnId: string | number; index: number; statusId?: string | number; }; to: { columnId: string | number; statusId: string | number; } }",
     "KbdSize": "\"sm\" | \"md\"",
     "VisuallyHiddenAs": "\"div\" | \"span\"",
+    "ScreenOnlyAs": "\"div\" | \"span\"",
     "LiveRegionPoliteness": "\"polite\" | \"assertive\"",
     "CardPadding": "\"sm\" | \"md\" | \"lg\" | \"none\"",
     "CardTone": "\"info\" | \"success\" | \"warning\" | \"danger\" | \"accent\"",

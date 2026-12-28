@@ -330,3 +330,33 @@
   text-overflow: ellipsis;
 }
 // stylelint-enable property-disallowed-list
+
+// ─── Print (DS-129) ────────────────────────────────────────────────────────
+
+@media print {
+  // Paper can't scroll: let the browser fit the table instead of cutting columns.
+  .scrollWrap {
+    overflow: visible;
+  }
+
+  // Repeats on every page. The UA default display, restated for consumers who
+  // reset it; break-inside is what lets the browser repeat the group.
+  .thead {
+    display: table-header-group;
+    break-inside: avoid;
+  }
+
+  // A footer holds totals: print it once at the end, not on every page.
+  .tfoot {
+    display: table-row-group;
+  }
+
+  .tr {
+    break-inside: avoid;
+  }
+
+  .stickyHeader .thead .th {
+    position: relative;
+    top: auto;
+  }
+}

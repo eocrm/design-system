@@ -509,3 +509,19 @@
 .srStatus {
   @include visually-hidden;
 }
+
+// ─── Print (DS-129) ────────────────────────────────────────────────────────
+
+@media print {
+  .responsiveScrollWrap {
+    overflow: visible;
+  }
+
+  // Pinned cells and auto cells are sticky by inline style, hence !important.
+  // On paper a right pin would sit on top of its neighbours. `relative`, not
+  // `static`, keeps the cell the containing block of its own parts.
+  .root :is(th, td) {
+    position: relative !important;
+    inset: auto !important;
+  }
+}

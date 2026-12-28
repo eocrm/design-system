@@ -305,3 +305,10 @@
     transform: rotate(360deg);
   }
 }
+
+// Left out of print (DS-129): a fixed box would repeat on every printed page.
+@media print {
+  .stack {
+    display: none;
+  }
+}

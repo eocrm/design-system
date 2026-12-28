@@ -1,0 +1,11 @@
+// No box on screen, so the children stay direct layout items of whatever
+// wraps them (a Cluster's gap and wrapping still apply to each one).
+.root {
+  display: contents;
+}
+
+@media print {
+  .root {
+    display: none;
+  }
+}

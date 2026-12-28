@@ -70,7 +70,8 @@ export interface TextareaProps extends Omit<
   maxRows?: number;
 
   /**
-   * When true, height adapts to content between `minRows` and `maxRows`.
+   * When true, height adapts to content between `minRows` and `maxRows`, and
+   * follows the field's width as the text re-wraps.
    * Default: `true`. When false, height locks at `minRows` and a scrollbar
    * appears past it.
    */
@@ -165,9 +166,9 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
     onChange?.(e);
   };
 
-  // Auto-grow: synchronously after render, reset height to auto, then
-  // set to scrollHeight clamped between minRows and maxRows.
-  useLayoutEffect(() => {
+  // Auto-grow: reset height to auto, then set to scrollHeight clamped between
+  // minRows and maxRows.
+  const measure = useCallback(() => {
     const el = textareaRef.current;
     if (!el) return;
 
@@ -198,9 +199,34 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
     const target = Math.min(Math.max(desired, minHeight), maxHeight);
     el.style.height = `${target}px`;
     el.style.overflowY = desired > maxHeight ? 'auto' : 'hidden';
-    // NOTE: `size` is in the deps array because it changes padding, which
-    // changes paddingY in the math above. Don't remove it.
-  }, [currentValue, autoGrow, minRows, maxRows, size]);
+  }, [autoGrow, minRows, maxRows]);
+
+  // Synchronously after render, whenever the text or the measuring props change.
+  // `size` is in the deps because it changes the padding measured above.
+  useLayoutEffect(measure, [measure, currentValue, size]);
+
+  // A width change re-wraps the text, so the height follows it too (DS-128).
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!autoGrow || !el || typeof ResizeObserver === 'undefined') return;
+    let width = el.getBoundingClientRect().width;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      const next = el.getBoundingClientRect().width;
+      if (next === width) return; // our own height change, or observe()'s first call
+      width = next;
+      // Setting the height while observed raises "ResizeObserver loop completed
+      // with undelivered notifications", so stop observing until the next frame.
+      observer.unobserve(el);
+      measure();
+      frame = requestAnimationFrame(() => observer.observe(el));
+    });
+    observer.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [autoGrow, measure]);
 
   // Smart autofill default — same heuristic as Input.
   const hasAutocompleteHint =
