@@ -82,7 +82,7 @@ function WidthFormula() {
 - **Refs and props:** `ref` and native attributes (`id`, `name`, `placeholder`, `maxLength`, `readOnly`, `disabled`, `aria-*`) go to the `<textarea>`; `className` and `style` go to the root.
 - **Spans may be late.** `tokens` and `errors` can be computed behind the typing: offsets past the end are clamped and no text is lost.
 - **Line breaks:** without `multiline`, Enter adds none and does not submit a form, and pasted ones become spaces. A stored value that has them is shown as it is.
-- **In a table** the column would follow the text under the default `layout="auto"`. Use `<Table layout="fixed">`, so that columns keep still while the user types.
+- **In a table** a long formula wraps instead of widening its column, in both `Table` layouts, as in `Textarea`.
 
 #### Suggestions
 

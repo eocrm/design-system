@@ -182,6 +182,7 @@ export const CodeInput = forwardRef<HTMLTextAreaElement, CodeInputProps>(functio
         autoComplete="off"
         autoCapitalize="none"
         autoCorrect="off"
+        rows={1} // the layer sets the height
         // {...props} after the defaults above, so the consumer can change them,
         // and before the rest, so the combobox and error wiring wins.
         {...props}

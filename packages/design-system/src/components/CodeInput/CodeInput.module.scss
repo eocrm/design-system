@@ -1,10 +1,13 @@
 @use '../../styles/mixins' as *;
 @use './CodeInput.tokens';
 
-// The coloured text is in flow and sets the height; the textarea lies over it
-// with transparent text. No height is measured in JS.
+// The coloured text and the textarea, whose own text is transparent, share one
+// grid cell: the layer sets the height and the textarea the preferred width.
+// Nothing is measured in JS.
 .root {
-  position: relative; // anchors .textarea
+  position: relative; // anchors the visually hidden messages
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   border-radius: var(--code-input-radius);
   background: var(--code-input-bg);
@@ -19,6 +22,7 @@
 // resets most of it on a textarea only, and a table cell may set it on the
 // layer, so nothing here may be left to inheritance.
 .box {
+  grid-area: 1 / 1; // inside .root's own grid
   display: block;
   width: 100%;
   border: var(--border-width) solid transparent;
@@ -44,6 +48,8 @@
 }
 
 .layer {
+  // Its text must not widen an auto-layout table column: only the textarea counts, as in Textarea.
+  contain: inline-size;
   color: var(--code-input-fg);
 }
 
@@ -59,9 +65,8 @@
 }
 
 .textarea {
-  // Over the layer, exactly its size.
-  position: absolute;
-  inset: 0;
+  // Painted over the layer, exactly its size.
+  position: relative;
   height: 100%;
   overflow: hidden;
   resize: none;
