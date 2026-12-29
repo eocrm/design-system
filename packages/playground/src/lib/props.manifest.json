@@ -1408,7 +1408,7 @@
         },
         {
           "name": "size",
-          "type": "\"sm\" | \"md\" | \"lg\"",
+          "type": "CodeInputSize",
           "required": false,
           "default": "",
           "description": "Height of one line and type scale, the same as `<Input>`'s. Default `'md'`.\n- `'sm'` — 24px; dense tables.\n- `'md'` — 32px; forms.\n- `'lg'` — 40px."
@@ -8633,6 +8633,7 @@
     "PaginationSize": "\"sm\" | \"md\" | \"lg\"",
     "TextareaSize": "\"sm\" | \"md\" | \"lg\"",
     "TextareaResize": "\"none\" | \"both\" | \"vertical\"",
+    "CodeInputSize": "\"sm\" | \"md\" | \"lg\"",
     "CodeInputToken": "{ start: number; end: number; kind: \"number\" | \"function\" | \"name\" | \"operator\" | \"text\" | \"keyword\" | \"unknown\" }",
     "CodeInputError": "{ start: number; end: number; message?: string }",
     "CodeInputSuggest": "(value: string, caret: number, context: { explicit: boolean; }) => CodeInputSuggestions | null",

@@ -98,6 +98,8 @@ export function SuggestionMenu({
       aria-label={label}
       className={clsx(styles.menu, className)}
       style={floatingStyles}
+      // A press on a group heading or the padding must not blur the field, which would close the list.
+      onMouseDown={(e) => e.preventDefault()}
     >
       {items.map((item, idx) => {
         const showGroup = showGroupAt[idx];
@@ -114,11 +116,7 @@ export function SuggestionMenu({
               role="option"
               aria-selected={idx === activeIndex}
               className={clsx(styles.menuItem, idx === activeIndex && styles.menuItemActive)}
-              // Use onMouseDown (not onClick) so the field doesn't blur first.
-              onMouseDown={(e) => {
-                e.preventDefault();
-                onSelect(idx);
-              }}
+              onMouseDown={() => onSelect(idx)}
             >
               <span className={styles.menuItemMain}>
                 <span>{item.label}</span>

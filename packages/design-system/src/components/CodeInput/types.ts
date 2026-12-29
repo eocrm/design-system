@@ -23,7 +23,7 @@ export interface CodeInputToken {
   kind: CodeInputTokenKind;
 }
 
-/** One marked error. The span may be late or empty: it is clamped to the text, and an empty one marks one character. */
+/** One marked error. The span may be late or empty: an end past the text is clamped, a span wholly past it is not drawn, and an empty one marks one character. */
 export interface CodeInputError {
   /** Offset of the first character. */
   start: number;
@@ -68,6 +68,9 @@ export type CodeInputSuggest = (
   context: { explicit: boolean },
 ) => CodeInputSuggestions | null;
 
+/** Height of one line and type scale; pairs with `InputSize`. */
+export type CodeInputSize = 'sm' | 'md' | 'lg';
+
 export interface CodeInputProps extends Omit<
   TextareaHTMLAttributes<HTMLTextAreaElement>,
   'value' | 'defaultValue' | 'onChange' | 'rows' | 'cols' | 'wrap'
@@ -88,7 +91,7 @@ export interface CodeInputProps extends Omit<
    * - `'md'` — 32px; forms.
    * - `'lg'` — 40px.
    */
-  size?: 'sm' | 'md' | 'lg';
+  size?: CodeInputSize;
   /** Allow line breaks: Enter adds one and pasted ones stay. Default `false`: Enter does nothing and pasted line breaks become spaces. */
   multiline?: boolean;
   /** Error visual (red border and focus ring) and `aria-invalid`, for an error that has no place in the text. Default `false`. */

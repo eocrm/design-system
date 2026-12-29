@@ -1,6 +1,7 @@
 export { CodeInput } from './CodeInput';
 export type {
   CodeInputProps,
+  CodeInputSize,
   CodeInputToken,
   CodeInputTokenKind,
   CodeInputError,

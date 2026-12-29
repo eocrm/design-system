@@ -54,6 +54,13 @@ describe('SuggestionMenu', () => {
     expect(onSelect).toHaveBeenCalledWith(2);
   });
 
+  it('keeps the field focused when a group heading is pressed', () => {
+    const onSelect = vi.fn();
+    renderMenu({ onSelect });
+    expect(fireEvent.mouseDown(screen.getByText('Deal'))).toBe(false);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it('renders description and tags', () => {
     renderMenu();
     expect(screen.getByText('First name')).toBeInTheDocument();

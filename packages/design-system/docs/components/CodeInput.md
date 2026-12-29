@@ -80,8 +80,8 @@ function WidthFormula() {
 <!-- props:end -->
 
 - **Refs and props:** `ref` and native attributes (`id`, `name`, `placeholder`, `maxLength`, `readOnly`, `disabled`, `aria-*`) go to the `<textarea>`; `className` and `style` go to the root.
-- **Spans may be late.** `tokens` and `errors` can be computed behind the typing: offsets past the end are clamped and no text is lost.
-- **Line breaks:** without `multiline`, Enter adds none and does not submit a form, and pasted ones become spaces. A stored value that has them is shown as it is.
+- **Spans may be late.** `tokens` and `errors` can be computed behind the typing: an end past the text is clamped, a span wholly past it is not drawn, and no text is lost.
+- **Line breaks:** without `multiline`, Enter adds none and does not submit a form, and pasted ones become spaces (text dropped with the mouse keeps them). A stored value that has them is shown as it is.
 - **In a table** a long formula wraps instead of widening its column, in both `Table` layouts, as in `Textarea`.
 
 #### Suggestions
@@ -91,7 +91,7 @@ function WidthFormula() {
 **`explicit`** is `true` when the user asked for the list with Ctrl+Space or Alt+ArrowDown, and `false` while typing. Use it to return every name for an explicit request at an empty spot, and `null` after a typed space or digit.
 
 - ArrowUp / ArrowDown move, Enter or Tab accepts, Escape closes. Tab leaves the field when the option is already typed in full; Shift+Tab always leaves.
-- The list opens on typed text only, never on focus, paste or undo. Moving the caret, leaving the field or a new `value` from outside closes it.
+- The list opens on typed text or on request, never on focus, paste or undo. Moving the caret, leaving the field or a new `value` from outside closes it.
 - An option that would make the text longer than `maxLength` is not offered.
 - Undo takes back an accepted option.
 

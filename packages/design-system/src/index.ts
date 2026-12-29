@@ -530,6 +530,7 @@ export type { TextareaProps, TextareaSize, TextareaResize } from './components/T
 export { CodeInput } from './components/CodeInput';
 export type {
   CodeInputProps,
+  CodeInputSize,
   CodeInputToken,
   CodeInputTokenKind,
   CodeInputError,
