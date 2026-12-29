@@ -2,7 +2,7 @@
 // Presentational: the editor owns all state and passes the current href + the
 // selection rect; this renders the URL form and positions it at the rect via a
 // Floating UI virtual element (the same portal+virtual-anchor pattern as
-// LiquidEditor's AutocompleteMenu, so it escapes the editor's overflow and any
+// _internal/SuggestionMenu, so it escapes the editor's overflow and any
 // Drawer/Modal ancestor). Enter applies, Esc / click-outside cancels.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { overlayStack, useFloatingSurface } from '../_internal/overlay';
