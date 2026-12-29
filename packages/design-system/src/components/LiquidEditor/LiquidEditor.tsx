@@ -22,7 +22,7 @@ import {
   type LiquidTagSnippetId,
 } from './liquidTags';
 import { HighlightLayer } from './HighlightLayer';
-import { AutocompleteMenu } from './AutocompleteMenu';
+import { SuggestionMenu, suggestionOptionId } from '../_internal/SuggestionMenu';
 import { InsertVariableMenu } from './InsertVariableMenu';
 import { InsertTagMenu } from './InsertTagMenu';
 import { PreviewPane } from './PreviewPane';
@@ -139,6 +139,12 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
     });
 
     const [anchorRect, setAnchorRect] = useState({ top: 0, left: 0, height: 0, width: 0 });
+
+    // The caret rect as a Floating UI virtual element.
+    const caretReference = useMemo(() => {
+      const { top, left, width, height } = anchorRect;
+      return { getBoundingClientRect: () => new DOMRect(left, top, width, height) };
+    }, [anchorRect]);
 
     // #304: the known variable whose reference the caret sits on (exact
     // dotted-path match only) — drives the footer description line.
@@ -328,7 +334,7 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
       [ac.open, move, acceptActive, close, dismissAt],
     );
 
-    const activeOptionId = ac.open ? `${listboxId}-opt-${ac.activeIndex}` : undefined;
+    const activeOptionId = ac.open ? suggestionOptionId(listboxId, ac.activeIndex) : undefined;
     const hasPreview = preview !== undefined || previewStatus !== 'idle';
     // Error/warning first; the neutral caret description (info tone) only when
     // there's nothing to warn about.
@@ -459,12 +465,22 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
           </>
         )}
         {ac.open ? (
-          <AutocompleteMenu
-            items={ac.items}
+          <SuggestionMenu
+            items={ac.items.map((item) => ({
+              label: item.label,
+              description: item.description,
+              group: item.group,
+              tags: [
+                ...(item.collection ? [t('liquidEditor.collectionTag')] : []),
+                ...(item.type ? [item.type] : []),
+              ],
+            }))}
             activeIndex={ac.activeIndex}
-            anchorRect={anchorRect}
+            reference={caretReference}
             listboxId={listboxId}
-            onSelect={(_item, index) => acceptActive(index)}
+            label={t('liquidEditor.suggestions')}
+            className={styles.menu}
+            onSelect={acceptActive}
           />
         ) : null}
       </div>

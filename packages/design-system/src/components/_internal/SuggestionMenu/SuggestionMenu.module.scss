@@ -1,0 +1,77 @@
+// The caret-anchored suggestion list shared by LiquidEditor and CodeInput. A
+// host re-points the --suggestion-menu-* hooks through `className`; the
+// fallbacks are the defaults. The list is portaled to <body>, so it sits on the
+// overlay-floating layer to clear a hosting Drawer/Modal (#171).
+.menu {
+  z-index: var(--suggestion-menu-z, var(--z-overlay-floating));
+  min-width: var(--suggestion-menu-min-width, var(--size-dropdown-min-width));
+  max-height: var(--suggestion-menu-max-height, 200px);
+  overflow-y: auto;
+  background: var(--color-bg);
+  border: var(--border-width) solid var(--suggestion-menu-border, var(--color-border));
+  border-radius: var(--radius-md);
+  box-shadow: var(--suggestion-menu-shadow, var(--shadow-lg));
+  padding: var(--space-1) 0;
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+}
+
+.menuGroupLabel {
+  padding: var(--space-1) var(--space-2) 0;
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: var(--letter-spacing-caps);
+  color: var(--color-fg-subtle);
+}
+
+.menuItem {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  cursor: pointer;
+  color: var(--color-fg);
+}
+
+.menuItemActive {
+  background: var(--suggestion-menu-active-bg, var(--color-accent-bg-subtle));
+}
+
+.menuItemType {
+  color: var(--color-fg-subtle);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-xs);
+}
+
+.menuItemMain {
+  display: flex;
+  flex-direction: column;
+}
+
+// #511/#522: clears AA on both the menu background and the active row's tint.
+// Text at --font-size-xs is 11px, so 4.5:1 applies.
+// @contrast --color-fg-muted on --color-accent-bg-subtle = 4.62:1 light
+// @contrast --color-fg-muted on --color-accent-bg-subtle = 4.72:1 dark
+.menuItemDesc {
+  color: var(--color-fg-muted);
+  font-size: var(--font-size-xs);
+}
+
+// .menuItemType's only tinted surface is .menuItemActive's background,
+// --suggestion-menu-active-bg: --color-accent-bg-subtle by default but a
+// themeable surface a host can re-point. --color-fg-muted missed AA on that
+// tint in light at 4.41 after #511; #522 fixed it at the primitive rather than
+// here, so this rule is unchanged and only its annotations moved. The base
+// rule above stays --color-fg-subtle on the menu's certified default
+// --color-bg.
+// @contrast --color-fg-muted on --color-accent-bg-subtle = 4.62:1 light
+// @contrast --color-fg-muted on --color-accent-bg-subtle = 4.72:1 dark
+.menuItemActive .menuItemType {
+  color: var(--color-fg-muted);
+}
+
+.menuItemTags {
+  display: inline-flex;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}

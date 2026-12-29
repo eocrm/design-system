@@ -1,59 +1,68 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { useFloatingSurface } from '../_internal/overlay';
+import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useFloating, autoUpdate, flip, shift, offset } from '@floating-ui/react-dom';
+import {
+  useFloating,
+  autoUpdate,
+  flip,
+  shift,
+  offset,
+  type VirtualElement,
+} from '@floating-ui/react-dom';
 import clsx from 'clsx';
-import type { AutocompleteItem } from './useLiquidAutocomplete';
-import { useTranslation } from '../../i18n';
-import styles from './LiquidEditor.module.scss';
+import { useFloatingSurface } from '../overlay';
+import styles from './SuggestionMenu.module.scss';
 
-export interface AutocompleteMenuProps {
+export interface SuggestionMenuItem {
+  /** Primary text of the option. */
+  label: string;
+  /** Muted second line. */
+  description?: string;
+  /** Section heading, shown once per run of items with the same value. */
+  group?: string;
+  /** Short monospace markers at the end of the row. */
+  tags?: readonly string[];
+}
+
+export interface SuggestionMenuProps {
   /** Suggestions to render. */
-  items: AutocompleteItem[];
-  /** Index of the highlighted suggestion (driven by the textarea's keyboard handling). */
+  items: readonly SuggestionMenuItem[];
+  /** Index of the highlighted suggestion (driven by the field's keyboard handling). */
   activeIndex: number;
-  /** Caret rect (viewport coords) the menu anchors to. */
-  anchorRect: { top: number; left: number; height: number; width: number };
-  /** Id shared with the textarea's `aria-controls` / `aria-activedescendant`. */
+  /** What the list is placed at; `contextElement` keeps it there while an ancestor scrolls. */
+  reference: VirtualElement;
+  /** Id shared with the field's `aria-controls` / `aria-activedescendant`. */
   listboxId: string;
+  /** Accessible name of the listbox, translated by the caller. */
+  label: string;
+  /** Where a host re-points `--suggestion-menu-*`. */
+  className?: string;
   /** Called when a suggestion is picked with the mouse. */
-  onSelect: (item: AutocompleteItem, index: number) => void;
+  onSelect: (index: number) => void;
+}
+
+/** DOM id of one option, for the field's `aria-activedescendant`. */
+export function suggestionOptionId(listboxId: string, index: number): string {
+  return `${listboxId}-opt-${index}`;
 }
 
 /**
- * The floating combobox listbox. Anchored to a virtual element built from the
- * caret rect. Mouse interactions select; keyboard is handled by the textarea
+ * The floating combobox listbox. Anchored to a virtual element built from a
+ * caret rect. Mouse interactions select; keyboard is handled by the field
  * (which owns focus) via `aria-activedescendant`.
  */
-export function AutocompleteMenu({
+export function SuggestionMenu({
   items,
   activeIndex,
-  anchorRect,
+  reference,
   listboxId,
+  label,
+  className,
   onSelect,
-}: AutocompleteMenuProps) {
+}: SuggestionMenuProps) {
   // #274: mounted only while open — register as a floating surface so
   // Modal/Drawer/Lightbox yield Escape to us (our own Escape handling closes
   // us; without registration one press would close the host too).
   useFloatingSurface(true);
-  const t = useTranslation();
-
-  // A Floating UI virtual element: only `getBoundingClientRect` is required.
-  const virtualRef = useMemo(
-    () => ({
-      getBoundingClientRect: () => ({
-        x: anchorRect.left,
-        y: anchorRect.top,
-        top: anchorRect.top,
-        left: anchorRect.left,
-        right: anchorRect.left + anchorRect.width,
-        bottom: anchorRect.top + anchorRect.height,
-        width: anchorRect.width,
-        height: anchorRect.height,
-      }),
-    }),
-    [anchorRect],
-  );
 
   const { refs, floatingStyles } = useFloating({
     placement: 'bottom-start',
@@ -63,12 +72,12 @@ export function AutocompleteMenu({
     strategy: 'fixed',
     whileElementsMounted: autoUpdate,
     middleware: [offset(4), flip(), shift({ padding: 4 })],
-    elements: { reference: virtualRef },
+    elements: { reference },
   });
 
   // Keep the keyboard-active option scrolled into view inside the menu's
   // (max-height, overflow-y:auto) box — arrow-key nav must not move the
-  // highlight off-screen. Focus stays on the textarea, so we scroll manually.
+  // highlight off-screen. Focus stays on the field, so we scroll manually.
   const activeRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     activeRef.current?.scrollIntoView?.({ block: 'nearest' });
@@ -86,30 +95,28 @@ export function AutocompleteMenu({
       ref={refs.setFloating}
       id={listboxId}
       role="listbox"
-      aria-label={t('liquidEditor.suggestions')}
-      className={styles.menu}
+      aria-label={label}
+      className={clsx(styles.menu, className)}
       style={floatingStyles}
+      // A press on a group heading or the padding must not blur the field, which would close the list.
+      onMouseDown={(e) => e.preventDefault()}
     >
       {items.map((item, idx) => {
         const showGroup = showGroupAt[idx];
         return (
-          <li key={`${item.value}-${idx}`} role="presentation">
+          <li key={`${item.label}-${idx}`} role="presentation">
             {showGroup ? (
               <div className={styles.menuGroupLabel} role="presentation">
                 {item.group}
               </div>
             ) : null}
             <div
-              id={`${listboxId}-opt-${idx}`}
+              id={suggestionOptionId(listboxId, idx)}
               ref={idx === activeIndex ? activeRef : undefined}
               role="option"
               aria-selected={idx === activeIndex}
               className={clsx(styles.menuItem, idx === activeIndex && styles.menuItemActive)}
-              // Use onMouseDown (not onClick) so the textarea doesn't blur first.
-              onMouseDown={(e) => {
-                e.preventDefault();
-                onSelect(item, idx);
-              }}
+              onMouseDown={() => onSelect(idx)}
             >
               <span className={styles.menuItemMain}>
                 <span>{item.label}</span>
@@ -118,10 +125,11 @@ export function AutocompleteMenu({
                 ) : null}
               </span>
               <span className={styles.menuItemTags}>
-                {item.collection ? (
-                  <span className={styles.menuItemType}>{t('liquidEditor.collectionTag')}</span>
-                ) : null}
-                {item.type ? <span className={styles.menuItemType}>{item.type}</span> : null}
+                {item.tags?.map((tag, tagIdx) => (
+                  <span key={tagIdx} className={styles.menuItemType}>
+                    {tag}
+                  </span>
+                ))}
               </span>
             </div>
           </li>

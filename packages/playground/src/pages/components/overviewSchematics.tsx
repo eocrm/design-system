@@ -546,6 +546,20 @@ export const SCHEMATICS: Record<string, ReactNode> = {
       </Outline>
     </Row>
   ),
+  CodeInput: (
+    <Row>
+      <Outline
+        w={180}
+        h={30}
+        style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '0 8px' }}
+      >
+        <Bar w={14} />
+        <SolidBar w={38} />
+        <Bar w={10} />
+        <Bar w={24} />
+      </Outline>
+    </Row>
+  ),
   LiquidEditor: (
     <Outline w={210} style={{ display: 'flex', flexDirection: 'column', gap: 5, padding: 6 }}>
       <Row gap={6} style={{ alignItems: 'center', width: '100%' }}>

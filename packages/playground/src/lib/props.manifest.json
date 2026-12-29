@@ -1369,6 +1369,66 @@
         }
       ]
     },
+    "CodeInput": {
+      "props": [
+        {
+          "name": "value",
+          "type": "string",
+          "required": true,
+          "default": "",
+          "description": "The text. Controlled only. Line breaks in it are shown as they are, also without `multiline`."
+        },
+        {
+          "name": "onChange",
+          "type": "(value: string) => void",
+          "required": true,
+          "default": "",
+          "description": "Called with the new text on every edit: typing, paste, undo, an accepted suggestion."
+        },
+        {
+          "name": "tokens",
+          "type": "readonly CodeInputToken[]",
+          "required": false,
+          "default": "",
+          "description": "Coloured pieces of `value`, in any order. Where two overlap, the one that starts first wins. Default: none."
+        },
+        {
+          "name": "errors",
+          "type": "readonly CodeInputError[]",
+          "required": false,
+          "default": "",
+          "description": "Errors to underline. Any entry also sets `aria-invalid` and the error visual. Default: none."
+        },
+        {
+          "name": "suggest",
+          "type": "CodeInputSuggest",
+          "required": false,
+          "default": "",
+          "description": "Supplies the suggestion list and makes the field an ARIA combobox. Called on typed text, on deleting while the list is open, on Ctrl+Space and on Alt+ArrowDown; never on focus or paste. Default: none."
+        },
+        {
+          "name": "size",
+          "type": "CodeInputSize",
+          "required": false,
+          "default": "",
+          "description": "Height of one line and type scale, the same as `<Input>`'s. Default `'md'`.\n- `'sm'` — 24px; dense tables.\n- `'md'` — 32px; forms.\n- `'lg'` — 40px."
+        },
+        {
+          "name": "multiline",
+          "type": "boolean",
+          "required": false,
+          "default": "",
+          "description": "Allow line breaks: Enter adds one and pasted ones stay. Default `false`: Enter does nothing and pasted line breaks become spaces."
+        },
+        {
+          "name": "invalid",
+          "type": "boolean",
+          "required": false,
+          "default": "",
+          "description": "Error visual (red border and focus ring) and `aria-invalid`, for an error that has no place in the text. Default `false`."
+        }
+      ]
+    },
     "ColorPicker": {
       "props": [
         {
@@ -8573,6 +8633,10 @@
     "PaginationSize": "\"sm\" | \"md\" | \"lg\"",
     "TextareaSize": "\"sm\" | \"md\" | \"lg\"",
     "TextareaResize": "\"none\" | \"both\" | \"vertical\"",
+    "CodeInputSize": "\"sm\" | \"md\" | \"lg\"",
+    "CodeInputToken": "{ start: number; end: number; kind: \"number\" | \"function\" | \"name\" | \"operator\" | \"text\" | \"keyword\" | \"unknown\" }",
+    "CodeInputError": "{ start: number; end: number; message?: string }",
+    "CodeInputSuggest": "(value: string, caret: number, context: { explicit: boolean; }) => CodeInputSuggestions | null",
     "LiquidVariable": "{ code: string; label?: string; type?: string; group?: string; description?: string; collection?: boolean }",
     "LiquidPreviewStatus": "\"error\" | \"loading\" | \"idle\"",
     "LiquidPreviewPlacement": "\"right\" | \"bottom\"",

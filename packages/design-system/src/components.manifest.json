@@ -246,6 +246,14 @@
       "RichTextEditor"
     ]
   },
+  "CodeInput": {
+    "tier": "composition",
+    "cluster": "Forms",
+    "composes": [
+      "VisuallyHidden"
+    ],
+    "composedBy": []
+  },
   "ColorPicker": {
     "tier": "composition",
     "cluster": "Forms",
@@ -1266,6 +1274,7 @@
       "Banner",
       "Chart",
       "ChatBubble",
+      "CodeInput",
       "DashboardWidget",
       "DateStrip",
       "DateTile",

@@ -171,6 +171,7 @@ Grouped for navigation. Per-component contracts are in `docs/components/<Name>.m
 
 - `Input` — single-line text
 - `Textarea` — multi-line text
+- `CodeInput` — one-line formula field with highlighting, marked errors and autocomplete
 - `OtpInput` — one-time-code entry, single-character boxes
 - `PasswordInput` — password field with eye toggle + optional warnings
 - `PasswordStrengthMeter` — 4-segment strength visualization

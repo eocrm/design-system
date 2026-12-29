@@ -139,6 +139,13 @@ const items: { to: string; name: string; description: string; preview: React.Rea
     preview: SCHEMATICS['Input'],
   },
   {
+    to: '/components/code-input',
+    name: 'CodeInput',
+    description:
+      'Compact formula field that grows with its text: highlighting, marked errors and autocomplete for a language you supply.',
+    preview: SCHEMATICS['CodeInput'],
+  },
+  {
     to: '/components/liquid-editor',
     name: 'LiquidEditor',
     description: 'Liquid template editor with highlighting, autocomplete, and a preview pane.',

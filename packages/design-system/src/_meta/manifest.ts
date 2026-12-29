@@ -65,6 +65,7 @@ const CLUSTERS: Record<string, string> = {
   SocialButton: 'Forms',
   ButtonGroup: 'Forms',
   Checkbox: 'Forms',
+  CodeInput: 'Forms',
   ColorPicker: 'Forms',
   DatePicker: 'Forms',
   DatePickers: 'Forms',

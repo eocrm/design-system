@@ -194,6 +194,10 @@ export interface Messages {
     /** Header label when there is no `title` and the language is not a known one. */
     plainText: string;
   };
+  codeInput: {
+    /** Accessible name of the suggestion list. */
+    suggestions: string;
+  };
   diffView: {
     /** Accessible name of the diff table when no header label is shown. */
     tableLabel: string;

@@ -17,6 +17,7 @@ import {
   CheckSquare,
   CircleDot,
   ListTodo,
+  SquareFunction,
   TextCursorInput,
   FormInput,
   ChevronsUpDown,
@@ -260,6 +261,7 @@ export const componentGroups: NavGroup[] = [
     heading: 'Text inputs',
     icon: TextCursorInput,
     items: [
+      { to: '/components/code-input', label: 'CodeInput', icon: SquareFunction, end: false },
       { to: '/components/input', label: 'Input', icon: TextCursorInput, end: false },
       { to: '/components/liquid-editor', label: 'LiquidEditor', icon: Braces, end: false },
       { to: '/components/money-input', label: 'MoneyInput', icon: Banknote, end: false },

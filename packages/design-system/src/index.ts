@@ -527,6 +527,18 @@ export type { CursorPaginationProps } from './components/CursorPagination';
 export { Textarea } from './components/Textarea';
 export type { TextareaProps, TextareaSize, TextareaResize } from './components/Textarea';
 
+export { CodeInput } from './components/CodeInput';
+export type {
+  CodeInputProps,
+  CodeInputSize,
+  CodeInputToken,
+  CodeInputTokenKind,
+  CodeInputError,
+  CodeInputSuggestion,
+  CodeInputSuggestions,
+  CodeInputSuggest,
+} from './components/CodeInput';
+
 export { LiquidEditor, DEFAULT_LIQUID_FILTERS } from './components/LiquidEditor';
 export type {
   LiquidEditorProps,

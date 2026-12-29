@@ -153,7 +153,7 @@ export function useLiquidAutocomplete({
       variables.map((v) => ({
         value: v.code,
         // `||`, not `??`. This is the SAME prop as InsertVariableMenu's, and it
-        // feeds `AutocompleteMenu`'s `<span>{item.label}</span>` — a
+        // feeds `SuggestionMenu`'s `<span>{item.label}</span>` — a
         // `role="option"`'s only name source. `label: ''` rendered a blank
         // option, and the docs in `types.ts` and docs/accessible-names.md promise it cannot.
         label: v.label || v.code,

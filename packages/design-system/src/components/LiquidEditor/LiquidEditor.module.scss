@@ -252,90 +252,29 @@
 }
 
 // ─── Autocomplete menu (floating listbox) ─────────────────────────────────────
+// The list itself lives in _internal/SuggestionMenu; this only points its
+// hooks at LiquidEditor's tokens.
 .menu {
-  z-index: var(--liquid-editor-menu-z);
-  min-width: var(--liquid-editor-menu-min-width);
-  max-height: var(--liquid-editor-menu-max-height);
-  overflow-y: auto;
-  background: var(--color-bg);
-  border: var(--border-width) solid var(--liquid-editor-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--liquid-editor-menu-shadow);
-  padding: var(--space-1) 0;
-  font-family: var(--font-family-sans);
-  font-size: var(--font-size-sm);
+  --suggestion-menu-z: var(--liquid-editor-menu-z);
+  --suggestion-menu-min-width: var(--liquid-editor-menu-min-width);
+  --suggestion-menu-max-height: var(--liquid-editor-menu-max-height);
+  --suggestion-menu-shadow: var(--liquid-editor-menu-shadow);
+  --suggestion-menu-border: var(--liquid-editor-border);
+  --suggestion-menu-active-bg: var(--liquid-editor-token-variable-bg);
 }
 
-.menuGroupLabel {
-  padding: var(--space-1) var(--space-2) 0;
-  font-size: var(--font-size-xs);
-  text-transform: uppercase;
-  letter-spacing: var(--letter-spacing-caps);
-  color: var(--color-fg-subtle);
-}
-
-.menuItem {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  cursor: pointer;
-  color: var(--color-fg);
-}
-
-.menuItemActive {
-  background: var(--liquid-editor-token-variable-bg);
-}
-
-.menuItemType {
-  color: var(--color-fg-subtle);
-  font-family: var(--font-family-mono);
-  font-size: var(--font-size-xs);
-}
-
+// ─── Insert-menu item text (InsertVariableMenu / InsertTagMenu) ───────────────
 .menuItemMain {
   display: flex;
   flex-direction: column;
 }
 
-// #511: this class is shared across two contexts. InsertVariableMenu.tsx puts
-// it inside a plain <DropdownMenu.Item>, whose hover background is
-// --color-bg-muted -- a selector scoped to .menuItemActive (AutocompleteMenu
-// only) cannot reach that. So ONE rule has to clear both --color-bg-muted and
-// --color-accent-bg-subtle (reached via .menuItemActive's
-// --liquid-editor-token-variable-bg alias). #511 got the first and missed the
-// second in light, at 4.41; #522 closed it at the PRIMITIVE -- light
-// --color-fg-muted moved #5e6c84 -> #5b6980, an imperceptible ΔE 0.0109 step
-// -- so the single base rule now clears both surfaces in both themes and no
-// scoped override is needed. Text at --font-size-xs is 11px, so AA small-text
-// applies at 4.5:1 with no large-text exemption.
+// Sits in a <DropdownMenu.Item>, whose hover background is --color-bg-muted.
+// Text at --font-size-xs is 11px, so AA small-text applies at 4.5:1 with no
+// large-text exemption (#511).
 // @contrast --color-fg-muted on --color-bg-muted = 5.10:1 light
 // @contrast --color-fg-muted on --color-bg-muted = 5.60:1 dark
-// @contrast --color-fg-muted on --color-accent-bg-subtle = 4.62:1 light
-// @contrast --color-fg-muted on --color-accent-bg-subtle = 4.72:1 dark
 .menuItemDesc {
   color: var(--color-fg-muted);
   font-size: var(--font-size-xs);
-}
-
-// .menuItemType, unlike .menuItemDesc, is only ever rendered inside
-// AutocompleteMenu, so its only tinted surface is .menuItemActive's
-// background -- --liquid-editor-token-variable-bg, which aliases
-// --color-accent-bg-subtle today but is a documented theming surface a
-// consumer can re-point, so it's named by its own token here rather than by
-// the primitive it currently resolves to. --color-fg-muted missed AA on that
-// tint in light at 4.41 after #511; #522 fixed it at the primitive rather than
-// here, so this rule is unchanged and only its annotations moved. The base
-// rule above stays --color-fg-subtle on the menu's certified default
-// --color-bg.
-// @contrast --color-fg-muted on --color-accent-bg-subtle = 4.62:1 light
-// @contrast --color-fg-muted on --color-accent-bg-subtle = 4.72:1 dark
-.menuItemActive .menuItemType {
-  color: var(--color-fg-muted);
-}
-
-.menuItemTags {
-  display: inline-flex;
-  gap: var(--space-1);
-  flex-shrink: 0;
 }
