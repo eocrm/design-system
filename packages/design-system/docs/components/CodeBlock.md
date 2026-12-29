@@ -63,5 +63,5 @@ function usePersistedSample(storageKey: string) {
 #### When NOT to use
 
 - ❌ Inline code inside a sentence: use `Code`.
-- ❌ Editable code: use `LiquidEditor` / `RichTextEditor`.
+- ❌ Editable code: use `CodeInput` for a formula or another short code in your own language, `LiquidEditor` for a Liquid template.
 - ❌ A language outside the list above and you expect colours: it renders as plain text.

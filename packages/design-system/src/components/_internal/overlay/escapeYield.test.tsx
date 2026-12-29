@@ -17,6 +17,7 @@ import { TimeField } from '../../TimeField';
 import { Rail } from '../../Rail';
 import { TopBar } from '../../TopBar';
 import { Button } from '../../Button';
+import { CodeInput } from '../../CodeInput';
 import { LiquidEditor } from '../../LiquidEditor';
 import { LocaleProvider } from '../../../i18n/LocaleProvider';
 import { RichTextLinkEditor } from '../../RichTextEditor/RichTextLinkEditor';
@@ -252,6 +253,34 @@ describe('Escape yield contract per surface (#274)', () => {
     // `{{{{ fir` types the literal `{{ fir` (userEvent escapes `{` by doubling).
     await user.type(ta, '{{{{ fir');
     expect(await screen.findByRole('listbox')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(dialogOpen()).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(dialogOpen()).toBe(false);
+  });
+
+  it('CodeInput suggestions: first Escape closes the list, second the modal', async () => {
+    const user = userEvent.setup();
+    function CodeHost() {
+      const [value, setValue] = useState('');
+      return (
+        <Host>
+          <CodeInput
+            value={value}
+            onChange={setValue}
+            suggest={(_value, caret) => ({
+              from: 0,
+              to: caret,
+              options: [{ insert: 'height', label: 'height' }],
+            })}
+          />
+        </Host>
+      );
+    }
+    render(<CodeHost />);
+    await user.type(screen.getByRole('combobox'), 'he');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(dialogOpen()).toBe(true);

@@ -1,0 +1,67 @@
+// CodeInput.tokens.scss — component-scoped tokens for <CodeInput>. The field mirrors Input.tokens.scss; the token colours are CodeBlock's, gated at AA in contrast.test.ts.
+:root,
+:where(:root [data-theme='light'], :root [data-theme='dark']) {
+  // Surface
+  --code-input-bg: var(--color-bg);
+  --code-input-fg: var(--color-fg);
+  --code-input-border-color: var(--color-border-strong);
+  --code-input-radius: var(--radius-md);
+  --code-input-font: var(--font-family-mono);
+  --code-input-line-height: var(--line-height-normal);
+  --code-input-selection-bg: var(--color-accent-bg-subtle);
+
+  // Placeholder
+  --code-input-placeholder-fg: var(--color-fg-subtle);
+
+  // Focus
+  --code-input-border-color-focus: var(--color-accent);
+  --code-input-ring-focus: var(--ring-accent);
+
+  // Disabled
+  --code-input-bg-disabled: var(--color-bg-subtle);
+  --code-input-border-color-disabled: var(--color-border);
+  --code-input-fg-disabled: var(--color-fg-subtle);
+
+  // Invalid
+  --code-input-border-color-invalid: var(--color-danger);
+  --code-input-ring-invalid: var(--ring-danger);
+  --code-input-error-underline: var(--color-danger);
+
+  // Token kinds
+  --code-input-token-number: var(--color-warning-strong);
+  --code-input-token-text: var(--color-palette-green-fg);
+  --code-input-token-name: var(--color-palette-teal-fg);
+  --code-input-token-function: var(--color-palette-blue-fg);
+  --code-input-token-keyword: var(--color-palette-violet-fg);
+  --code-input-token-operator: var(--color-fg-muted);
+  --code-input-token-unknown: var(--color-danger);
+
+  // Size — height of one line per size
+  --code-input-height-sm: var(--size-sm);
+  --code-input-height-md: var(--size-md);
+  --code-input-height-lg: var(--size-lg);
+
+  // Size — horizontal padding per size
+  --code-input-padding-x-sm: var(--space-2);
+  --code-input-padding-x-md: var(--space-3);
+  --code-input-padding-x-lg: var(--space-3);
+
+  // Size — font-size per size
+  --code-input-font-size-sm: var(--font-size-sm);
+  --code-input-font-size-md: var(--font-size-md);
+  --code-input-font-size-lg: var(--font-size-lg);
+}
+
+// Touch devices (DS-35): 44px targets and 16px text (no iOS focus-zoom). Opt out by overriding
+// these in your own `@media (pointer: coarse)` block.
+@media (pointer: coarse) {
+  :root,
+  :where(:root [data-theme='light'], :root [data-theme='dark']) {
+    --code-input-height-sm: var(--size-touch);
+    --code-input-height-md: var(--size-touch);
+    --code-input-height-lg: var(--size-touch);
+    --code-input-font-size-sm: var(--font-size-lg);
+    --code-input-font-size-md: var(--font-size-lg);
+    --code-input-font-size-lg: var(--font-size-lg);
+  }
+}

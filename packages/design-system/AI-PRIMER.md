@@ -99,6 +99,7 @@ Each `<Name>` below is documented in `docs/components/<Name>.md`.
 - `ScatterChart` — scatter plot of two measures or events on a time axis: series colours + marker shapes, dot size, optional trend line and reference line, legend, tooltip, keyboard, data table, empty state
 - `Heatmap` — rows × columns grid coloured by value in up to five sequential steps with legend; `null` = no data; tooltip, keyboard, data table, empty state
 - `TreeView` — lazily loaded hierarchy (WAI-ARIA tree) as a file-explorer list or a top-down org chart, with loading / error-retry / load-more rows, opt-in drag/keyboard move, per-row actions (`rowActions`: inline buttons + ⋯ / Shift+F10 / right-click menu)
+- `CodeInput` — one-line formula field: highlighting, marked errors and autocomplete for your own language
 - `LiquidEditor` — Liquid template editor
 - `RichTextEditor` — controlled rich-text editor (contentEditable); sync hooks (`history="external"`, `presence`, `syncStatus`, `createBlockId`) for CRDT-driven shared editing
 - `ImageCrop` — controlled image cropper

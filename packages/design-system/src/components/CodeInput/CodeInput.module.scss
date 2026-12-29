@@ -1,0 +1,163 @@
+@use '../../styles/mixins' as *;
+@use './CodeInput.tokens';
+
+// The coloured text is in flow and sets the height; the textarea lies over it
+// with transparent text. No height is measured in JS.
+.root {
+  position: relative; // anchors .textarea
+  width: 100%;
+  border-radius: var(--code-input-radius);
+  background: var(--code-input-bg);
+
+  // :has, so that a disabled <fieldset> counts too.
+  &:has(:disabled) {
+    background: var(--code-input-bg-disabled);
+  }
+}
+
+// Everything that decides where a line breaks, on both boxes. The browser
+// resets most of it on a textarea only, and a table cell may set it on the
+// layer, so nothing here may be left to inheritance.
+.box {
+  display: block;
+  width: 100%;
+  border: var(--border-width) solid transparent;
+  font: var(--font-weight-regular) var(--code-input-font-size-md) / var(--code-input-line-height)
+    var(--code-input-font);
+
+  // The layer's text is cut into spans and the textarea's is not: no glyph may depend on its neighbour.
+  font-kerning: none;
+  font-variant-ligatures: none;
+  text-rendering: auto;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-align: start;
+  text-indent: 0;
+  text-transform: none;
+  white-space: pre-wrap;
+  text-wrap-style: auto;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  line-break: auto;
+  hyphens: manual;
+  tab-size: 2;
+}
+
+.layer {
+  color: var(--code-input-fg);
+}
+
+// Before .textarea, whose :disabled border then wins, as in Input.
+.invalid .textarea {
+  border-color: var(--code-input-border-color-invalid);
+
+  &:focus-visible {
+    border-color: var(--code-input-border-color-invalid);
+
+    @include focus-ring(var(--code-input-ring-invalid));
+  }
+}
+
+.textarea {
+  // Over the layer, exactly its size.
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  overflow: hidden;
+  resize: none;
+  border-color: var(--code-input-border-color);
+  border-radius: inherit;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--code-input-fg);
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+
+  &::placeholder {
+    color: var(--code-input-placeholder-fg);
+  }
+
+  // The tint covers the layer, so the selected text has to be drawn here.
+  &::selection {
+    background: var(--code-input-selection-bg);
+    color: var(--code-input-fg);
+  }
+
+  &:focus-visible {
+    border-color: var(--code-input-border-color-focus);
+
+    @include focus-ring(var(--code-input-ring-focus));
+  }
+
+  &:disabled {
+    border-color: var(--code-input-border-color-disabled);
+    cursor: not-allowed;
+  }
+}
+
+// Size modifiers. The vertical padding centres one line in Input's height.
+.size-sm .box {
+  min-height: var(--code-input-height-sm);
+  padding: calc((var(--code-input-height-sm) - 1lh) / 2 - var(--border-width))
+    var(--code-input-padding-x-sm);
+  font-size: var(--code-input-font-size-sm);
+}
+
+.size-md .box {
+  min-height: var(--code-input-height-md);
+  padding: calc((var(--code-input-height-md) - 1lh) / 2 - var(--border-width))
+    var(--code-input-padding-x-md);
+  font-size: var(--code-input-font-size-md);
+}
+
+.size-lg .box {
+  min-height: var(--code-input-height-lg);
+  padding: calc((var(--code-input-height-lg) - 1lh) / 2 - var(--border-width))
+    var(--code-input-padding-x-lg);
+  font-size: var(--code-input-font-size-lg);
+}
+
+// Gives the field the height of a placeholder that wraps; the textarea draws it.
+.placeholder {
+  visibility: hidden;
+}
+
+// Token kinds. Colour and underline only: another weight or style could move
+// the glyphs away from the textarea's.
+.number {
+  color: var(--code-input-token-number);
+}
+
+.text {
+  color: var(--code-input-token-text);
+}
+
+.name {
+  color: var(--code-input-token-name);
+}
+
+.function {
+  color: var(--code-input-token-function);
+}
+
+.keyword {
+  color: var(--code-input-token-keyword);
+}
+
+.operator {
+  color: var(--code-input-token-operator);
+}
+
+.unknown {
+  color: var(--code-input-token-unknown);
+  text-decoration: underline dotted;
+}
+
+.error {
+  text-decoration: underline wavy var(--code-input-error-underline);
+}
+
+.root:has(:disabled) :is(.layer, .layer span) {
+  color: var(--code-input-fg-disabled);
+}

@@ -120,6 +120,11 @@
     "cluster": "Display"
   },
   {
+    "name": "CodeInput",
+    "summary": "one-line formula field with highlighting, marked errors and autocomplete",
+    "cluster": "Forms"
+  },
+  {
     "name": "ColorPicker",
     "summary": "controlled HEX color picker (popover + inline)",
     "cluster": "Forms"

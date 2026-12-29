@@ -43,6 +43,7 @@ const CLUSTERS = {
   SocialButton: 'Forms',
   ButtonGroup: 'Forms',
   Checkbox: 'Forms',
+  CodeInput: 'Forms',
   ColorPicker: 'Forms',
   DatePicker: 'Forms',
   DatePickers: 'Forms',

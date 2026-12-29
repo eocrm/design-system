@@ -86,6 +86,9 @@ export const ru: Messages = {
     wrap: 'Переносить строки',
     plainText: 'Текст',
   },
+  codeInput: {
+    suggestions: 'Подсказки',
+  },
   diffView: {
     tableLabel: 'Изменения',
     added: 'Добавлено',

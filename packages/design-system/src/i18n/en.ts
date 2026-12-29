@@ -85,6 +85,9 @@ export const en: Messages = {
     wrap: 'Wrap lines',
     plainText: 'Plain text',
   },
+  codeInput: {
+    suggestions: 'Suggestions',
+  },
   diffView: {
     tableLabel: 'Changes',
     added: 'Added',
