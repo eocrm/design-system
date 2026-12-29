@@ -68,9 +68,9 @@ export const CodeInput = forwardRef<HTMLTextAreaElement, CodeInputProps>(functio
 
   const editable = !props.readOnly && !props.disabled;
   const [stored, setList] = useState<OpenList | null>(null);
-  // A value from outside: drop the list, so that it can't come back with that text either.
-  if (stored && stored.value !== value) setList(null);
   const list = suggest && editable && stored?.value === value ? stored : null;
+  // A value from outside, or no longer editable: dropped, so that it can't come back later.
+  if (stored && !list) setList(null);
 
   const openList = (field: HTMLTextAreaElement, explicit: boolean) => {
     const caret = field.selectionEnd;
@@ -127,7 +127,8 @@ export const CodeInput = forwardRef<HTMLTextAreaElement, CodeInputProps>(functio
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // While an input method composes, Enter, Tab and the arrows belong to it.
-    if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+    // 229: Safari's Enter that ends a composition comes with isComposing false.
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return;
     if ((e.ctrlKey && e.key === ' ') || (e.altKey && e.key === 'ArrowDown')) {
       if (!suggest || !editable) return;
       e.preventDefault();

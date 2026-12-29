@@ -21,6 +21,8 @@
 // Everything that decides where a line breaks, on both boxes. The browser
 // resets most of it on a textarea only, and a table cell may set it on the
 // layer, so nothing here may be left to inheritance.
+// Known ceiling: each span rounds its width, so in a window of about 0.1px of
+// field width the layer can break a line one word earlier than the textarea.
 .box {
   grid-area: 1 / 1; // inside .root's own grid
   display: block;

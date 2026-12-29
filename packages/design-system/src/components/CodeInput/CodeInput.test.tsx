@@ -396,6 +396,13 @@ describe('CodeInput', () => {
       },
     );
 
+    it('leaves Safari’s Enter that ends a composition alone', async () => {
+      const user = setup();
+      await user.keyboard('he');
+      fireEvent.keyDown(field(), { key: 'Enter', keyCode: 229 });
+      expect(field()).toHaveValue('he');
+    });
+
     it('lets a consumer’s onKeyDown take a key', async () => {
       const user = setup({ onKeyDown: (e) => e.key === 'Enter' && e.preventDefault() });
       await user.keyboard('he{Enter}');
@@ -429,6 +436,18 @@ describe('CodeInput', () => {
       expect(field()).toHaveValue('other');
       fireEvent.click(screen.getByText('Replace'));
       expect(field()).toHaveValue('h');
+      expect(list()).toBeNull();
+    });
+
+    it('does not come back after readOnly went on and off', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<Host />);
+      field().focus();
+      await user.keyboard('he');
+      expect(list()).toBeInTheDocument();
+      rerender(<Host readOnly />);
+      expect(list()).toBeNull();
+      rerender(<Host />);
       expect(list()).toBeNull();
     });
 
