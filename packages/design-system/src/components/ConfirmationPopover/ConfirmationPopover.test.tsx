@@ -604,6 +604,38 @@ describe('ConfirmationPopover — focus return (#552, #553)', () => {
     }
   });
 
+  it('an outside pointerdown that page code stops closes without moving focus or scrolling', async () => {
+    const user = userEvent.setup();
+    function H() {
+      const r = useRef<HTMLButtonElement | null>(null);
+      return (
+        <>
+          <button ref={r}>Other</button>
+          <div onPointerDownCapture={(e) => e.stopPropagation()}>
+            <p>Outside</p>
+          </div>
+          <ConfirmationPopover title="Delete?" onConfirm={() => {}} returnFocusRef={r}>
+            <button>Delete</button>
+          </ConfirmationPopover>
+        </>
+      );
+    }
+    render(<H />);
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus());
+    // The close must render inside the timeout: any later, it misses the flag in a browser.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.pointerDown(screen.getByText('Outside'));
+      vi.runAllTimers();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(document.activeElement).toBe(document.body);
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+  });
+
   it('an outside pointerdown that did not close (pending) does not suppress the later restore', async () => {
     const user = userEvent.setup();
     let resolve!: () => void;
@@ -621,6 +653,8 @@ describe('ConfirmationPopover — focus return (#552, #553)', () => {
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
     fireEvent.pointerDown(screen.getByTestId('outside'));
+    // The flag lasts two timeouts.
+    await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     await act(async () => resolve());

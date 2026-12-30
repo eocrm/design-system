@@ -13,7 +13,13 @@ import {
 import clsx from 'clsx';
 import { usePopoverContext } from './context';
 import { mergeRefs } from '../_internal/refs';
-import { isTourHeld, overlayStack, useFloatingSurface, useInOverlay } from '../_internal/overlay';
+import {
+  isTourHeld,
+  overlayStack,
+  useFloatingSurface,
+  useInOverlay,
+  useNestedPress,
+} from '../_internal/overlay';
 import styles from './Popover.module.scss';
 
 /** Which side of the trigger the popover prefers. Floating UI auto-flips if it doesn't fit. */
@@ -66,6 +72,7 @@ export const Content = forwardRef<HTMLDivElement, PopoverContentProps>(function 
   // #274: hosts yield Escape while we're open — our capture listener
   // closes us (or one menu level) on the same press instead.
   const floatingId = useFloatingSurface(ctx.open);
+  const { markPress, unlessNested } = useNestedPress();
   const arrowRef = useRef<HTMLSpanElement | null>(null);
 
   const placement: Placement = (align === 'center' ? side : `${side}-${align}`) as Placement;
@@ -149,20 +156,17 @@ export const Content = forwardRef<HTMLDivElement, PopoverContentProps>(function 
       if (trigger && trigger.contains(target)) return;
       // #684: a tour pointing into this popover doesn't dismiss it.
       if (isTourHeld(target, panel, trigger)) return;
-      // A floating surface (DropdownMenu / nested Popover / ConfirmationPopover)
-      // opened from WITHIN this popover portals to document.body, so it is not a
-      // DOM descendant of `panel` — without this a pointerdown inside it would
-      // read as "outside" and dismiss this popover before the user can use the
-      // nested surface (e.g. clicking a kebab menu item or its confirm dialog).
-      // Treat clicks inside any dropdown-menu / popover surface as inside, mirroring
-      // DropdownMenu's own outside-click exemption.
+      // Any dropdown-menu / popover panel counts as inside, mirroring
+      // DropdownMenu: this popover may have been opened from that menu.
       const el = target instanceof Element ? target : target.parentElement;
       if (el?.closest('[data-dropdown-menu-content], [data-popover-content]')) return;
-      setOpen(false);
+      // So does every surface opened from within this popover (a Select's list,
+      // a calendar, a Modal), though it is portaled to document.body.
+      unlessNested(e, () => setOpen(false));
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
-  }, [ctx.open, ctx.contentRef, ctx.triggerRef, setOpen]);
+  }, [ctx.open, ctx.contentRef, ctx.triggerRef, setOpen, unlessNested]);
 
   if (!ctx.open) return null;
 
@@ -195,6 +199,10 @@ export const Content = forwardRef<HTMLDivElement, PopoverContentProps>(function 
       data-in-overlay={inOverlay ? '' : undefined}
       style={{ ...floatingStyles, minWidth: minWidthStyle, maxWidth: maxWidthStyle }}
       className={clsx(styles.content, className)}
+      onPointerDownCapture={(e) => {
+        markPress(e);
+        rest.onPointerDownCapture?.(e);
+      }}
     >
       {children}
       <span

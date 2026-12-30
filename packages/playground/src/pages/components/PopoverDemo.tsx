@@ -6,6 +6,7 @@ import {
   DropdownMenu,
   FilterChip,
   Popover,
+  Select,
   Stack,
   Text,
 } from '@eocrm/design-system';
@@ -255,8 +256,8 @@ export function Demo() {
 
       <Example
         title="Nested floating surfaces"
-        description="A Popover panel can host its own floating surfaces — a kebab DropdownMenu, and a ConfirmationPopover opened from a menu item. They now render ABOVE the popover panel (z --z-overlay-floating: 1190) instead of behind it, so the menu and the confirm dialog are fully interactive. Open the panel, then open the kebab menu, then click Delete."
-        code={`import { Button, Cluster, ConfirmationPopover, DropdownMenu, Popover, Stack } from '@eocrm/design-system';
+        description="A Popover panel can host its own floating surfaces — a Select, a kebab DropdownMenu, and a ConfirmationPopover opened from a menu item. Using one does not close the panel. They now render ABOVE the popover panel (z --z-overlay-floating: 1190) instead of behind it, so the menu and the confirm dialog are fully interactive. Open the panel, then open the kebab menu, then click Delete."
+        code={`import { Button, Cluster, ConfirmationPopover, DropdownMenu, Popover, Select, Stack } from '@eocrm/design-system';
 
 export function Demo() {
   return (
@@ -292,6 +293,14 @@ export function Demo() {
               </DropdownMenu>
             </Cluster>
             <div>The kebab menu and the delete confirmation float above this panel.</div>
+            <Select
+              aria-label="Stage"
+              defaultValue="open"
+              options={[
+                { value: 'open', label: 'Open' },
+                { value: 'won', label: 'Won' },
+              ]}
+            />
           </Stack>
         </Popover.Content>
       </Popover>
@@ -333,6 +342,14 @@ export function Demo() {
                   </DropdownMenu>
                 </Cluster>
                 <div>The kebab menu and the delete confirmation float above this panel.</div>
+                <Select
+                  aria-label="Stage"
+                  defaultValue="open"
+                  options={[
+                    { value: 'open', label: 'Open' },
+                    { value: 'won', label: 'Won' },
+                  ]}
+                />
               </Stack>
             </Popover.Content>
           </Popover>

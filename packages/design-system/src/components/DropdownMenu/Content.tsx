@@ -19,7 +19,7 @@ import {
 } from '@floating-ui/react-dom';
 import clsx from 'clsx';
 import { useDropdownMenuContext } from './context';
-import { isTourHeld, overlayStack } from '../_internal/overlay';
+import { isTourHeld, overlayStack, useNestedPress } from '../_internal/overlay';
 import { mergeRefs } from '../_internal/refs';
 import styles from './DropdownMenu.module.scss';
 
@@ -73,6 +73,7 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
   forwardedRef,
 ) {
   const ctx = useDropdownMenuContext('Content');
+  const { markPress, unlessNested } = useNestedPress();
   const inOverlay = ctx.inOverlay;
 
   const ax = ctx.anchorPoint?.x;
@@ -183,11 +184,12 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
       for (const panel of allPanels) {
         if (panel !== content && panel.contains(target)) return;
       }
-      ctx.setOpen(false);
+      // A Select or calendar in a popover opened from this menu is inside too.
+      unlessNested(e, () => ctx.setOpen(false));
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
-  }, [ctx, refs]);
+  }, [ctx, refs, unlessNested]);
 
   // Escape: close from anywhere (focus may be on the trigger or inside the menu).
   // Tab: close and return focus to trigger when focus is inside the menu.
@@ -439,6 +441,10 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
       style={floatingStyles}
       className={clsx(styles.content, className)}
       onKeyDown={handleKeyDown}
+      onPointerDownCapture={(e) => {
+        markPress(e);
+        rest.onPointerDownCapture?.(e);
+      }}
     >
       {children}
     </div>,
