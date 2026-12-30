@@ -623,10 +623,15 @@ describe('ConfirmationPopover — focus return (#552, #553)', () => {
     render(<H />);
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus());
-    fireEvent.pointerDown(screen.getByText('Outside'));
-    // One timeout, not waitFor: a close rendered any later misses the flag in a browser.
-    await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // The close must render inside the timeout: any later, it misses the flag in a browser.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.pointerDown(screen.getByText('Outside'));
+      vi.runAllTimers();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
     expect(document.activeElement).toBe(document.body);
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
   });
