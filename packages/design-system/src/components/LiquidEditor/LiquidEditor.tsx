@@ -241,7 +241,12 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
       const ta = textareaRef.current;
       pendingRef.current = null;
       if (!pending || !ta) return;
-      if (ta.value === pending.value) ta.setSelectionRange(pending.caret, pending.caret);
+      // Count from the end if the text before the caret is what changed.
+      const same = ta.value.startsWith(pending.value.slice(0, pending.caret));
+      const caret = same
+        ? pending.caret
+        : Math.max(0, ta.value.length - (pending.value.length - pending.caret));
+      ta.setSelectionRange(caret, caret);
       dismissAt(ta.value, ta.selectionStart);
     }, [value, dismissAt]);
     const commit = useCallback(
@@ -269,7 +274,7 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
         refresh(nextValue, caret);
         // Menu inserts: DropdownMenu's closeAll() refocuses its trigger after
         // onSelect, so take focus back once this event is over, before the next key.
-        if (refocus) queueMicrotask(() => field.focus());
+        if (refocus) queueMicrotask(() => field.focus({ preventScroll: true }));
       },
       [refresh],
     );

@@ -303,12 +303,15 @@ const TourSession = forwardRef<HTMLDivElement, TourSessionProps>(function TourSe
   // Gated on `current` too: an empty/out-of-range step renders nothing (see
   // the early return below), so it must not register as a floating surface
   // or handle Escape.
-  const floatingId = useFloatingSurface(!closing && !!current);
+  // Non-modal only: a Modal opened later takes Escape (DS-135); the tour ignores
+  // it while focus is elsewhere, so the Modal must not wait for it.
+  const floatingId = useFloatingSurface(!closing && !!current, !modal);
   const hasCurrent = !!current;
   useEffect(() => {
     if (closing || !hasCurrent) return;
     const onDocKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || !overlayStack.isTopFloating(floatingId)) return;
+      if (overlayStack.wasEscapeConsumed(e)) return;
       // modal={false} leaves the rest of the page usable, so Escape typed
       // into an unrelated page control (a filter input, a form field) must
       // not skip the tour out from under the user — only Escape while focus

@@ -864,6 +864,22 @@ describe('caret after an insert (DS-134)', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
+  it.each([
+    ['after', 'Hi {{ sco }} there  ', (v: string) => v.trimEnd(), 'Hi {{ score }} there'],
+    [
+      'before',
+      'Hi {{ sco }} there',
+      (v: string) => v.replace('Hi', 'Hey'),
+      'Hey {{ score }} there',
+    ],
+  ])('keeps the caret when the parent changes text %s it', async (_n, text, change, expected) => {
+    const ta = setup(text, (next, set) => set(change(next)));
+    const user = await caretAfter(ta, 'sco');
+    await user.keyboard('{Enter}');
+    expect(ta).toHaveValue(expected);
+    expect(ta.selectionStart).toBe(expected.indexOf('score') + 'score'.length);
+  });
+
   it('keeps the list closed when the parent changes the inserted text', async () => {
     const ta = setup('Hi {{ sco', (next, set) => set(next.replace('Hi', 'Hello')));
     const user = await caretAfter(ta, 'sco');

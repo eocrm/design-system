@@ -8,11 +8,11 @@ interface Entry {
   order: number;
 }
 
-// Internal ordered list of open overlay entries, most-recently-registered last.
+// Internal list of open overlay entries in open order, the latest last.
 const stack: Entry[] = [];
 const listeners = new Set<() => void>();
 // Open floating surfaces, by id, with their open order. `Infinity`: no host
-// ever covers it (every surface but Popover and DropdownMenu).
+// ever covers it (every surface but Popover, DropdownMenu and a non-modal Tour).
 const floating = new Map<string, number>();
 let lastOrder = 0;
 // Escape events already handled (surface closed on them). Order-independent
@@ -29,8 +29,8 @@ const heldEscapes = new WeakSet<Event>();
 // Open floating surfaces (Select listbox, Popover, DropdownMenu levels,
 // date/time popovers, Rail flyout). Hosts' Escape handlers yield while any
 // is open so a single press closes the innermost surface, not the host too
-// (#274). The registry is global, not host-scoped. A Popover or DropdownMenu
-// that a host opened on top of is `covered`: it leaves Escape alone and the
+// (#274). The registry is global, not host-scoped. A Popover, DropdownMenu or
+// non-modal Tour that a host opened on top of is `covered`: it leaves Escape alone and the
 // host does not yield to it (DS-135).
 
 function notify() {
@@ -55,7 +55,7 @@ function covered(order: number): boolean {
 }
 
 /**
- * Module-level singleton tracking open overlay ids in registration order.
+ * Module-level singleton tracking open overlay ids in the order they opened.
  * Each overlay (Modal, Drawer) calls `register` on open and `unregister` on close. Depth is
  * the overlay's index in the open-stack (0 = bottom, length-1 = top).
  * Subscribers are notified after every register/unregister so consumers
@@ -70,6 +70,7 @@ export const overlayStack = {
     const idx = indexOf(id);
     if (idx === -1) {
       stack.push({ id, mode, order });
+      stack.sort((a, b) => a.order - b.order); // nested hosts register child-first in one commit
     } else {
       stack[idx]!.mode = mode;
     }

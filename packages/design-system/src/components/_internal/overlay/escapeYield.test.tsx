@@ -11,6 +11,7 @@ import { Drawer } from '../../Drawer';
 import { Lightbox } from '../../Lightbox';
 import { Popover } from '../../Popover';
 import { Tooltip } from '../../Tooltip';
+import { Tour } from '../../Tour';
 import { Select } from '../../Select';
 import { DropdownMenu } from '../../DropdownMenu';
 import { DatePicker } from '../../DatePicker';
@@ -591,6 +592,51 @@ describe('A host opened from inside a surface closes first (DS-135)', () => {
     await user.keyboard('{Escape}');
     expect(hostShown()).toBeNull();
     expect(screen.getByText('surface body')).toBeInTheDocument();
+  });
+
+  it('closes one layer per press when Modal > Popover > Modal open in the same commit', async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [outer, setOuter] = useState(true);
+      const [open, setOpen] = useState(true);
+      return (
+        <LocaleProvider locale="en-US">
+          <Modal open={outer} onOpenChange={setOuter} aria-label="Outer">
+            <span>outer body</span>
+            <Surface kind="Popover">{HOSTS[0][1]({ open, onOpenChange: setOpen })}</Surface>
+          </Modal>
+        </LocaleProvider>
+      );
+    }
+    render(<Page />);
+    await user.keyboard('{Escape}');
+    expect(hostShown()).toBeNull();
+    expect(screen.getByText('surface body')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('surface body')).toBeNull();
+    expect(screen.getByText('outer body')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('outer body')).toBeNull();
+  });
+
+  it('closes a Modal opened over a non-modal Tour, and the tour stays', async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [open, setOpen] = useState(false);
+      return (
+        <LocaleProvider locale="en-US">
+          <Tour open onOpenChange={() => {}} modal={false} steps={[{ title: 'Tour step' }]} />
+          <Button onClick={() => setOpen(true)}>Edit</Button>
+          {HOSTS[0][1]({ open, onOpenChange: setOpen })}
+        </LocaleProvider>
+      );
+    }
+    render(<Page />);
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(hostShown()).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(hostShown()).toBeNull();
+    expect(screen.getByText('Tour step')).toBeInTheDocument();
   });
 
   it('holds for a Modal rendered beside the popover that opened it', async () => {
