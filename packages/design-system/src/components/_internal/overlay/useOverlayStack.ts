@@ -1,16 +1,19 @@
-import { useId, useLayoutEffect, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 export type OverlayStackMode = 'replace' | 'overlay';
 
 interface Entry {
   id: string;
   mode: OverlayStackMode;
+  order: number;
 }
 
 // Internal ordered list of open overlay entries, most-recently-registered last.
 const stack: Entry[] = [];
 const listeners = new Set<() => void>();
-const floating = new Set<string>();
+// Open floating surfaces, by id, with a check: would it act on an Escape now?
+const floating = new Map<string, () => boolean>();
+let lastOrder = 0;
 // Escape events already handled (surface closed on them). Order-independent
 // complement to the registry: a re-render can re-register a surface's
 // document-capture listener AHEAD of its host's (effects re-fire child-
@@ -25,15 +28,9 @@ const heldEscapes = new WeakSet<Event>();
 // Open floating surfaces (Select listbox, Popover, DropdownMenu levels,
 // date/time popovers, Rail flyout). Hosts' Escape handlers yield while any
 // is open so a single press closes the innermost surface, not the host too
-// (#274). A Set of ids — hosts only need "is anything open". Surface-vs-
-// surface ordering is NOT guaranteed here (a Select inside a Popover still
-// closes with it on one press); only two hardcoded pairs defer today:
-// DropdownMenu sub->parent and TimeField clock->calendar. See #280. The
-// registry is also global, not host-scoped: any host yields to any open
-// surface, even one belonging to a lower overlay — rare but reachable (e.g.
-// a modal opened from a control inside a Popover: the popover dismisses only
-// on outside pointerdown, so it stays open and registered underneath, and
-// the modal's first Escape press yields to it).
+// (#274). The registry is global, not host-scoped. A surface that leaves Escape
+// alone for now does not count: a Popover or DropdownMenu that a host opened on
+// top of, or a non-modal Tour without focus (DS-135).
 
 function notify() {
   for (const fn of listeners) fn();
@@ -63,10 +60,10 @@ export const overlayStack = {
    * Register this overlay. If already present, update its mode in place
    * (handles a parent re-render where stackMode prop changed).
    */
-  register(id: string, mode: OverlayStackMode): number {
+  register(id: string, mode: OverlayStackMode, order = ++lastOrder): number {
     const idx = indexOf(id);
     if (idx === -1) {
-      stack.push({ id, mode });
+      stack.push({ id, mode, order });
     } else {
       stack[idx]!.mode = mode;
     }
@@ -90,19 +87,28 @@ export const overlayStack = {
     return topEntry()?.mode ?? null;
   },
   depthOf,
-  /** Register an open floating surface (Escape-yield participant, #274). */
-  registerFloating(id: string): void {
-    floating.add(id);
+  /** The next open order; see `useOpenOrder`. */
+  nextOrder(): number {
+    return ++lastOrder;
+  },
+  /** Register an open floating surface (Escape-yield participant, #274).
+   *  `claims`: whether it would act on an Escape right now (DS-135). */
+  registerFloating(id: string, claims: () => boolean = () => true): void {
+    floating.set(id, claims);
+  },
+  /** No host opened after `order`, so nothing covers a surface that did. */
+  isUncovered(order: number): boolean {
+    return stack.every((e) => e.order < order);
   },
   unregisterFloating(id: string): void {
     floating.delete(id);
   },
-  /** True while any floating surface is open — hosts yield Escape to it. */
+  /** True while an open floating surface claims Escape — hosts yield to it. */
   hasOpenFloating(): boolean {
-    return floating.size > 0;
+    return [...floating.values()].some((claims) => claims());
   },
-  /** A closing surface marks its Escape so hosts yield even when the
-   *  surface's listener ran first (registration order is not stable). */
+  /** A closing surface or host marks its Escape so the others leave it alone even
+   *  when its listener ran first (registration order is not stable). */
   consumeEscape(e: Event): void {
     consumedEscapes.add(e);
   },
@@ -120,7 +126,7 @@ export const overlayStack = {
   },
   /**
    * True iff `id` is the INNERMOST open floating surface — the last one
-   * registered (surfaces register on open, outer-first, so the most-recently-
+   * registered that claims Escape (surfaces register on open, outer-first, so the most-recently-
    * opened is innermost). On Escape every surface defers unless it's innermost,
    * so one press closes exactly the deepest surface (#280). Order-independent of
    * listener firing: it reads the registry, not the event. Returns false if `id`
@@ -134,7 +140,8 @@ export const overlayStack = {
    */
   isTopFloating(id: string): boolean {
     let last: string | undefined;
-    for (const x of floating) last = x; // Set preserves insertion (open) order
+    // Map preserves insertion (open) order
+    for (const [x, claims] of floating) if (claims()) last = x;
     return last === id;
   },
   /** Subscribe to register/unregister notifications. Returns unsubscribe. */
@@ -162,6 +169,16 @@ export interface OverlayStackState {
 }
 
 /**
+ * A number that grows with every opening. Taken during render, where a parent
+ * runs before its children, so what is nested is always later than its
+ * container; layout effects run the other way when both open in one commit.
+ */
+function useOpenOrder(open: boolean): number {
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a new number per opening
+  return useMemo(() => overlayStack.nextOrder(), [open]);
+}
+
+/**
  * Register/unregister this overlay in the singleton stack while `active` is
  * true. Returns the current depth, whether this overlay is on top, and the
  * top overlay's stackMode. Subscribes to stack mutations so state stays
@@ -172,6 +189,8 @@ export function useOverlayStack(
   active: boolean,
   mode: OverlayStackMode,
 ): OverlayStackState {
+  const order = useOpenOrder(active);
+
   // Lazy initializer pre-computes the post-registration state so the FIRST
   // render of an opened overlay already has correct `topMode` / `isTop` /
   // `depth`. Without this, paint and stack-position attributes would be
@@ -194,7 +213,7 @@ export function useOverlayStack(
       setState({ depth: null, isTop: false, topMode: null });
       return;
     }
-    overlayStack.register(id, mode);
+    overlayStack.register(id, mode, order);
     const sync = () => {
       setState({
         depth: overlayStack.depthOf(id),
@@ -209,7 +228,7 @@ export function useOverlayStack(
       overlayStack.unregister(id);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mode handled by separate effect below to avoid tear-down on mode change
-  }, [id, active]);
+  }, [id, active, order]);
 
   // Update mode in place without tearing down the entry. overlayStack.register
   // handles existing entries by updating their mode and re-notifying.
@@ -229,16 +248,25 @@ export function useOverlayStack(
  * editor-owned menus (Liquid autocomplete, RTE mentions) — closes it instead;
  * the next press reaches the host. Layout effect: the registration must be
  * observable before the browser can deliver the next keydown.
+ *
+ * `claims`: for a surface that at times leaves Escape to a host, whether it
+ * would act on one right now (DS-135); gets the surface's open order. Its handler
+ * must check `isTopFloating` and `wasEscapeConsumed`.
  */
-export function useFloatingSurface(open: boolean): string {
+export function useFloatingSurface(open: boolean, claims?: (order: number) => boolean): string {
   const id = useId();
+  const order = useOpenOrder(open);
+  const claimsRef = useRef(claims);
+  useLayoutEffect(() => {
+    claimsRef.current = claims;
+  });
   useLayoutEffect(() => {
     if (!open) return;
-    overlayStack.registerFloating(id);
+    overlayStack.registerFloating(id, () => claimsRef.current?.(order) ?? true);
     return () => {
       overlayStack.unregisterFloating(id);
     };
-  }, [id, open]);
+  }, [id, open, order]);
   // Returned so a surface can gate its Escape handler on `isTopFloating(id)` and
   // defer to a deeper surface (#280). Stable across renders (useId).
   return id;

@@ -51,3 +51,22 @@ test('undo takes back a variable from the menu', async ({ page }) => {
   await page.keyboard.press('Control+z');
   await expect(field).toHaveValue('Hi ');
 });
+
+// DS-134: real frames between the keys, so nothing may move the caret in one.
+test('text typed right after an insert keeps its order', async ({ page }) => {
+  const field = page.getByRole('combobox', { name: 'Liquid template' }).first();
+  await field.fill('');
+  await page.keyboard.type('{{ ema');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(' }} abc');
+  await expect(field).toHaveValue('{{ email }} abc');
+
+  await field.fill('');
+  await page.getByRole('button', { name: 'Insert tag' }).first().press('Enter');
+  await expect(page.getByRole('menuitem', { name: /^if Show/ })).toBeVisible();
+  await page.keyboard.type('if');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('x y');
+  await expect(field).toHaveValue('{% if x y %}{% endif %}');
+});

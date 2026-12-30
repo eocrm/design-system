@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { createPortal } from 'react-dom';
 import { ToolWindows, type ToolWindow, type ToolWindowsProps } from './ToolWindows';
 import { Modal } from '../Modal';
+import { Tour } from '../Tour';
+import { stubClientRects } from '../_internal/layoutStub.testutil';
 
 const tools: ToolWindow[] = [
   {
@@ -166,6 +168,32 @@ describe('ToolWindows narrow mode', () => {
     expect(onOpenChange).toHaveBeenCalledTimes(1);
     expect(onOpenChange).toHaveBeenCalledWith(expect.objectContaining({ start: null }));
     expect(isShown('Catalog')).toBe(false);
+  });
+
+  it('a press on the card of a non-modal Tour pointing into the sheet keeps it open (DS-135)', async () => {
+    stubClientRects(); // a Tour only finds a target that has layout
+    const withTarget = tools.map((tool) =>
+      tool.id === 'props' ? { ...tool, content: <button data-tour="prop">Target</button> } : tool,
+    );
+    widthPx = 400;
+    render(
+      <>
+        {frame({ tools: withTarget, defaultOpen: { ...ALL_CLOSED, end: 'props' } })}
+        <Tour
+          open
+          onOpenChange={() => {}}
+          modal={false}
+          steps={[{ title: 'Step one', target: 'prop' }, { title: 'Step two' }]}
+        />
+      </>,
+    );
+    await screen.findByRole('dialog', { name: 'Step one' });
+    // Focus is not in the card, so the tour does not claim Escape right now.
+    act(() => btn('Target').focus());
+    fireEvent.pointerDown(btn('Next'));
+    expect(isShown('Properties')).toBe(true);
+    fireEvent.pointerDown(document.body);
+    expect(isShown('Properties')).toBe(false);
   });
 
   it('switching to another strip button while narrow reports once', async () => {

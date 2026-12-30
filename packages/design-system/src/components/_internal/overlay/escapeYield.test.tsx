@@ -7,8 +7,11 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { Modal } from '../../Modal';
+import { Drawer } from '../../Drawer';
+import { Lightbox } from '../../Lightbox';
 import { Popover } from '../../Popover';
 import { Tooltip } from '../../Tooltip';
+import { Tour } from '../../Tour';
 import { Select } from '../../Select';
 import { DropdownMenu } from '../../DropdownMenu';
 import { DatePicker } from '../../DatePicker';
@@ -507,5 +510,216 @@ describe('Surface-in-surface Escape ordering (#280)', () => {
     expect(dialogOpen()).toBe(true);
     await userEvent.keyboard('{Escape}');
     expect(dialogOpen()).toBe(false);
+  });
+});
+
+describe('A host opened from inside a surface closes first (DS-135)', () => {
+  type HostProps = { open: boolean; onOpenChange: (open: boolean) => void };
+  const HOSTS: [string, (p: HostProps) => ReactNode][] = [
+    ['Modal', (p) => <Modal {...p} aria-label="Top" children={<button>In host</button>} />],
+    ['Drawer', (p) => <Drawer {...p} aria-label="Top" children={<button>In host</button>} />],
+    [
+      'Lightbox',
+      (p) => <Lightbox {...p} items={[{ src: '/a.jpg', alt: 'In host' }]} aria-label="Top" />,
+    ],
+  ];
+  const hostShown = () => screen.queryByText('In host') ?? screen.queryByAltText('In host');
+
+  function Surface({ kind, children }: { kind: string; children: ReactNode }) {
+    return kind === 'Popover' ? (
+      <Popover defaultOpen>
+        <Popover.Trigger>
+          <Button>Trigger</Button>
+        </Popover.Trigger>
+        <Popover.Content>
+          <span>surface body</span>
+          {children}
+        </Popover.Content>
+      </Popover>
+    ) : (
+      <DropdownMenu defaultOpen>
+        <DropdownMenu.Trigger>
+          <Button>Trigger</Button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content>
+          <DropdownMenu.Item onSelect={() => {}}>surface body</DropdownMenu.Item>
+          {children}
+        </DropdownMenu.Content>
+      </DropdownMenu>
+    );
+  }
+
+  const CASES = ['Popover', 'DropdownMenu'].flatMap((kind) =>
+    HOSTS.map(([name, host]) => [name, kind, host] as const),
+  );
+
+  it.each(CASES)(
+    '%s in a %s: first Escape the host, second the surface',
+    async (_n, kind, host) => {
+      const user = userEvent.setup();
+      let openHost = () => {};
+      function Page() {
+        const [open, setOpen] = useState(false);
+        openHost = () => setOpen(true);
+        return (
+          <LocaleProvider locale="en-US">
+            <Surface kind={kind}>{host({ open, onOpenChange: setOpen })}</Surface>
+          </LocaleProvider>
+        );
+      }
+      render(<Page />);
+      await act(async () => openHost());
+      expect(hostShown()).toBeInTheDocument();
+      await user.keyboard('{Escape}');
+      expect(hostShown()).toBeNull();
+      expect(screen.getByText('surface body')).toBeInTheDocument();
+      await user.keyboard('{Escape}');
+      expect(screen.queryByText('surface body')).toBeNull();
+    },
+  );
+
+  it('holds when both open in the same commit', async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [open, setOpen] = useState(true);
+      return (
+        <LocaleProvider locale="en-US">
+          <Surface kind="Popover">{HOSTS[0][1]({ open, onOpenChange: setOpen })}</Surface>
+        </LocaleProvider>
+      );
+    }
+    render(<Page />);
+    await user.keyboard('{Escape}');
+    expect(hostShown()).toBeNull();
+    expect(screen.getByText('surface body')).toBeInTheDocument();
+  });
+
+  // The card shows above the Modal, so Escape goes to the one that has focus.
+  it.each([
+    ['before', true],
+    ['after', false],
+  ])('non-modal Tour, Modal opened %s it: Escape goes to the one with focus', async (_n, first) => {
+    const user = userEvent.setup();
+    const onFinish = vi.fn();
+    let show = () => {};
+    function Page() {
+      const [shown, setShown] = useState(false);
+      const [open, setOpen] = useState(true);
+      show = () => setShown(true);
+      return (
+        <LocaleProvider locale="en-US">
+          {(!first || shown) && (
+            <Tour
+              open
+              onOpenChange={() => {}}
+              onFinish={onFinish}
+              modal={false}
+              steps={[{ title: 'Tour step' }]}
+            />
+          )}
+          {(first || shown) && HOSTS[0][1]({ open, onOpenChange: setOpen })}
+        </LocaleProvider>
+      );
+    }
+    render(<Page />);
+    await act(async () => show());
+    act(() => screen.getByRole('dialog', { name: 'Tour step' }).focus());
+    await user.keyboard('{Escape}');
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    expect(hostShown()).toBeInTheDocument();
+    act(() => screen.getByText('In host').focus());
+    await user.keyboard('{Escape}');
+    expect(hostShown()).toBeNull();
+    expect(onFinish).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds for a Modal rendered beside the popover that opened it', async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [open, setOpen] = useState(false);
+      return (
+        <LocaleProvider locale="en-US">
+          <Surface kind="Popover">
+            <Button onClick={() => setOpen(true)}>Edit</Button>
+          </Surface>
+          {HOSTS[0][1]({ open, onOpenChange: setOpen })}
+        </LocaleProvider>
+      );
+    }
+    render(<Page />);
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.keyboard('{Escape}');
+    expect(hostShown()).toBeNull();
+    expect(screen.getByText('surface body')).toBeInTheDocument();
+  });
+
+  it('a surface inside the Modal still closes before it', async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [open, setOpen] = useState(true);
+      return (
+        <LocaleProvider locale="en-US">
+          <Surface kind="Popover">
+            <Modal open={open} onOpenChange={setOpen} aria-label="Top">
+              <span>In host</span>
+              <Popover defaultOpen>
+                <Popover.Trigger>
+                  <Button>Inner</Button>
+                </Popover.Trigger>
+                <Popover.Content>inner body</Popover.Content>
+              </Popover>
+            </Modal>
+          </Surface>
+        </LocaleProvider>
+      );
+    }
+    render(<Page />);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('inner body')).toBeNull();
+    expect(hostShown()).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(hostShown()).toBeNull();
+    expect(screen.getByText('surface body')).toBeInTheDocument();
+  });
+
+  it('a disableEscapeClose Modal keeps the press from the popover under it', async () => {
+    const user = userEvent.setup();
+    render(
+      <LocaleProvider locale="en-US">
+        <Surface kind="Popover">
+          <Modal open onOpenChange={() => {}} disableEscapeClose aria-label="Top">
+            In host
+          </Modal>
+        </Surface>
+      </LocaleProvider>,
+    );
+    await user.keyboard('{Escape}');
+    expect(hostShown()).toBeInTheDocument();
+    expect(screen.getByText('surface body')).toBeInTheDocument();
+  });
+
+  // In a browser the closed host can be gone before the surface's listener
+  // runs (React flushes between listeners), so the press itself is marked.
+  it.each(HOSTS)('%s marks the Escape it closes on', (_n, host) => {
+    render(
+      <LocaleProvider locale="en-US">
+        {host({ open: true, onOpenChange: () => {} })}
+      </LocaleProvider>,
+    );
+    const press = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => void document.dispatchEvent(press));
+    expect(overlayStack.wasEscapeConsumed(press)).toBe(true);
+  });
+
+  it.each(['Popover', 'DropdownMenu'])('%s ignores an Escape that is already used', (kind) => {
+    render(
+      <LocaleProvider locale="en-US">
+        <Surface kind={kind}>{null}</Surface>
+      </LocaleProvider>,
+    );
+    const press = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    overlayStack.consumeEscape(press);
+    act(() => void document.dispatchEvent(press));
+    expect(screen.getByText('surface body')).toBeInTheDocument();
   });
 });

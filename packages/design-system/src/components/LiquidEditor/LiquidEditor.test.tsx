@@ -1,6 +1,6 @@
 import { readFileSync as readTouchTokens } from 'node:fs';
 import { resolve as resolveTouchTokens } from 'node:path';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactElement } from 'react';
 import { LiquidEditor } from './LiquidEditor';
@@ -169,8 +169,6 @@ describe('LiquidEditor', () => {
     // Exact match would break now that the "text" type tag rides the item's
     // trailing shortcut slot and folds into its accessible name.
     await user.click(await screen.findByRole('menuitem', { name: /First name/ }));
-    // Caret restore after the controlled onChange runs in a requestAnimationFrame;
-    // findBy retries until the value settles.
     const ta = screen.getByRole('combobox');
     await screen.findByDisplayValue('{{ first_name }}');
     expect(ta).toHaveValue('{{ first_name }}');
@@ -188,7 +186,7 @@ describe('LiquidEditor', () => {
     expect(await screen.findByRole('listbox')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: /First name/ })).toBeInTheDocument();
     await user.keyboard('{Enter}');
-    // The completion replaces the partial word; caret restore is async (rAF).
+    // The completion replaces the partial word.
     await screen.findByDisplayValue('{{ first_name');
     expect(ta).toHaveValue('{{ first_name');
     // Menu closed after accept.
@@ -360,9 +358,8 @@ describe('insert menu with grouped palette (#304)', () => {
   it('inserts a for-loop snippet for collection variables, caret after {{ item }}', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
-    // A controlled harness (not a bare onChange spy) so the caret-restore rAF
-    // — which reads the DOM textarea after React re-renders with the new
-    // controlled value — has an actual value change to restore the caret on.
+    // A controlled harness (not a bare onChange spy), so the new value stays in
+    // the field and the caret has a place in it.
     function Controlled() {
       const [value, setValue] = useState('');
       return (
@@ -381,12 +378,6 @@ describe('insert menu with grouped palette (#304)', () => {
     await user.click(screen.getByRole('menuitem', { name: /Associations/ }));
     const expected = '{% for item in record.associations %}{{ item }}{% endfor %}';
     expect(onChange).toHaveBeenCalledWith(expected);
-    // Caret restore after the controlled onChange runs in a requestAnimationFrame
-    // (same pattern as "exposes the variable-insert menu and inserts at the end");
-    // findByDisplayValue retries until the value has settled, but the rAF that
-    // restores the caret can still be pending at that instant (a controlled
-    // <textarea>'s value-assignment resets the DOM caret to the end until the
-    // rAF runs) — waitFor keeps polling past that gap.
     const ta = (await screen.findByDisplayValue(expected)) as HTMLTextAreaElement;
     await waitFor(() => {
       expect(ta.selectionStart).toBe('{% for item in record.associations %}{{ item }}'.length);
@@ -815,5 +806,129 @@ describe('DEFAULT_LIQUID_FILTERS (DS-83)', () => {
     await user.click(ta);
     await user.type(ta, '{{{{ x | lo');
     expect(await screen.findByRole('option', { name: /local_date/ })).toBeInTheDocument();
+  });
+});
+
+describe('caret after an insert (DS-134)', () => {
+  // `apply` decides when and how the parent stores what `onChange` reports.
+  function setup(initial: string, apply = (next: string, set: (v: string) => void) => set(next)) {
+    function Host() {
+      const [value, setValue] = useState(initial);
+      return (
+        <LiquidEditor value={value} onChange={(next) => apply(next, setValue)} variables={VARS} />
+      );
+    }
+    renderEditor(<Host />);
+    return screen.getByRole('combobox') as HTMLTextAreaElement;
+  }
+
+  /** Puts the caret right after `text`, which opens the list there. */
+  async function caretAfter(ta: HTMLTextAreaElement, text: string) {
+    const user = userEvent.setup();
+    await user.click(ta);
+    ta.setSelectionRange(
+      ta.value.indexOf(text) + text.length,
+      ta.value.indexOf(text) + text.length,
+    );
+    await user.keyboard('{Shift}');
+    return user;
+  }
+
+  it('text typed right after accepting a suggestion keeps its order', async () => {
+    const user = userEvent.setup();
+    const ta = setup('');
+    await user.type(ta, '{{{{ sco{Enter} }} abc');
+    expect(ta).toHaveValue('{{ score }} abc');
+  });
+
+  it('text typed right after a keyboard menu insert goes to the caret', async () => {
+    const user = userEvent.setup();
+    const ta = setup('');
+    screen.getByRole('button', { name: 'Insert tag' }).focus();
+    await user.keyboard('{Enter}');
+    await screen.findByRole('menuitem', { name: /^if Show/ });
+    await user.keyboard('if{Enter}x y');
+    expect(ta).toHaveValue('{% if x y %}{% endif %}');
+  });
+
+  it('puts the caret after the insert when the parent applies the value late', async () => {
+    // The open tag at the end: React sends the caret there while the old text shows.
+    const text = 'Hi {{ sco }} there {{ la';
+    const ta = setup(text, (next, set) => setTimeout(() => set(next), 60));
+    const user = await caretAfter(ta, 'sco');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    await waitFor(() => expect(ta).toHaveValue('Hi {{ score }} there {{ la'));
+    expect(ta.selectionStart).toBe('Hi {{ score'.length);
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it.each([
+    ['after', 'Hi {{ sco }} there  ', (v: string) => v.trimEnd(), 'Hi {{ score }} there'],
+    [
+      'before',
+      'Hi {{ sco }} there',
+      (v: string) => v.replace('Hi', 'Hey'),
+      'Hey {{ score }} there',
+    ],
+  ])('keeps the caret when the parent changes text %s it', async (_n, text, change, expected) => {
+    const ta = setup(text, (next, set) => set(change(next)));
+    const user = await caretAfter(ta, 'sco');
+    await user.keyboard('{Enter}');
+    expect(ta).toHaveValue(expected);
+    expect(ta.selectionStart).toBe(expected.indexOf('score') + 'score'.length);
+  });
+
+  it('stays in the inserted text when the parent cuts it short', async () => {
+    const ta = setup('Hi {{ sco }} there', (next, set) => set(next.slice(0, 9)));
+    ta.focus();
+    ta.setSelectionRange(3, 3);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Insert variable' }));
+    ta.setSelectionRange(3, 3);
+    await user.click(await screen.findByRole('menuitem', { name: /Score/ }));
+    expect(ta).toHaveValue('Hi {{ sco');
+    expect(ta.selectionStart).toBe('Hi {{ sco'.length);
+  });
+
+  it('leaves the caret where it was when the parent rejects the insert', async () => {
+    const ta = setup('Hi {{ sco }} there', () => {});
+    const user = await caretAfter(ta, 'sco');
+    await user.keyboard('{Enter}');
+    expect(ta).toHaveValue('Hi {{ sco }} there');
+    expect(ta.selectionStart).toBe('Hi {{ sco'.length);
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('keeps the list closed when the parent changes the inserted text', async () => {
+    const ta = setup('Hi {{ sco', (next, set) => set(next.replace('Hi', 'Hello')));
+    const user = await caretAfter(ta, 'sco');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    expect(ta).toHaveValue('Hello {{ score');
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  // user-event sends the caret to the end when React writes the CRLF value again
+  // (browsers don't), so these put it back right before the key or click.
+  it('inserts at the caret when the value has CRLF line breaks', async () => {
+    const ta = setup('a\r\nb\r\n{{ sco }} end');
+    await caretAfter(ta, 'sco');
+    ta.setSelectionRange('a\nb\n{{ sco'.length, 'a\nb\n{{ sco'.length);
+    fireEvent.keyDown(ta, { key: 'Enter' });
+    expect(ta).toHaveValue('a\nb\n{{ score }} end');
+    expect(ta.selectionStart).toBe('a\nb\n{{ score'.length);
+  });
+
+  it('inserts a menu variable at the caret when the value has CRLF line breaks', async () => {
+    const user = userEvent.setup();
+    const ta = setup('a\r\nb\r\nend');
+    await user.click(screen.getByRole('button', { name: 'Insert variable' }));
+    const item = await screen.findByRole('menuitem', { name: /Score/ });
+    ta.setSelectionRange('a\nb\n'.length, 'a\nb\n'.length);
+    fireEvent.click(item);
+    expect(ta).toHaveValue('a\nb\n{{ score }}end');
+    expect(ta.selectionStart).toBe('a\nb\n{{ score }}'.length);
   });
 });

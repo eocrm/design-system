@@ -71,6 +71,7 @@ export function Content({ children, className, style }: ContentProps) {
       if (modalStack.isEscapeHeld(e)) return;
       if (ctx.disableEscapeClose) return;
       e.preventDefault();
+      modalStack.consumeEscape(e); // a popover underneath stays open (DS-135)
       setOpen(false);
     }
     document.addEventListener('keydown', onKeyDown, true);

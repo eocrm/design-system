@@ -231,13 +231,33 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
 
     // Set while `commit` inserts: the caret is not in its final place yet.
     const committingRef = useRef(false);
+    // The last insert, until the parent's `value` arrives or the user acts.
+    const pendingRef = useRef<{ value: string; caret: number } | null>(null);
+    // A parent that applies the insert late, or changes it, resets the caret to
+    // the end: put it back, and keep the list closed. Not from a timer or a
+    // frame, which would also move it from text typed since (DS-134).
+    useLayoutEffect(() => {
+      const pending = pendingRef.current;
+      const ta = textareaRef.current;
+      pendingRef.current = null;
+      if (!pending || !ta) return;
+      // Count from the end if only the text before the caret changed.
+      const before = pending.value.slice(0, pending.caret);
+      const after = pending.value.slice(pending.caret);
+      const caret =
+        !ta.value.startsWith(before) && ta.value.endsWith(after)
+          ? ta.value.length - after.length
+          : pending.caret;
+      ta.setSelectionRange(caret, caret);
+      dismissAt(ta.value, ta.selectionStart);
+    }, [value, dismissAt]);
     const commit = useCallback(
       (nextValue: string, caret: number, refocus = false) => {
         const field = textareaRef.current;
         if (!field) return;
         // Insert only the changed part, the way typing does, so Undo takes it
         // back (DS-131). `onChange` runs from the textarea's own input event.
-        const current = field.value;
+        const { value: current, selectionStart, selectionEnd } = field;
         let from = 0;
         while (from < caret && from < current.length && current[from] === nextValue[from]) from++;
         let to = current.length;
@@ -248,21 +268,22 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
         }
         if (to > from || end > from) {
           committingRef.current = true;
+          pendingRef.current = { value: nextValue, caret };
           insertIntoField(field, from, to, nextValue.slice(from, end));
           committingRef.current = false;
         }
         field.setSelectionRange(caret, caret);
-        // Restore the caret after React applies the controlled value (a parent
-        // that applies it late resets the caret to the end otherwise).
-        requestAnimationFrame(() => {
-          const ta = textareaRef.current;
-          if (ta) {
-            // Menu inserts: DropdownMenu's closeAll() refocuses its trigger after
-            // onSelect, so take focus back here (typing/accept already own focus).
-            if (refocus) ta.focus();
-            ta.setSelectionRange(caret, caret);
-            refresh(nextValue, caret);
+        refresh(nextValue, caret);
+        // Once this event is over, before the next key:
+        queueMicrotask(() => {
+          // The parent has not applied the insert, or never will, and React has
+          // put the old text back with the caret at the end.
+          if (pendingRef.current && field.value !== nextValue) {
+            field.setSelectionRange(selectionStart, selectionEnd);
           }
+          // Menu inserts: DropdownMenu's closeAll() refocuses its trigger after
+          // onSelect, so take focus back.
+          if (refocus) field.focus({ preventScroll: true });
         });
       },
       [refresh],
@@ -271,14 +292,20 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
     const insertTemplate = useCallback(
       (template: string) => {
         const ta = textareaRef.current;
-        const start = ta?.selectionStart ?? value.length;
-        const end = ta?.selectionEnd ?? value.length;
-        const { value: next, caret } = applySnippet(value, start, end, template);
+        if (!ta) return;
+        // The field's text, not `value`: its line breaks are always LF, and the
+        // caret offsets count them that way.
+        const { value: next, caret } = applySnippet(
+          ta.value,
+          ta.selectionStart,
+          ta.selectionEnd,
+          template,
+        );
         // Same as autocomplete accept: no listbox right after a menu insert.
         dismissAt(next, caret);
         commit(next, caret, true);
       },
-      [value, commit, dismissAt],
+      [commit, dismissAt],
     );
 
     const insertVariable = useCallback(
@@ -307,6 +334,7 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
         // selection END — so any actively selected range is consumed by the
         // inserted suggestion, not left dangling after it.
         const replaceEnd = ta.selectionEnd ?? ta.selectionStart ?? 0;
+        const value = ta.value; // LF line breaks, as the offsets count them
         // A snippet replaces the whole `{%` token; drop it first so `$SEL` is empty.
         const tail = /^\s*-?%\}/.exec(value.slice(replaceEnd))?.[0].length ?? 0;
         const { value: next, caret: nextCaret } = item.snippet
@@ -329,7 +357,7 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
         commit(next, nextCaret);
         return true;
       },
-      [ac, value, close, commit, dismissAt],
+      [ac, close, commit, dismissAt],
     );
 
     const handleKeyDown = useCallback(
@@ -439,7 +467,9 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
               onChange={(e) => {
                 const next = e.target.value;
                 onChange(next);
-                if (!committingRef.current) refresh(next, e.target.selectionStart ?? next.length);
+                if (committingRef.current) return;
+                pendingRef.current = null;
+                refresh(next, e.target.selectionStart ?? next.length);
               }}
               onKeyDown={handleKeyDown}
               onKeyUp={(e) => {
@@ -448,9 +478,15 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
                 // suggestions and reset the active row to 0 — breaking keyboard
                 // navigation. Skip them; other keys still resync on key-up.
                 if (ac.open && MENU_NAV_KEYS.has(e.key)) return;
+                // Nor on the release of the key that accepted, while the parent
+                // has not applied the insert yet: the old text is showing.
+                if (pendingRef.current && (e.key === 'Enter' || e.key === 'Tab')) return;
                 refresh(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
               }}
-              onClick={(e) => refresh(e.currentTarget.value, e.currentTarget.selectionStart ?? 0)}
+              onClick={(e) => {
+                pendingRef.current = null;
+                refresh(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
+              }}
               onScroll={syncScroll}
               onBlur={close}
             />

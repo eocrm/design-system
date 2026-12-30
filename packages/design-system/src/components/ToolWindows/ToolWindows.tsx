@@ -12,7 +12,7 @@ import {
 } from 'react';
 import clsx from 'clsx';
 import { COLLAPSE_BREAKPOINT_PX, contentWidth } from '../_internal/collapse';
-import { overlayStack } from '../_internal/overlay';
+import { isTourHeld, overlayStack } from '../_internal/overlay';
 import { FOCUSABLE_SELECTOR } from '../_internal/overlay/useFocusTrap';
 import { mergeRefs } from '../_internal/refs';
 import { useSize } from '../_internal/useSize';
@@ -413,6 +413,8 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
       const target = e.target instanceof Element ? e.target : null;
       const strip = target?.closest('[role="toolbar"]');
       if (strip && strip.parentElement === rootRef.current && target?.closest('button')) return;
+      // A tour pointing into this frame doesn't dismiss it (#684).
+      if (isTourHeld(target, rootRef.current, null)) return;
       const inFrame = target !== null && rootRef.current?.contains(target);
       if (!inFrame && (overlayStack.hasOpenFloating() || overlayStack.topDepth() > 0)) return;
       closeSheetRef.current();
