@@ -880,6 +880,27 @@ describe('caret after an insert (DS-134)', () => {
     expect(ta.selectionStart).toBe(expected.indexOf('score') + 'score'.length);
   });
 
+  it('stays in the inserted text when the parent cuts it short', async () => {
+    const ta = setup('Hi {{ sco }} there', (next, set) => set(next.slice(0, 9)));
+    ta.focus();
+    ta.setSelectionRange(3, 3);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Insert variable' }));
+    ta.setSelectionRange(3, 3);
+    await user.click(await screen.findByRole('menuitem', { name: /Score/ }));
+    expect(ta).toHaveValue('Hi {{ sco');
+    expect(ta.selectionStart).toBe('Hi {{ sco'.length);
+  });
+
+  it('leaves the caret where it was when the parent rejects the insert', async () => {
+    const ta = setup('Hi {{ sco }} there', () => {});
+    const user = await caretAfter(ta, 'sco');
+    await user.keyboard('{Enter}');
+    expect(ta).toHaveValue('Hi {{ sco }} there');
+    expect(ta.selectionStart).toBe('Hi {{ sco'.length);
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
   it('keeps the list closed when the parent changes the inserted text', async () => {
     const ta = setup('Hi {{ sco', (next, set) => set(next.replace('Hi', 'Hello')));
     const user = await caretAfter(ta, 'sco');

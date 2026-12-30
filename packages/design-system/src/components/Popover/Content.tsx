@@ -71,7 +71,7 @@ export const Content = forwardRef<HTMLDivElement, PopoverContentProps>(function 
   const inOverlay = useInOverlay(ctx.triggerRef, ctx.open);
   // #274: hosts yield Escape while we're open — our capture listener
   // closes us (or one menu level) on the same press instead.
-  const floatingId = useFloatingSurface(ctx.open, true);
+  const floatingId = useFloatingSurface(ctx.open, overlayStack.isUncovered);
   const { markPress, unlessNested } = useNestedPress();
   const arrowRef = useRef<HTMLSpanElement | null>(null);
 

@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 export type OverlayStackMode = 'replace' | 'overlay';
 
@@ -8,12 +8,11 @@ interface Entry {
   order: number;
 }
 
-// Internal list of open overlay entries in open order, the latest last.
+// Internal ordered list of open overlay entries, most-recently-registered last.
 const stack: Entry[] = [];
 const listeners = new Set<() => void>();
-// Open floating surfaces, by id, with their open order. `Infinity`: no host
-// ever covers it (every surface but Popover, DropdownMenu and a non-modal Tour).
-const floating = new Map<string, number>();
+// Open floating surfaces, by id, with a check: would it act on an Escape now?
+const floating = new Map<string, () => boolean>();
 let lastOrder = 0;
 // Escape events already handled (surface closed on them). Order-independent
 // complement to the registry: a re-render can re-register a surface's
@@ -29,9 +28,9 @@ const heldEscapes = new WeakSet<Event>();
 // Open floating surfaces (Select listbox, Popover, DropdownMenu levels,
 // date/time popovers, Rail flyout). Hosts' Escape handlers yield while any
 // is open so a single press closes the innermost surface, not the host too
-// (#274). The registry is global, not host-scoped. A Popover, DropdownMenu or
-// non-modal Tour that a host opened on top of is `covered`: it leaves Escape alone and the
-// host does not yield to it (DS-135).
+// (#274). The registry is global, not host-scoped. A surface that leaves Escape
+// alone for now does not count: a Popover or DropdownMenu that a host opened on
+// top of, or a non-modal Tour without focus (DS-135).
 
 function notify() {
   for (const fn of listeners) fn();
@@ -49,13 +48,8 @@ function topEntry(): Entry | null {
   return stack.length === 0 ? null : stack[stack.length - 1]!;
 }
 
-/** A host opened after this surface, so it lies underneath. */
-function covered(order: number): boolean {
-  return stack.some((e) => e.order > order);
-}
-
 /**
- * Module-level singleton tracking open overlay ids in the order they opened.
+ * Module-level singleton tracking open overlay ids in registration order.
  * Each overlay (Modal, Drawer) calls `register` on open and `unregister` on close. Depth is
  * the overlay's index in the open-stack (0 = bottom, length-1 = top).
  * Subscribers are notified after every register/unregister so consumers
@@ -70,7 +64,6 @@ export const overlayStack = {
     const idx = indexOf(id);
     if (idx === -1) {
       stack.push({ id, mode, order });
-      stack.sort((a, b) => a.order - b.order); // nested hosts register child-first in one commit
     } else {
       stack[idx]!.mode = mode;
     }
@@ -99,16 +92,20 @@ export const overlayStack = {
     return ++lastOrder;
   },
   /** Register an open floating surface (Escape-yield participant, #274).
-   *  Pass its open order if a later host covers it (DS-135). */
-  registerFloating(id: string, order = Infinity): void {
-    floating.set(id, order);
+   *  `claims`: whether it would act on an Escape right now (DS-135). */
+  registerFloating(id: string, claims: () => boolean = () => true): void {
+    floating.set(id, claims);
+  },
+  /** No host opened after `order`, so nothing covers a surface that did. */
+  isUncovered(order: number): boolean {
+    return stack.every((e) => e.order < order);
   },
   unregisterFloating(id: string): void {
     floating.delete(id);
   },
-  /** True while a floating surface no host covers is open — hosts yield Escape to it. */
+  /** True while an open floating surface claims Escape — hosts yield to it. */
   hasOpenFloating(): boolean {
-    return [...floating.values()].some((order) => !covered(order));
+    return [...floating.values()].some((claims) => claims());
   },
   /** A closing surface or host marks its Escape so the others leave it alone even
    *  when its listener ran first (registration order is not stable). */
@@ -129,7 +126,7 @@ export const overlayStack = {
   },
   /**
    * True iff `id` is the INNERMOST open floating surface — the last one
-   * registered that no host covers (surfaces register on open, outer-first, so the most-recently-
+   * registered that claims Escape (surfaces register on open, outer-first, so the most-recently-
    * opened is innermost). On Escape every surface defers unless it's innermost,
    * so one press closes exactly the deepest surface (#280). Order-independent of
    * listener firing: it reads the registry, not the event. Returns false if `id`
@@ -144,7 +141,7 @@ export const overlayStack = {
   isTopFloating(id: string): boolean {
     let last: string | undefined;
     // Map preserves insertion (open) order
-    for (const [x, order] of floating) if (!covered(order)) last = x;
+    for (const [x, claims] of floating) if (claims()) last = x;
     return last === id;
   },
   /** Subscribe to register/unregister notifications. Returns unsubscribe. */
@@ -252,17 +249,20 @@ export function useOverlayStack(
  * the next press reaches the host. Layout effect: the registration must be
  * observable before the browser can deliver the next keydown.
  *
- * `coverable`: a host opened later takes Escape first, for a surface that stays
- * open under a Modal opened from it (DS-135). Its handler must check
- * `isTopFloating` and `wasEscapeConsumed`.
+ * `claims`: for a surface that at times leaves Escape to a host, whether it
+ * would act on one right now (DS-135); gets the surface's open order. Its handler
+ * must check `isTopFloating` and `wasEscapeConsumed`.
  */
-export function useFloatingSurface(open: boolean, coverable = false): string {
+export function useFloatingSurface(open: boolean, claims?: (order: number) => boolean): string {
   const id = useId();
-  const openOrder = useOpenOrder(open);
-  const order = coverable ? openOrder : Infinity;
+  const order = useOpenOrder(open);
+  const claimsRef = useRef(claims);
+  useLayoutEffect(() => {
+    claimsRef.current = claims;
+  });
   useLayoutEffect(() => {
     if (!open) return;
-    overlayStack.registerFloating(id, order);
+    overlayStack.registerFloating(id, () => claimsRef.current?.(order) ?? true);
     return () => {
       overlayStack.unregisterFloating(id);
     };

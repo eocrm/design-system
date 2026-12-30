@@ -303,28 +303,29 @@ const TourSession = forwardRef<HTMLDivElement, TourSessionProps>(function TourSe
   // Gated on `current` too: an empty/out-of-range step renders nothing (see
   // the early return below), so it must not register as a floating surface
   // or handle Escape.
-  // Non-modal only: a Modal opened later takes Escape (DS-135); the tour ignores
-  // it while focus is elsewhere, so the Modal must not wait for it.
-  const floatingId = useFloatingSurface(!closing && !!current, !modal);
+  // modal={false} leaves the rest of the page usable, so Escape typed into an
+  // unrelated page control (a filter input, a form field) must not skip the
+  // tour out from under the user — only Escape while focus is actually in the
+  // card counts, and a Modal with focus does not wait for the tour (DS-135).
+  // Modal mode is unaffected: the page is blocked behind the scrim, so Escape
+  // always means "skip".
+  const floatingId = useFloatingSurface(
+    !closing && !!current,
+    () => modal || !!cardRef.current?.contains(document.activeElement),
+  );
   const hasCurrent = !!current;
   useEffect(() => {
     if (closing || !hasCurrent) return;
     const onDocKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || !overlayStack.isTopFloating(floatingId)) return;
       if (overlayStack.wasEscapeConsumed(e)) return;
-      // modal={false} leaves the rest of the page usable, so Escape typed
-      // into an unrelated page control (a filter input, a form field) must
-      // not skip the tour out from under the user — only Escape while focus
-      // is actually in the card counts. Modal mode is unaffected: the page
-      // is blocked behind the scrim, so Escape always means "skip".
-      if (!modal && !cardRef.current?.contains(document.activeElement)) return;
       e.preventDefault();
       overlayStack.consumeEscape(e);
       finishRef.current('skipped');
     };
     document.addEventListener('keydown', onDocKeyDown, true);
     return () => document.removeEventListener('keydown', onDocKeyDown, true);
-  }, [closing, floatingId, hasCurrent, modal]);
+  }, [closing, floatingId, hasCurrent]);
 
   // ---- Positioning ----
   const side = current?.side ?? 'bottom';

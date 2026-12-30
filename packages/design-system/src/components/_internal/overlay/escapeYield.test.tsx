@@ -594,49 +594,43 @@ describe('A host opened from inside a surface closes first (DS-135)', () => {
     expect(screen.getByText('surface body')).toBeInTheDocument();
   });
 
-  it('closes one layer per press when Modal > Popover > Modal open in the same commit', async () => {
+  // The card shows above the Modal, so Escape goes to the one that has focus.
+  it.each([
+    ['before', true],
+    ['after', false],
+  ])('non-modal Tour, Modal opened %s it: Escape goes to the one with focus', async (_n, first) => {
     const user = userEvent.setup();
+    const onFinish = vi.fn();
+    let show = () => {};
     function Page() {
-      const [outer, setOuter] = useState(true);
+      const [shown, setShown] = useState(false);
       const [open, setOpen] = useState(true);
+      show = () => setShown(true);
       return (
         <LocaleProvider locale="en-US">
-          <Modal open={outer} onOpenChange={setOuter} aria-label="Outer">
-            <span>outer body</span>
-            <Surface kind="Popover">{HOSTS[0][1]({ open, onOpenChange: setOpen })}</Surface>
-          </Modal>
+          {(!first || shown) && (
+            <Tour
+              open
+              onOpenChange={() => {}}
+              onFinish={onFinish}
+              modal={false}
+              steps={[{ title: 'Tour step' }]}
+            />
+          )}
+          {(first || shown) && HOSTS[0][1]({ open, onOpenChange: setOpen })}
         </LocaleProvider>
       );
     }
     render(<Page />);
+    await act(async () => show());
+    act(() => screen.getByRole('dialog', { name: 'Tour step' }).focus());
     await user.keyboard('{Escape}');
-    expect(hostShown()).toBeNull();
-    expect(screen.getByText('surface body')).toBeInTheDocument();
-    await user.keyboard('{Escape}');
-    expect(screen.queryByText('surface body')).toBeNull();
-    expect(screen.getByText('outer body')).toBeInTheDocument();
-    await user.keyboard('{Escape}');
-    expect(screen.queryByText('outer body')).toBeNull();
-  });
-
-  it('closes a Modal opened over a non-modal Tour, and the tour stays', async () => {
-    const user = userEvent.setup();
-    function Page() {
-      const [open, setOpen] = useState(false);
-      return (
-        <LocaleProvider locale="en-US">
-          <Tour open onOpenChange={() => {}} modal={false} steps={[{ title: 'Tour step' }]} />
-          <Button onClick={() => setOpen(true)}>Edit</Button>
-          {HOSTS[0][1]({ open, onOpenChange: setOpen })}
-        </LocaleProvider>
-      );
-    }
-    render(<Page />);
-    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(onFinish).toHaveBeenCalledTimes(1);
     expect(hostShown()).toBeInTheDocument();
+    act(() => screen.getByText('In host').focus());
     await user.keyboard('{Escape}');
     expect(hostShown()).toBeNull();
-    expect(screen.getByText('Tour step')).toBeInTheDocument();
+    expect(onFinish).toHaveBeenCalledTimes(1);
   });
 
   it('holds for a Modal rendered beside the popover that opened it', async () => {

@@ -241,11 +241,13 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
       const ta = textareaRef.current;
       pendingRef.current = null;
       if (!pending || !ta) return;
-      // Count from the end if the text before the caret is what changed.
-      const same = ta.value.startsWith(pending.value.slice(0, pending.caret));
-      const caret = same
-        ? pending.caret
-        : Math.max(0, ta.value.length - (pending.value.length - pending.caret));
+      // Count from the end if only the text before the caret changed.
+      const before = pending.value.slice(0, pending.caret);
+      const after = pending.value.slice(pending.caret);
+      const caret =
+        !ta.value.startsWith(before) && ta.value.endsWith(after)
+          ? ta.value.length - after.length
+          : pending.caret;
       ta.setSelectionRange(caret, caret);
       dismissAt(ta.value, ta.selectionStart);
     }, [value, dismissAt]);
@@ -255,7 +257,7 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
         if (!field) return;
         // Insert only the changed part, the way typing does, so Undo takes it
         // back (DS-131). `onChange` runs from the textarea's own input event.
-        const current = field.value;
+        const { value: current, selectionStart, selectionEnd } = field;
         let from = 0;
         while (from < caret && from < current.length && current[from] === nextValue[from]) from++;
         let to = current.length;
@@ -272,9 +274,17 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
         }
         field.setSelectionRange(caret, caret);
         refresh(nextValue, caret);
-        // Menu inserts: DropdownMenu's closeAll() refocuses its trigger after
-        // onSelect, so take focus back once this event is over, before the next key.
-        if (refocus) queueMicrotask(() => field.focus({ preventScroll: true }));
+        // Once this event is over, before the next key:
+        queueMicrotask(() => {
+          // The parent has not applied the insert, or never will, and React has
+          // put the old text back with the caret at the end.
+          if (pendingRef.current && field.value !== nextValue) {
+            field.setSelectionRange(selectionStart, selectionEnd);
+          }
+          // Menu inserts: DropdownMenu's closeAll() refocuses its trigger after
+          // onSelect, so take focus back.
+          if (refocus) field.focus({ preventScroll: true });
+        });
       },
       [refresh],
     );
