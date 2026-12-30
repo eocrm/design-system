@@ -13,7 +13,13 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { emptyStateText } from './emptyStateText';
 import { useSelectContext, type SelectContextValue } from './context';
 import { mergeRefs } from '../_internal/refs';
-import { isTourHeld, overlayStack, useFloatingSurface, useInOverlay } from '../_internal/overlay';
+import {
+  isTourHeld,
+  overlayStack,
+  useCoveredStyle,
+  useFloatingSurface,
+  useInOverlay,
+} from '../_internal/overlay';
 import type { SelectOption } from './utils-types';
 import { isCreateRow } from './utils';
 import { Empty } from './Empty';
@@ -78,6 +84,7 @@ export function Listbox() {
   // #274: hosts yield Escape while we're open — our own capture/element
   // handler closes us on the same press instead of the Modal/Drawer.
   const floatingId = useFloatingSurface(ctx.open, undefined, ctx.listboxRef, ctx.triggerRootRef);
+  const coveredStyle = useCoveredStyle(floatingId);
 
   const widestRef = useRef(0);
   const { refs, floatingStyles, isPositioned } = useFloating({
@@ -225,7 +232,7 @@ export function Listbox() {
       ref={mergeRefs<HTMLDivElement>(ctx.listboxRef, refs.setFloating)}
       data-in-overlay={inOverlay ? '' : undefined}
       className={clsx(styles.listbox)}
-      style={floatingStyles}
+      style={{ ...floatingStyles, ...coveredStyle }}
     >
       {/* In-panel search for multi-summary-searchable mode. Single-mode
           searchable Select keeps the search input AS the trigger

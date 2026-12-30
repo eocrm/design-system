@@ -11,7 +11,13 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { isTourHeld, overlayStack, useFloatingSurface, useInOverlay } from '../_internal/overlay';
+import {
+  isTourHeld,
+  overlayStack,
+  useCoveredStyle,
+  useFloatingSurface,
+  useInOverlay,
+} from '../_internal/overlay';
 import clsx from 'clsx';
 import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react-dom';
 import { Check, ChevronDown } from 'lucide-react';
@@ -283,7 +289,7 @@ export const TimeField = forwardRef<HTMLDivElement, TimeFieldProps>(function Tim
   const inOverlay = useInOverlay(wrapperRef, open);
   // #274: hosts yield Escape while we're open — our own capture/element
   // handler closes us on the same press instead of the Modal/Drawer.
-  useFloatingSurface(open);
+  const coveredStyle = useCoveredStyle(useFloatingSurface(open));
 
   const handleToggle = useCallback(() => {
     if (isDisabled) return;
@@ -647,7 +653,7 @@ export const TimeField = forwardRef<HTMLDivElement, TimeFieldProps>(function Tim
           <div
             ref={refs.setFloating}
             id={popoverId}
-            style={floatingStyles}
+            style={{ ...floatingStyles, ...coveredStyle }}
             className={styles.timePopover}
             // Marker attribute: TimeField may be embedded inside a parent
             // popover (the DatePicker's calendar dialog) whose own outside-

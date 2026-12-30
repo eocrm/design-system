@@ -13,7 +13,13 @@ import {
   type MouseEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { isTourHeld, overlayStack, useFloatingSurface, useInOverlay } from '../_internal/overlay';
+import {
+  isTourHeld,
+  overlayStack,
+  useCoveredStyle,
+  useFloatingSurface,
+  useInOverlay,
+} from '../_internal/overlay';
 import clsx from 'clsx';
 import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react-dom';
 import { Calendar as CalendarIcon, X } from 'lucide-react';
@@ -523,7 +529,7 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
   const inOverlay = useInOverlay(wrapperRef, open);
   // #274: hosts yield Escape while we're open — our own capture/element
   // handler closes us on the same press instead of the Modal/Drawer.
-  useFloatingSurface(open);
+  const coveredStyle = useCoveredStyle(useFloatingSurface(open));
 
   const showClear = clearable && value != null && !disabled;
 
@@ -602,7 +608,7 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
         createPortal(
           <div
             ref={refs.setFloating}
-            style={floatingStyles}
+            style={{ ...floatingStyles, ...coveredStyle }}
             className={styles.popover}
             data-in-overlay={inOverlay ? '' : undefined}
             role="dialog"

@@ -9,6 +9,9 @@ import { Lightbox } from '../../Lightbox';
 import { Popover } from '../../Popover';
 import { DropdownMenu } from '../../DropdownMenu';
 import { Select } from '../../Select';
+import { DatePicker } from '../../DatePicker';
+import { DateRangePicker } from '../../DateRangePicker';
+import { TimeField } from '../../TimeField';
 import { Button } from '../../Button';
 import { overlayStack } from './index';
 
@@ -371,14 +374,14 @@ describe.each([
   });
 });
 
-// DS-138: the level sets the z-index (coveredLevel.test.ts checks the CSS).
+// DS-138: jsdom has no layers, so this reads the elevated layer the panel gets.
+// tests/popover-nested-press.spec.ts compares the real ones.
 describe('a panel covered by a dialog opened from it', () => {
-  const level = (el: HTMLElement | null) => {
-    const panel = el?.closest<HTMLElement>('[data-popover-content], [data-dropdown-menu-content]');
-    return panel?.hasAttribute('data-covered')
-      ? panel.style.getPropertyValue('--covered-level')
-      : null;
-  };
+  const layer = (el: HTMLElement) =>
+    el
+      .closest<HTMLElement>('[data-in-overlay][style]')!
+      .style.getPropertyValue('--z-overlay-floating');
+  const under = (n: number) => `calc(var(--z-modal) + ${n})`;
 
   function Later({ children }: { children: ReactNode }) {
     const [on, setOn] = useState(false);
@@ -417,15 +420,15 @@ describe('a panel covered by a dialog opened from it', () => {
       );
     });
     const body = screen.getByText('Panel body');
-    expect(level(body)).toBeNull();
+    expect(layer(body)).toBe('');
     await openNext(0);
-    expect(level(body)).toBe('1');
+    expect(layer(body)).toBe(under(1));
     await openNext(1); // a third dialog: the panel keeps its place
-    expect(level(body)).toBe('1');
+    expect(layer(body)).toBe(under(1));
     await escape();
-    expect(level(body)).toBe('1');
+    expect(layer(body)).toBe(under(1));
     await escape();
-    expect(level(body)).toBeNull();
+    expect(layer(body)).toBe('');
   });
 
   it('DropdownMenu: the same', async () => {
@@ -446,11 +449,90 @@ describe('a panel covered by a dialog opened from it', () => {
         </ModalHost>,
       );
     });
-    expect(level(screen.getByText('Edit'))).toBeNull();
+    expect(layer(screen.getByText('Edit'))).toBe('');
     await openNext(0);
-    expect(level(screen.getByText('Edit'))).toBe('1');
+    expect(layer(screen.getByText('Edit'))).toBe(under(1));
     await escape();
-    expect(level(screen.getByText('Edit'))).toBeNull();
+    expect(layer(screen.getByText('Edit'))).toBe('');
+  });
+
+  it('a nested Popover on the page goes under the first dialog', async () => {
+    await act(async () => {
+      render(
+        <Popover defaultOpen>
+          <Popover.Trigger>
+            <Button>Outer</Button>
+          </Popover.Trigger>
+          <Popover.Content>
+            <Popover defaultOpen>
+              <Popover.Trigger>
+                <Button>Inner</Button>
+              </Popover.Trigger>
+              <Popover.Content>
+                <p>Panel body</p>
+                <Later>
+                  <ModalHost name="a" />
+                </Later>
+              </Popover.Content>
+            </Popover>
+          </Popover.Content>
+        </Popover>,
+      );
+    });
+    expect(layer(screen.getByText('Panel body'))).toBe('');
+    await openNext(0);
+    expect(layer(screen.getByText('Panel body'))).toBe(under(-1));
+  });
+
+  // These can stay open while the app opens a dialog: a multiple Select after a
+  // pick or a create, the others when the dialog comes on its own (a timer).
+  it.each<[string, ReactNode, () => HTMLElement]>([
+    [
+      'Select',
+      <Select
+        key="s"
+        multiple
+        defaultOpen
+        aria-label="Tags"
+        options={[{ value: 'vip', label: 'VIP' }]}
+      />,
+      () => screen.getByRole('listbox', { hidden: true }).parentElement!,
+    ],
+    [
+      'DatePicker',
+      <DatePicker key="d" aria-label="Due" />,
+      () => screen.getByRole('dialog', { name: 'Open calendar', hidden: true }),
+    ],
+    [
+      'DateRangePicker',
+      <DateRangePicker key="r" aria-label="Period" />,
+      () => screen.getByRole('dialog', { name: 'Open calendar', hidden: true }),
+    ],
+    [
+      'TimeField',
+      <TimeField key="t" aria-label="Time" value={{ hours: 9, minutes: 0 }} onChange={() => {}} />,
+      () => document.querySelector<HTMLElement>('[data-timefield-popover]')!,
+    ],
+  ])('%s: the same', async (name, field, panel) => {
+    await act(async () => {
+      render(
+        <>
+          <ModalHost name="a">{field}</ModalHost>
+          <Later>
+            <ModalHost name="b" />
+          </Later>
+        </>,
+      );
+    });
+    // The date fields open from the input, TimeField from its button.
+    if (name !== 'Select')
+      await act(async () => {
+        const triggers = document.querySelectorAll('[data-modal-portal-root] [aria-haspopup]');
+        fireEvent.click(triggers[triggers.length - 1]!);
+      });
+    expect(layer(panel())).toBe('');
+    await openNext(0);
+    expect(layer(panel())).toBe(under(1));
   });
 });
 

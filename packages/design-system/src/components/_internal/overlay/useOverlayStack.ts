@@ -338,17 +338,19 @@ export function useFloatingSurface(
 }
 
 /**
- * Props for the panel of the floating surface `id` that can open a Modal, Drawer
- * or Lightbox from its content. Elevated above its own dialog, it would paint over
- * that later one too (DS-138): `data-covered` and `--covered-level` let its CSS
- * put it between the two.
+ * Style for the panel of the elevated floating surface `id`. Elevated above its
+ * own dialog, it would paint over a dialog opened later too (DS-138). Dialogs sit
+ * at `--z-modal` + 2 * depth, so while one covers the panel, the panel's elevated
+ * layer becomes the odd one just under it (and above the dialog before, if any).
  */
-export function useCovered(id: string): { 'data-covered'?: ''; style?: CSSProperties } {
+export function useCoveredStyle(id: string): CSSProperties | undefined {
   const level = useSyncExternalStore(
     overlayStack._subscribe,
     () => overlayStack.coveredLevel(id),
     () => null,
   );
-  if (level === null) return {};
-  return { 'data-covered': '', style: { '--covered-level': level } as CSSProperties };
+  if (level === null) return undefined;
+  return {
+    '--z-overlay-floating': `calc(var(--z-modal) + ${level * 2 - 1})`,
+  } as CSSProperties;
 }
