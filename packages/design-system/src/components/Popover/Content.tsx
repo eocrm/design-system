@@ -120,11 +120,16 @@ export const Content = forwardRef<HTMLDivElement, PopoverContentProps>(function 
     resolvedSide
   ];
 
-  // Focus the panel on open. preventScroll matches DropdownMenu/Tooltip.
+  // Focus the panel on open, unless something nested in it opened with it and
+  // has the focus (DS-136). preventScroll matches DropdownMenu/Tooltip.
   useLayoutEffect(() => {
     if (!ctx.open) return;
-    queueMicrotask(() => ctx.contentRef.current?.focus({ preventScroll: true }));
-  }, [ctx.open, ctx.contentRef]);
+    queueMicrotask(() => {
+      if (overlayStack.isTopFloating(floatingId)) {
+        ctx.contentRef.current?.focus({ preventScroll: true });
+      }
+    });
+  }, [ctx.open, ctx.contentRef, floatingId]);
 
   // Escape closes; capture phase fires before focused widgets that may
   // stopPropagation.

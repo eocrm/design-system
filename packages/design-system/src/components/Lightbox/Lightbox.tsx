@@ -17,7 +17,13 @@ import { Image } from '../Image';
 import { Skeleton } from '../Skeleton';
 import { useFocusTrap } from '../_internal/overlay/useFocusTrap';
 import { useScrollLock } from '../_internal/overlay/useScrollLock';
-import { overlayStack, restoreFocusTo, useOverlayStack } from '../_internal/overlay';
+import {
+  overlayStack,
+  restoreFocusTo,
+  useInertBackground,
+  useInitialFocus,
+  useOverlayStack,
+} from '../_internal/overlay';
 import { useTranslation } from '../../i18n/useTranslation';
 import styles from './Lightbox.module.scss';
 
@@ -230,20 +236,7 @@ export function Lightbox({
   }, [open, current]);
 
   // Inert the rest of the page while we're the top overlay (mirrors Modal.Overlay).
-  useEffect(() => {
-    if (!open || !isTop) return;
-    const kids = Array.from(document.body.children) as HTMLElement[];
-    const restore: Array<{ el: HTMLElement; had: boolean }> = [];
-    for (const el of kids) {
-      if (el.matches(PORTAL_EXEMPT)) continue;
-      const had = el.hasAttribute('inert');
-      if (!had) el.setAttribute('inert', '');
-      restore.push({ el, had });
-    }
-    return () => {
-      for (const { el, had } of restore) if (!had) el.removeAttribute('inert');
-    };
-  }, [open, isTop]);
+  useInertBackground(id, open && isTop, PORTAL_EXEMPT);
 
   // Keyboard: Esc closes, ← → navigate (capture-phase + gated to top, like Modal.Content).
   useEffect(() => {
@@ -285,21 +278,7 @@ export function Lightbox({
     return () => document.removeEventListener('keydown', onKeyDown, true);
   }, [open, isTop, n, close, goNext, goPrev]);
 
-  // Move focus into the overlay on open. Gated to the OPEN transition only
-  // (like Modal/Drawer, #551): isTop also flips false -> true when a nested
-  // overlay (e.g. a Modal opened above the Lightbox) closes, and re-running
-  // unconditionally here would steal focus back from wherever that overlay
-  // restored it.
-  const initialFocusPendingRef = useRef(true);
-  useLayoutEffect(() => {
-    if (!open) {
-      initialFocusPendingRef.current = true;
-      return;
-    }
-    if (!isTop || !initialFocusPendingRef.current) return;
-    initialFocusPendingRef.current = false;
-    dialogRef.current?.focus();
-  }, [open, isTop]);
+  useInitialFocus(id, open, isTop, dialogRef);
 
   // Keep the active thumbnail in view (guarded — jsdom has no scrollIntoView).
   const thumbRefs = useRef<Array<HTMLDivElement | null>>([]);

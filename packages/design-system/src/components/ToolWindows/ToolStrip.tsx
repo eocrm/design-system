@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from '../../i18n/useTranslation';
+import { Badge } from '../Badge';
 import type { ToolWindow } from './ToolWindows';
 import styles from './ToolWindows.module.scss';
 
@@ -60,6 +61,12 @@ export function ToolStrip({ side, tools, isOpen, controls, buttonId, onToggle }:
           {tool.icon}
         </span>
         <span className={styles.toolLabel}>{tool.label}</span>
+        {tool.count !== undefined && (
+          <>
+            {' ' /* splits the label and the count in the button's name */}
+            <Badge size="sm">{tool.count > 99 ? '99+' : tool.count}</Badge>
+          </>
+        )}
       </button>
     );
   };

@@ -511,3 +511,86 @@ describe('splitterHitArea', () => {
     expect(screen.getByTestId('frame').className).not.toMatch(/hit(Sm|Md|Lg)/);
   });
 });
+
+describe('panel headings (DS-132)', () => {
+  const open = { start: 'catalog' };
+
+  it('titles are plain text by default and a heading of headingLevel when set', () => {
+    const { rerender } = render(
+      <ToolWindows tools={tools} defaultOpen={open}>
+        <div />
+      </ToolWindows>,
+    );
+    expect(screen.queryByRole('heading')).toBeNull();
+    rerender(
+      <ToolWindows tools={tools} defaultOpen={open} headingLevel={2}>
+        <div />
+      </ToolWindows>,
+    );
+    expect(screen.getByRole('heading', { level: 2, name: 'Catalog' })).toBeInTheDocument();
+    expect(panel('Catalog')).toBeInTheDocument();
+  });
+
+  it('titleId names the title, which then takes focus from code but is no Tab stop', async () => {
+    const named = tools.map((t) => (t.id === 'props' ? { ...t, titleId: 'props-title' } : t));
+    function App() {
+      const [end, setEnd] = useState<string | null>(null);
+      useEffect(() => {
+        if (end) document.getElementById('props-title')?.focus();
+      }, [end]);
+      return (
+        <ToolWindows
+          tools={named}
+          headingLevel={3}
+          open={{ end }}
+          onOpenChange={(next) => setEnd(next.end)}
+        >
+          <button onClick={() => setEnd('props')}>Show properties</button>
+        </ToolWindows>
+      );
+    }
+    render(<App />);
+    await userEvent.click(btn('Show properties'));
+    const title = screen.getByRole('heading', { level: 3, name: 'Properties' });
+    expect(title).toHaveFocus();
+    expect(title).toHaveAttribute('tabindex', '-1');
+    expect(panel('Properties')).toHaveAttribute('aria-labelledby', 'props-title');
+  });
+
+  it('a title without titleId takes no focus', () => {
+    render(
+      <ToolWindows tools={tools} defaultOpen={open} headingLevel={2}>
+        <div />
+      </ToolWindows>,
+    );
+    expect(screen.getByRole('heading')).not.toHaveAttribute('tabindex');
+  });
+});
+
+describe('strip button count (DS-132)', () => {
+  const counted = (count?: number) => tools.map((t) => (t.id === 'catalog' ? { ...t, count } : t));
+  const renderCount = (count?: number) =>
+    render(
+      <ToolWindows tools={counted(count)} defaultOpen={{ start: 'catalog' }}>
+        <div />
+      </ToolWindows>,
+    );
+
+  it('joins the button name, not the panel, Hide or splitter names', () => {
+    renderCount(3);
+    expect(btn('Catalog 3')).toBeInTheDocument();
+    expect(panel('Catalog')).toBeInTheDocument();
+    expect(btn('Hide Catalog')).toBeInTheDocument();
+    expect(screen.getByRole('separator', { name: 'Resize Catalog' })).toBeInTheDocument();
+  });
+
+  it.each([
+    [0, 'Catalog 0'],
+    [99, 'Catalog 99'],
+    [100, 'Catalog 99+'],
+    [undefined, 'Catalog'],
+  ])('count %s reads "%s"', (count, name) => {
+    renderCount(count);
+    expect(btn(name)).toBeInTheDocument();
+  });
+});

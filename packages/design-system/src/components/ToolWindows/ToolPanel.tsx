@@ -5,11 +5,12 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { overlayStack } from '../_internal/overlay';
 import { Button } from '../Button';
 import { areaOf } from './layout';
-import type { ToolWindow } from './ToolWindows';
+import type { ToolWindow, ToolWindowsProps } from './ToolWindows';
 import styles from './ToolWindows.module.scss';
 
 interface ToolPanelProps {
   tool: ToolWindow;
+  headingLevel: ToolWindowsProps['headingLevel'];
   /** Painted (not `hidden`): shown, or still closing. */
   open: boolean;
   /** Its close is animating (narrow: the sheet slides out). */
@@ -27,6 +28,7 @@ interface ToolPanelProps {
 /** A tool's panel: header (title, actions, Hide) and scrolling body. Internal to ToolWindows. */
 export function ToolPanel({
   tool,
+  headingLevel,
   open,
   closing,
   ids,
@@ -36,6 +38,8 @@ export function ToolPanel({
   onPointerDown,
 }: ToolPanelProps) {
   const t = useTranslation();
+  const Title = headingLevel ? (`h${headingLevel}` as const) : 'span';
+  const titleId = tool.titleId ?? ids.title;
   const sectionRef = useRef<HTMLElement>(null);
   const unmountRef = useRef(onUnmountWithFocus);
   unmountRef.current = onUnmountWithFocus;
@@ -61,7 +65,7 @@ export function ToolPanel({
     <section
       ref={sectionRef}
       id={ids.panel}
-      aria-labelledby={ids.title}
+      aria-labelledby={titleId}
       tabIndex={-1}
       hidden={!open}
       // Closing: still painted for its transition, but out of the tab order,
@@ -72,9 +76,13 @@ export function ToolPanel({
       onPointerDown={onPointerDown}
     >
       <div className={styles.header}>
-        <span id={ids.title} className={styles.title}>
+        <Title
+          id={titleId}
+          className={styles.title}
+          tabIndex={tool.titleId === undefined ? undefined : -1}
+        >
           {tool.label}
-        </span>
+        </Title>
         {tool.actions != null && <div className={styles.actions}>{tool.actions}</div>}
         <Button
           className={styles.hide}

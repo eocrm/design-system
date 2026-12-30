@@ -8,11 +8,11 @@ interface Entry {
   order: number;
 }
 
-// Internal ordered list of open overlay entries, most-recently-registered last.
+// Internal list of open overlay entries, sorted by open order: last opened last.
 const stack: Entry[] = [];
 const listeners = new Set<() => void>();
-// Open floating surfaces, by id, with a check: would it act on an Escape now?
-const floating = new Map<string, () => boolean>();
+// Open floating surfaces, by id, with their open order and a check: would it act on an Escape now?
+const floating = new Map<string, { claims: () => boolean; order: number }>();
 let lastOrder = 0;
 // Escape events already handled (surface closed on them). Order-independent
 // complement to the registry: a re-render can re-register a surface's
@@ -49,7 +49,9 @@ function topEntry(): Entry | null {
 }
 
 /**
- * Module-level singleton tracking open overlay ids in registration order.
+ * Module-level singleton tracking open overlay ids in open order: not in the
+ * order they register, which for hosts nested and opened in one commit is
+ * child-first (DS-136).
  * Each overlay (Modal, Drawer) calls `register` on open and `unregister` on close. Depth is
  * the overlay's index in the open-stack (0 = bottom, length-1 = top).
  * Subscribers are notified after every register/unregister so consumers
@@ -63,7 +65,8 @@ export const overlayStack = {
   register(id: string, mode: OverlayStackMode, order = ++lastOrder): number {
     const idx = indexOf(id);
     if (idx === -1) {
-      stack.push({ id, mode, order });
+      const above = stack.findIndex((e) => e.order > order);
+      stack.splice(above === -1 ? stack.length : above, 0, { id, mode, order });
     } else {
       stack[idx]!.mode = mode;
     }
@@ -93,8 +96,8 @@ export const overlayStack = {
   },
   /** Register an open floating surface (Escape-yield participant, #274).
    *  `claims`: whether it would act on an Escape right now (DS-135). */
-  registerFloating(id: string, claims: () => boolean = () => true): void {
-    floating.set(id, claims);
+  registerFloating(id: string, claims: () => boolean = () => true, order = ++lastOrder): void {
+    floating.set(id, { claims, order });
   },
   /** No host opened after `order`, so nothing covers a surface that did. */
   isUncovered(order: number): boolean {
@@ -105,7 +108,7 @@ export const overlayStack = {
   },
   /** True while an open floating surface claims Escape — hosts yield to it. */
   hasOpenFloating(): boolean {
-    return [...floating.values()].some((claims) => claims());
+    return [...floating.values()].some((surface) => surface.claims());
   },
   /** A closing surface or host marks its Escape so the others leave it alone even
    *  when its listener ran first (registration order is not stable). */
@@ -125,9 +128,9 @@ export const overlayStack = {
     return heldEscapes.has(e);
   },
   /**
-   * True iff `id` is the INNERMOST open floating surface — the last one
-   * registered that claims Escape (surfaces register on open, outer-first, so the most-recently-
-   * opened is innermost). On Escape every surface defers unless it's innermost,
+   * True iff `id` is the INNERMOST open floating surface — the last one opened
+   * that claims Escape (by open order: nested surfaces opened in one commit
+   * register child-first, DS-136). On Escape every surface defers unless it's innermost,
    * so one press closes exactly the deepest surface (#280). Order-independent of
    * listener firing: it reads the registry, not the event. Returns false if `id`
    * isn't registered (e.g. already closing).
@@ -139,10 +142,9 @@ export const overlayStack = {
    * Escape will wrongly close both.
    */
   isTopFloating(id: string): boolean {
-    let last: string | undefined;
-    // Map preserves insertion (open) order
-    for (const [x, claims] of floating) if (claims()) last = x;
-    return last === id;
+    const surface = floating.get(id);
+    if (!surface?.claims()) return false;
+    return [...floating.values()].every((s) => s.order <= surface.order || !s.claims());
   },
   /** Subscribe to register/unregister notifications. Returns unsubscribe. */
   _subscribe(fn: () => void): () => void {
@@ -262,7 +264,7 @@ export function useFloatingSurface(open: boolean, claims?: (order: number) => bo
   });
   useLayoutEffect(() => {
     if (!open) return;
-    overlayStack.registerFloating(id, () => claimsRef.current?.(order) ?? true);
+    overlayStack.registerFloating(id, () => claimsRef.current?.(order) ?? true, order);
     return () => {
       overlayStack.unregisterFloating(id);
     };
