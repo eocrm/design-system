@@ -22,6 +22,7 @@ import {
   type LiquidTagSnippetId,
 } from './liquidTags';
 import { HighlightLayer } from './HighlightLayer';
+import { insertIntoField } from '../_internal/insertIntoField';
 import { SuggestionMenu, suggestionOptionId } from '../_internal/SuggestionMenu';
 import { InsertVariableMenu } from './InsertVariableMenu';
 import { InsertTagMenu } from './InsertTagMenu';
@@ -228,11 +229,31 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
       if (gutterRef.current) gutterRef.current.scrollTop = ta.scrollTop;
     }, []);
 
+    // Set while `commit` inserts: the caret is not in its final place yet.
+    const committingRef = useRef(false);
     const commit = useCallback(
       (nextValue: string, caret: number, refocus = false) => {
-        onChange(nextValue);
-        // Restore the caret after React applies the controlled value (a
-        // controlled <textarea> resets the caret to the end otherwise).
+        const field = textareaRef.current;
+        if (!field) return;
+        // Insert only the changed part, the way typing does, so Undo takes it
+        // back (DS-131). `onChange` runs from the textarea's own input event.
+        const current = field.value;
+        let from = 0;
+        while (from < caret && from < current.length && current[from] === nextValue[from]) from++;
+        let to = current.length;
+        let end = nextValue.length;
+        while (to > from && end > caret && current[to - 1] === nextValue[end - 1]) {
+          to--;
+          end--;
+        }
+        if (to > from || end > from) {
+          committingRef.current = true;
+          insertIntoField(field, from, to, nextValue.slice(from, end));
+          committingRef.current = false;
+        }
+        field.setSelectionRange(caret, caret);
+        // Restore the caret after React applies the controlled value (a parent
+        // that applies it late resets the caret to the end otherwise).
         requestAnimationFrame(() => {
           const ta = textareaRef.current;
           if (ta) {
@@ -244,7 +265,7 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
           }
         });
       },
-      [onChange, refresh],
+      [refresh],
     );
 
     const insertTemplate = useCallback(
@@ -418,7 +439,7 @@ export const LiquidEditor = forwardRef<HTMLTextAreaElement, LiquidEditorProps>(
               onChange={(e) => {
                 const next = e.target.value;
                 onChange(next);
-                refresh(next, e.target.selectionStart ?? next.length);
+                if (!committingRef.current) refresh(next, e.target.selectionStart ?? next.length);
               }}
               onKeyDown={handleKeyDown}
               onKeyUp={(e) => {

@@ -16,7 +16,7 @@ import { chain, mergeAriaDescribedby, mergeRefs } from '../_internal/refs';
 import { overlayStack } from '../_internal/overlay';
 import { SuggestionMenu, suggestionOptionId } from '../_internal/SuggestionMenu';
 import { VisuallyHidden } from '../VisuallyHidden';
-import { insertText } from './insertText';
+import { insertIntoField } from '../_internal/insertIntoField';
 import { segmentsOf } from './segments';
 import type { CodeInputProps, CodeInputSuggestions } from './types';
 import styles from './CodeInput.module.scss';
@@ -100,7 +100,7 @@ export const CodeInput = forwardRef<HTMLTextAreaElement, CodeInputProps>(functio
 
   const insert = (field: HTMLTextAreaElement, from: number, to: number, text: string) => {
     insertingRef.current = true;
-    insertText(field, from, to, text);
+    insertIntoField(field, from, to, text);
     insertingRef.current = false;
   };
 
