@@ -40,7 +40,7 @@ export function useInitialFocus(
         if (isFocusLost()) content?.focus({ preventScroll: true });
         return;
       }
-      if (overlayStack.isFocusAbove(id, content)) return;
+      if (overlayStack.isFocusAbove(id)) return;
       if (state === 'covered' && content?.contains(document.activeElement)) return;
       (initialFocusRef?.current ?? content)?.focus({ preventScroll: true });
     });

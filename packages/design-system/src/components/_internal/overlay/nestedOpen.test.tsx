@@ -7,6 +7,7 @@ import { Modal } from '../../Modal';
 import { Drawer } from '../../Drawer';
 import { Lightbox } from '../../Lightbox';
 import { Popover } from '../../Popover';
+import { DropdownMenu } from '../../DropdownMenu';
 import { Select } from '../../Select';
 import { Button } from '../../Button';
 import { overlayStack } from './index';
@@ -115,6 +116,7 @@ describe.each([
       </Outer>,
     );
     expectOnTop('inner', root);
+    if (a === 'Lightbox') expect(portalOf('outer')).toHaveAttribute('inert');
 
     await escape();
     expect(dialog('inner')).toBeNull();
@@ -215,6 +217,52 @@ describe.each([
       expect(root).toHaveAttribute('inert');
     },
   );
+
+  it('Modal > open Select: its options can be picked', async () => {
+    await mount(
+      <ModalHost name="outer">
+        <Select defaultOpen aria-label="Stage" options={[{ value: 'won', label: 'Won' }]} />
+      </ModalHost>,
+    );
+    expectUsable(screen.getByRole('option', { name: 'Won' }));
+  });
+
+  it('open DropdownMenu > Modal: the menu is covered; Escape closes one at a time', async () => {
+    await mount(
+      <DropdownMenu defaultOpen>
+        <DropdownMenu.Trigger>
+          <Button>Actions</Button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content>
+          <DropdownMenu.Item onSelect={() => {}}>Edit</DropdownMenu.Item>
+          <ModalHost name="inner" />
+        </DropdownMenu.Content>
+      </DropdownMenu>,
+    );
+    expect(dialog('inner')).toHaveFocus();
+    expect(screen.getByText('Edit').closest('[inert]')).not.toBeNull();
+    await escape();
+    expect(dialog('inner')).toBeNull();
+    expect(screen.getByText('Edit')).toBeInTheDocument();
+  });
+
+  it('a page Popover beside an open Modal stays behind it', async () => {
+    await mount(
+      <>
+        <ModalHost name="modal" />
+        <Popover defaultOpen>
+          <Popover.Trigger>
+            <Button>Filters</Button>
+          </Popover.Trigger>
+          <Popover.Content>
+            <p>Panel body</p>
+          </Popover.Content>
+        </Popover>
+      </>,
+    );
+    // Being inert also keeps the focus out, but jsdom does not implement that.
+    expect(screen.getByText('Panel body').closest('[inert]')).not.toBeNull();
+  });
 
   it('Modal > Popover > Modal, one after another: the popover works again after the inner one', async () => {
     let show!: (on: boolean) => void;

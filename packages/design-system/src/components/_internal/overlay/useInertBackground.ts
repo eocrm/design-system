@@ -9,7 +9,7 @@ const holds = new Map<Element, number>();
 /**
  * Makes `<body>`'s children, except those matching `exempt`, inert while the
  * host `id` is on top. An element that was already inert is left alone, and so
- * is a floating surface opened from the host (DS-137).
+ * is a Popover or Select opened from the host (DS-137).
  */
 export function useInertBackground(id: string, active: boolean, exempt: string): void {
   useEffect(() => {

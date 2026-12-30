@@ -265,7 +265,11 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
       // preventScroll: the portaled menu starts at the document origin until
       // Floating UI's autoUpdate computes the real coords. Focusing it without
       // preventScroll yanks the page to the top.
-      queueMicrotask(() => refs.floating.current?.focus({ preventScroll: true }));
+      queueMicrotask(() => {
+        // Something opened together with the menu, from inside it, has the focus (DS-136).
+        if (overlayStack.isFocusAbove(ctx.floatingId)) return;
+        refs.floating.current?.focus({ preventScroll: true });
+      });
       return;
     }
 
@@ -312,7 +316,16 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
     // surface owns the rest (and its own Content, at depth+1, owns its keys).
     if (!e.currentTarget.contains(e.target as Node)) return;
 
-    // Escape: the document listener above, which defers to deeper surfaces.
+    if (e.key === 'Escape') {
+      // Usually done by the document listener above; it leaves out a menu nested in
+      // another menu's popover. Same deferrals to deeper surfaces as there.
+      if (!overlayStack.isTopFloating(ctx.floatingId)) return;
+      if (overlayStack.wasEscapeConsumed(e.nativeEvent)) return;
+      e.preventDefault();
+      ctx.setOpen(false);
+      ctx.returnFocus();
+      return;
+    }
     if (e.key === 'Tab') {
       // Close, focus trigger, do NOT preventDefault — browser continues Tab
       // traversal from the (now-focused) trigger to the next focusable element

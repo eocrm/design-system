@@ -18,7 +18,7 @@ export const FOCUSABLE_SELECTOR = [
 // entry here: they move real DOM focus into body-portaled grid cells while
 // open inside a Modal (unlike Select's aria-activedescendant pattern), so
 // removing that entry would re-trap their keyboard users (#272).
-export const FLOATING_BYPASS_SELECTOR = [
+const FLOATING_BYPASS_SELECTOR = [
   '[data-popover-content]',
   // RTE link-editor / attachment-config bubbles: form-like, hold their own
   // focus while open inside a Modal (#274).

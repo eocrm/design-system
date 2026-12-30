@@ -27,7 +27,7 @@ import { useLayoutEffect, useState, type RefObject } from 'react';
 // DropdownMenu trigger button carrying `data-tour`) or contain one, and
 // either way its floating surface must elevate above the tour it was opened
 // from.
-const OVERLAY_PORTAL_SELECTOR =
+export const OVERLAY_PORTAL_SELECTOR =
   '[data-drawer-portal-root], [data-modal-portal-root], [data-lightbox-portal-root], [data-flowcanvas-maximized], [data-popover-content], [data-dropdown-menu-content], [data-in-overlay], [data-tour-portal-root], [data-tour-active-target]';
 
 /**
