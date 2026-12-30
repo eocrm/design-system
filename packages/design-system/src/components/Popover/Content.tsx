@@ -16,6 +16,7 @@ import { mergeRefs } from '../_internal/refs';
 import {
   isTourHeld,
   overlayStack,
+  useCoveredStyle,
   useFloatingSurface,
   useInOverlay,
   useNestedPress,
@@ -77,6 +78,7 @@ export const Content = forwardRef<HTMLDivElement, PopoverContentProps>(function 
     ctx.contentRef,
     ctx.triggerRef,
   );
+  const coveredStyle = useCoveredStyle(floatingId);
   const { markPress, unlessNested } = useNestedPress();
   const arrowRef = useRef<HTMLSpanElement | null>(null);
 
@@ -207,7 +209,12 @@ export const Content = forwardRef<HTMLDivElement, PopoverContentProps>(function 
       data-align={resolvedAlign}
       data-popover-content=""
       data-in-overlay={inOverlay ? '' : undefined}
-      style={{ ...floatingStyles, minWidth: minWidthStyle, maxWidth: maxWidthStyle }}
+      style={{
+        ...floatingStyles,
+        ...coveredStyle,
+        minWidth: minWidthStyle,
+        maxWidth: maxWidthStyle,
+      }}
       className={clsx(styles.content, className)}
       onPointerDownCapture={(e) => {
         markPress(e);

@@ -19,7 +19,7 @@ import {
 } from '@floating-ui/react-dom';
 import clsx from 'clsx';
 import { useDropdownMenuContext } from './context';
-import { isTourHeld, overlayStack, useNestedPress } from '../_internal/overlay';
+import { isTourHeld, useCoveredStyle, overlayStack, useNestedPress } from '../_internal/overlay';
 import { mergeRefs } from '../_internal/refs';
 import styles from './DropdownMenu.module.scss';
 
@@ -73,6 +73,7 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
   forwardedRef,
 ) {
   const ctx = useDropdownMenuContext('Content');
+  const coveredStyle = useCoveredStyle(ctx.floatingId);
   const { markPress, unlessNested } = useNestedPress();
   const inOverlay = ctx.inOverlay;
 
@@ -450,7 +451,7 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
       data-dropdown-menu-content=""
       data-dropdown-depth={ctx.depth}
       data-in-overlay={inOverlay ? '' : undefined}
-      style={floatingStyles}
+      style={{ ...floatingStyles, ...coveredStyle }}
       className={clsx(styles.content, className)}
       onKeyDown={handleKeyDown}
       onPointerDownCapture={(e) => {

@@ -1,4 +1,13 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type RefObject,
+} from 'react';
 import { OVERLAY_PORTAL_SELECTOR } from './useInOverlay';
 
 export type OverlayStackMode = 'replace' | 'overlay';
@@ -134,6 +143,13 @@ export const overlayStack = {
   isFocusAbove(id: string): boolean {
     const active = document.activeElement;
     return floating.get(id)?.claims() === false || (!!active && this.isFloatingAbove(id, active));
+  },
+  /** How many hosts are under the floating surface `id`, if a later one covers
+   *  it; else null. */
+  coveredLevel(id: string): number | null {
+    const order = floating.get(id)?.order ?? Infinity;
+    const under = stack.filter((e) => e.order < order).length;
+    return under < stack.length ? under : null;
   },
   unregisterFloating(id: string): void {
     floating.delete(id);
@@ -319,4 +335,22 @@ export function useFloatingSurface(
   // Returned so a surface can gate its Escape handler on `isTopFloating(id)` and
   // defer to a deeper surface (#280). Stable across renders (useId).
   return id;
+}
+
+/**
+ * Style for the panel of the elevated floating surface `id`. Elevated above its
+ * own dialog, it would paint over a dialog opened later too (DS-138). Dialogs sit
+ * at `--z-modal` + 2 * depth, so while one covers the panel, the panel's elevated
+ * layer becomes the odd one just under it (and above the dialog before, if any).
+ */
+export function useCoveredStyle(id: string): CSSProperties | undefined {
+  const level = useSyncExternalStore(
+    overlayStack._subscribe,
+    () => overlayStack.coveredLevel(id),
+    () => null,
+  );
+  if (level === null) return undefined;
+  return {
+    '--z-overlay-floating': `calc(var(--z-modal) + ${level * 2 - 1})`,
+  } as CSSProperties;
 }

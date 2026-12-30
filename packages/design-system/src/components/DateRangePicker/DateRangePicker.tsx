@@ -12,7 +12,13 @@ import {
   type MouseEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { isTourHeld, overlayStack, useFloatingSurface, useInOverlay } from '../_internal/overlay';
+import {
+  isTourHeld,
+  overlayStack,
+  useCoveredStyle,
+  useFloatingSurface,
+  useInOverlay,
+} from '../_internal/overlay';
 import clsx from 'clsx';
 import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react-dom';
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, X } from 'lucide-react';
@@ -280,7 +286,7 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
     // #272: same overlay elevation as DatePicker.
     const inOverlay = useInOverlay(wrapperRef, open);
     // #274: hosts yield Escape while we're open.
-    useFloatingSurface(open);
+    const coveredStyle = useCoveredStyle(useFloatingSurface(open));
 
     const commit = useCallback(
       (raw: string) => {
@@ -628,7 +634,7 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
           createPortal(
             <div
               ref={refs.setFloating}
-              style={floatingStyles}
+              style={{ ...floatingStyles, ...coveredStyle }}
               className={styles.popover}
               data-single={single ? '' : undefined}
               data-in-overlay={inOverlay ? '' : undefined}
