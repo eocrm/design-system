@@ -57,6 +57,17 @@ export interface ToolWindow {
   content: ReactNode;
   /** Extra controls in the panel header, before the Hide button. */
   actions?: ReactNode;
+  /**
+   * A number shown on the strip button, such as open warnings, and read out after
+   * its label ("Checks 3"). Above 99 it shows `99+`; `0` shows too, so leave it
+   * out for no count. The panel, its Hide button and its splitter keep the plain `label`.
+   */
+  count?: number;
+  /**
+   * DOM id for the panel's title. Set it to move focus there when your app opens
+   * the panel itself: the title then takes `.focus()` without being a Tab stop.
+   */
+  titleId?: string;
 }
 
 export interface ToolWindowsProps extends HTMLAttributes<HTMLDivElement> {
@@ -122,6 +133,12 @@ export interface ToolWindowsProps extends HTMLAttributes<HTMLDivElement> {
    * @default 'sm'
    */
   splitterHitArea?: 'sm' | 'md' | 'lg';
+  /**
+   * Makes every panel title a heading of this level, so panels can be found by
+   * heading with a screen reader. Pick the level below the heading of the page
+   * or section around the frame. Default: plain text.
+   */
+  headingLevel?: 1 | 2 | 3 | 4 | 5 | 6;
   /** The main area. Never remounted when tools open or close. */
   children: ReactNode;
 }
@@ -170,6 +187,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
     onSizeChange,
     collapseBelow,
     splitterHitArea,
+    headingLevel,
     className,
     style,
     children,
@@ -447,6 +465,7 @@ export const ToolWindows = forwardRef<HTMLDivElement, ToolWindowsProps>(function
         <ToolPanel
           key={tool.id}
           tool={tool}
+          headingLevel={headingLevel}
           open={isShown(tool) || closingOf(tool)}
           closing={closingOf(tool)}
           ids={ids(tool.id)}

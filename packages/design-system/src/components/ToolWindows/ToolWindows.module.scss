@@ -174,7 +174,9 @@
   display: inline-flex;
 }
 
+// Last on screen, before the count in the DOM: the button reads "Checks 3".
 .toolLabel {
+  order: 1;
   writing-mode: vertical-rl;
   white-space: nowrap;
 }
@@ -246,10 +248,18 @@
 
 .title {
   overflow: hidden;
+  // stylelint-disable-next-line property-disallowed-list -- native heading margin reset
+  margin: 0;
   font-size: var(--tool-windows-title-font-size);
   font-weight: var(--tool-windows-title-font-weight);
+  line-height: inherit; // a heading looks like the plain title
   text-overflow: ellipsis;
   white-space: nowrap;
+
+  // Focusable with `titleId`; the header's padding has room for the ring.
+  &:focus-visible {
+    @include focus-ring(var(--tool-windows-ring));
+  }
 }
 
 // A header's controls sit above the splitters' grab areas (z-index 1,

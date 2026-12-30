@@ -492,6 +492,30 @@ describe('Surface-in-surface Escape ordering (#280)', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  it('DropdownMenu with focus closes though an unrelated submenu is open below it', async () => {
+    // Menu A > open Sub > Popover > this menu: A's submenu panel is on the page
+    // with a greater depth, so the document listener leaves the press alone.
+    const user = userEvent.setup();
+    const foreign = document.body.appendChild(document.createElement('div'));
+    foreign.setAttribute('data-dropdown-menu-content', '');
+    foreign.setAttribute('data-dropdown-depth', '1');
+    render(
+      <DropdownMenu>
+        <DropdownMenu.Trigger>
+          <Button>Actions</Button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content>
+          <DropdownMenu.Item onSelect={() => {}}>Edit</DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    expect(screen.getByRole('menu')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    foreign.remove();
+  });
+
   it('TopBar.Search results panel: first Escape closes the panel, second the Modal', async () => {
     render(
       <Host>

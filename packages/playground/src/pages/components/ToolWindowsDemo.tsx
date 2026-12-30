@@ -1,12 +1,16 @@
 import { useState, type ReactNode } from 'react';
-import { FolderTree, History, List, SlidersHorizontal } from 'lucide-react';
+import { flushSync } from 'react-dom';
+import { FolderTree, History, List, SlidersHorizontal, TriangleAlert } from 'lucide-react';
 import {
+  Button,
+  Cluster,
   Input,
   Stack,
   Text,
   ToolWindows,
   type ToolWindow,
   type ToolWindowSizes,
+  type ToolWindowsOpen,
 } from '@eocrm/design-system';
 import { DemoLayout } from './DemoLayout';
 import { Example } from './Example';
@@ -134,6 +138,40 @@ function PersistedSizes() {
   );
 }
 
+const WARNINGS = ['Стол пересекает стену', 'Шкаф закрывает окно', 'У полки нет цены'];
+const checkTools: ToolWindow[] = [
+  catalog,
+  {
+    id: 'check',
+    label: 'Проверить',
+    icon: <TriangleAlert size={16} />,
+    side: 'end',
+    content: <Rows items={WARNINGS} />,
+    count: WARNINGS.length,
+    titleId: 'tool-windows-demo-check',
+  },
+];
+
+function HeadingsAndCount() {
+  const [open, setOpen] = useState<Partial<ToolWindowsOpen>>({ start: 'catalog', end: null });
+  const showWarnings = () => {
+    flushSync(() => setOpen((prev) => ({ ...prev, end: 'check' })));
+    document.getElementById('tool-windows-demo-check')?.focus();
+  };
+  return (
+    <Stack gap="sm">
+      <Cluster>
+        <Button onClick={showWarnings}>Показать замечания</Button>
+      </Cluster>
+      <Frame>
+        <ToolWindows tools={checkTools} headingLevel={3} open={open} onOpenChange={setOpen}>
+          <Viewport />
+        </ToolWindows>
+      </Frame>
+    </Stack>
+  );
+}
+
 function Frame({ children }: { children: ReactNode }) {
   return <div style={frameStyle}>{children}</div>;
 }
@@ -183,6 +221,26 @@ export function ToolWindowsDemo() {
             <Viewport />
           </ToolWindows>
         </Frame>
+      </Example>
+
+      <Example
+        fullWidth
+        title="Headings, count and focus from the app"
+        description="headingLevel makes panel titles headings. count shows on the strip button and is read with it, without renaming the panel. titleId lets the app move focus to the title: the button opens Проверить and focuses its heading."
+        code={`const tools: ToolWindow[] = [
+  { id: 'check', label: 'Проверить', count: warnings.length || undefined, titleId: 'check-title', /* … */ },
+];
+
+const showWarnings = () => {
+  flushSync(() => setOpen((prev) => ({ ...prev, end: 'check' })));
+  document.getElementById('check-title')?.focus();
+};
+
+<ToolWindows tools={tools} headingLevel={3} open={open} onOpenChange={setOpen}>
+  <Viewport />
+</ToolWindows>`}
+      >
+        <HeadingsAndCount />
       </Example>
 
       <Example

@@ -41,7 +41,8 @@
     "composedBy": [
       "Dot",
       "FilterChip",
-      "OptionsPicker"
+      "OptionsPicker",
+      "ToolWindows"
     ]
   },
   "Banner": {
@@ -1229,6 +1230,7 @@
     "tier": "composition",
     "cluster": "Layout",
     "composes": [
+      "Badge",
       "Button"
     ],
     "composedBy": []

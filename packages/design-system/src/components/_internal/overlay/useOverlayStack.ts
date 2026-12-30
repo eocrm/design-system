@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { OVERLAY_PORTAL_SELECTOR } from './useInOverlay';
 
 export type OverlayStackMode = 'replace' | 'overlay';
 
@@ -8,11 +9,18 @@ interface Entry {
   order: number;
 }
 
-// Internal ordered list of open overlay entries, most-recently-registered last.
+interface Floating {
+  claims: () => boolean;
+  order: number;
+  panelRef?: RefObject<Element | null>;
+  triggerRef?: RefObject<Element | null>;
+}
+
+// Internal list of open overlay entries, sorted by open order: last opened last.
 const stack: Entry[] = [];
 const listeners = new Set<() => void>();
-// Open floating surfaces, by id, with a check: would it act on an Escape now?
-const floating = new Map<string, () => boolean>();
+// Open floating surfaces, by id, with their open order and a check: would it act on an Escape now?
+const floating = new Map<string, Floating>();
 let lastOrder = 0;
 // Escape events already handled (surface closed on them). Order-independent
 // complement to the registry: a re-render can re-register a surface's
@@ -49,7 +57,9 @@ function topEntry(): Entry | null {
 }
 
 /**
- * Module-level singleton tracking open overlay ids in registration order.
+ * Module-level singleton tracking open overlay ids in open order: not in the
+ * order they register, which for hosts nested and opened in one commit is
+ * child-first (DS-136).
  * Each overlay (Modal, Drawer) calls `register` on open and `unregister` on close. Depth is
  * the overlay's index in the open-stack (0 = bottom, length-1 = top).
  * Subscribers are notified after every register/unregister so consumers
@@ -63,7 +73,8 @@ export const overlayStack = {
   register(id: string, mode: OverlayStackMode, order = ++lastOrder): number {
     const idx = indexOf(id);
     if (idx === -1) {
-      stack.push({ id, mode, order });
+      const above = stack.findIndex((e) => e.order > order);
+      stack.splice(above === -1 ? stack.length : above, 0, { id, mode, order });
     } else {
       stack[idx]!.mode = mode;
     }
@@ -93,19 +104,43 @@ export const overlayStack = {
   },
   /** Register an open floating surface (Escape-yield participant, #274).
    *  `claims`: whether it would act on an Escape right now (DS-135). */
-  registerFloating(id: string, claims: () => boolean = () => true): void {
-    floating.set(id, claims);
+  registerFloating(
+    id: string,
+    claims: () => boolean = () => true,
+    order = ++lastOrder,
+    panelRef?: Floating['panelRef'],
+    triggerRef?: Floating['triggerRef'],
+  ): void {
+    floating.set(id, { claims, order, panelRef, triggerRef });
   },
   /** No host opened after `order`, so nothing covers a surface that did. */
   isUncovered(order: number): boolean {
     return stack.every((e) => e.order < order);
+  },
+  /** `node` is in a floating surface opened from within the surface `id`: later,
+   *  and by a trigger inside an overlay. Only surfaces that registered both refs
+   *  are known here (DS-137). */
+  isFloatingAbove(id: string, node: Node): boolean {
+    const order = (stack.find((e) => e.id === id) ?? floating.get(id))?.order ?? Infinity;
+    return [...floating.values()].some(
+      (s) =>
+        s.order > order &&
+        s.panelRef?.current?.contains(node) &&
+        s.triggerRef?.current?.closest(OVERLAY_PORTAL_SELECTOR),
+    );
+  },
+  /** Something opened from within the surface `id` has the focus or is about to:
+   *  a host covering it, or a floating surface holding the focus. */
+  isFocusAbove(id: string): boolean {
+    const active = document.activeElement;
+    return floating.get(id)?.claims() === false || (!!active && this.isFloatingAbove(id, active));
   },
   unregisterFloating(id: string): void {
     floating.delete(id);
   },
   /** True while an open floating surface claims Escape — hosts yield to it. */
   hasOpenFloating(): boolean {
-    return [...floating.values()].some((claims) => claims());
+    return [...floating.values()].some((surface) => surface.claims());
   },
   /** A closing surface or host marks its Escape so the others leave it alone even
    *  when its listener ran first (registration order is not stable). */
@@ -125,9 +160,9 @@ export const overlayStack = {
     return heldEscapes.has(e);
   },
   /**
-   * True iff `id` is the INNERMOST open floating surface — the last one
-   * registered that claims Escape (surfaces register on open, outer-first, so the most-recently-
-   * opened is innermost). On Escape every surface defers unless it's innermost,
+   * True iff `id` is the INNERMOST open floating surface — the last one opened
+   * that claims Escape (by open order: nested surfaces opened in one commit
+   * register child-first, DS-136). On Escape every surface defers unless it's innermost,
    * so one press closes exactly the deepest surface (#280). Order-independent of
    * listener firing: it reads the registry, not the event. Returns false if `id`
    * isn't registered (e.g. already closing).
@@ -139,10 +174,9 @@ export const overlayStack = {
    * Escape will wrongly close both.
    */
   isTopFloating(id: string): boolean {
-    let last: string | undefined;
-    // Map preserves insertion (open) order
-    for (const [x, claims] of floating) if (claims()) last = x;
-    return last === id;
+    const surface = floating.get(id);
+    if (!surface?.claims()) return false;
+    return [...floating.values()].every((s) => s.order <= surface.order || !s.claims());
   },
   /** Subscribe to register/unregister notifications. Returns unsubscribe. */
   _subscribe(fn: () => void): () => void {
@@ -252,8 +286,17 @@ export function useOverlayStack(
  * `claims`: for a surface that at times leaves Escape to a host, whether it
  * would act on one right now (DS-135); gets the surface's open order. Its handler
  * must check `isTopFloating` and `wasEscapeConsumed`.
+ *
+ * `panelRef` (a child of `<body>`) and `triggerRef`: pass both, and a host this
+ * opened from leaves the panel usable and lets it keep focus (DS-137). Without
+ * them the panel is inert whenever the host gets on top.
  */
-export function useFloatingSurface(open: boolean, claims?: (order: number) => boolean): string {
+export function useFloatingSurface(
+  open: boolean,
+  claims?: (order: number) => boolean,
+  panelRef?: Floating['panelRef'],
+  triggerRef?: Floating['triggerRef'],
+): string {
   const id = useId();
   const order = useOpenOrder(open);
   const claimsRef = useRef(claims);
@@ -262,11 +305,17 @@ export function useFloatingSurface(open: boolean, claims?: (order: number) => bo
   });
   useLayoutEffect(() => {
     if (!open) return;
-    overlayStack.registerFloating(id, () => claimsRef.current?.(order) ?? true);
+    overlayStack.registerFloating(
+      id,
+      () => claimsRef.current?.(order) ?? true,
+      order,
+      panelRef,
+      triggerRef,
+    );
     return () => {
       overlayStack.unregisterFloating(id);
     };
-  }, [id, open, order]);
+  }, [id, open, order, panelRef, triggerRef]);
   // Returned so a surface can gate its Escape handler on `isTopFloating(id)` and
   // defer to a deeper surface (#280). Stable across renders (useId).
   return id;

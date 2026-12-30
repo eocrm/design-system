@@ -6,7 +6,7 @@
   },
   "typical": {
     "code": "import { Button, Stack, Input, Select, Modal, Tooltip } from '@eocrm/design-system'; console.log(Button, Stack, Input, Select, Modal, Tooltip);",
-    "jsGzip": 29800,
+    "jsGzip": 30200,
     "cssGzip": 6850
   },
   "datatable": {
@@ -16,7 +16,7 @@
   },
   "rte": {
     "code": "import { RichTextEditor } from '@eocrm/design-system'; console.log(RichTextEditor);",
-    "jsGzip": 142000,
+    "jsGzip": 142400,
     "cssGzip": 13300
   },
   "i18n-en": {
@@ -27,7 +27,7 @@
   },
   "all": {
     "code": "import * as DS from '@eocrm/design-system'; console.log(DS);",
-    "jsGzip": 419500,
+    "jsGzip": 419900,
     "cssGzip": 91900
   },
   "global-css": {

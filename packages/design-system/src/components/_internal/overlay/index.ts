@@ -1,4 +1,6 @@
 export { useFocusTrap } from './useFocusTrap';
+export { useInertBackground } from './useInertBackground';
+export { useInitialFocus } from './useInitialFocus';
 export { useInOverlay } from './useInOverlay';
 export { useNestedPress } from './useNestedPress';
 export { useScrollLock } from './useScrollLock';

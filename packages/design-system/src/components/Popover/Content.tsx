@@ -71,7 +71,12 @@ export const Content = forwardRef<HTMLDivElement, PopoverContentProps>(function 
   const inOverlay = useInOverlay(ctx.triggerRef, ctx.open);
   // #274: hosts yield Escape while we're open — our capture listener
   // closes us (or one menu level) on the same press instead.
-  const floatingId = useFloatingSurface(ctx.open, overlayStack.isUncovered);
+  const floatingId = useFloatingSurface(
+    ctx.open,
+    overlayStack.isUncovered,
+    ctx.contentRef,
+    ctx.triggerRef,
+  );
   const { markPress, unlessNested } = useNestedPress();
   const arrowRef = useRef<HTMLSpanElement | null>(null);
 
@@ -120,11 +125,15 @@ export const Content = forwardRef<HTMLDivElement, PopoverContentProps>(function 
     resolvedSide
   ];
 
-  // Focus the panel on open. preventScroll matches DropdownMenu/Tooltip.
+  // Focus the panel on open, unless something nested in it opened with it and
+  // has the focus (DS-136). preventScroll matches DropdownMenu/Tooltip.
   useLayoutEffect(() => {
     if (!ctx.open) return;
-    queueMicrotask(() => ctx.contentRef.current?.focus({ preventScroll: true }));
-  }, [ctx.open, ctx.contentRef]);
+    queueMicrotask(() => {
+      if (overlayStack.isFocusAbove(floatingId)) return;
+      ctx.contentRef.current?.focus({ preventScroll: true });
+    });
+  }, [ctx.open, ctx.contentRef, floatingId]);
 
   // Escape closes; capture phase fires before focused widgets that may
   // stopPropagation.

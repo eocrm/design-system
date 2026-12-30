@@ -77,7 +77,7 @@ export function Listbox() {
   const inOverlay = useInOverlay(ctx.triggerRootRef, ctx.open);
   // #274: hosts yield Escape while we're open — our own capture/element
   // handler closes us on the same press instead of the Modal/Drawer.
-  const floatingId = useFloatingSurface(ctx.open);
+  const floatingId = useFloatingSurface(ctx.open, undefined, ctx.listboxRef, ctx.triggerRootRef);
 
   const widestRef = useRef(0);
   const { refs, floatingStyles, isPositioned } = useFloating({

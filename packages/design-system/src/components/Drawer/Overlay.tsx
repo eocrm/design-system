@@ -1,10 +1,6 @@
-import {
-  useEffect,
-  type CSSProperties,
-  type MouseEvent as ReactMouseEvent,
-  type ReactNode,
-} from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useInertBackground } from '../_internal/overlay';
 import { useDrawerContext } from './context';
 import styles from './Drawer.module.scss';
 
@@ -26,22 +22,7 @@ const PORTAL_EXEMPT_SELECTOR =
 export function Overlay({ children }: OverlayProps) {
   const ctx = useDrawerContext('Overlay');
 
-  useEffect(() => {
-    if (!ctx.isTop) return;
-    const bodyChildren = Array.from(document.body.children) as HTMLElement[];
-    const toRestore: Array<{ el: HTMLElement; had: boolean }> = [];
-    for (const el of bodyChildren) {
-      if (el.matches(PORTAL_EXEMPT_SELECTOR)) continue;
-      const had = el.hasAttribute('inert');
-      if (!had) el.setAttribute('inert', '');
-      toRestore.push({ el, had });
-    }
-    return () => {
-      for (const { el, had } of toRestore) {
-        if (!had) el.removeAttribute('inert');
-      }
-    };
-  }, [ctx.isTop]);
+  useInertBackground(ctx.drawerId, ctx.isTop, PORTAL_EXEMPT_SELECTOR);
 
   const onClick = (e: ReactMouseEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
