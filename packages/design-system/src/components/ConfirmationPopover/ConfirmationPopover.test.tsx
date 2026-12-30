@@ -624,7 +624,9 @@ describe('ConfirmationPopover — focus return (#552, #553)', () => {
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus());
     fireEvent.pointerDown(screen.getByText('Outside'));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // One timeout, not waitFor: a close rendered any later misses the flag in a browser.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(document.activeElement).toBe(document.body);
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
   });
@@ -646,7 +648,9 @@ describe('ConfirmationPopover — focus return (#552, #553)', () => {
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
     fireEvent.pointerDown(screen.getByTestId('outside'));
-    await new Promise((r) => setTimeout(r, 20)); // the flag lasts two timeouts
+    // The flag lasts two timeouts.
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     await act(async () => resolve());
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
