@@ -56,7 +56,7 @@ export function DropdownMenuRoot({
   // #274: hosts yield Escape while the menu (any level) is open — the
   // menu's own capture listeners peel one level per press instead. The id lets
   // Content defer to a DEEPER surface (e.g. a popover from an item) (#280).
-  const floatingId = useFloatingSurface(open);
+  const floatingId = useFloatingSurface(open, true);
   const reactId = useId();
   const contentId = `dropdown-menu-${sanitizeId(reactId)}`;
 

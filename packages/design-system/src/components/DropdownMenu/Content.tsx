@@ -206,9 +206,10 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
         // registers after the menu and is thus innermost. Its own listener
         // closes it on this press; the menu stays open. (isTopFloating is keyed
         // on the root's floating id, shared by every Content panel via context.)
+        // DS-135: a Modal opened from the menu goes first too.
         if (!overlayStack.isTopFloating(ctx.floatingId)) return;
+        if (overlayStack.wasEscapeConsumed(e)) return;
         e.preventDefault();
-        overlayStack.consumeEscape(e); // hosts yield even if we ran first (#274)
         // Defer to any DEEPER open dropdown panel: only the single innermost
         // panel (no deeper panel in the DOM) closes, so one Escape peels exactly
         // one level. This is purely DOM-based — it does NOT rely on listener
@@ -222,6 +223,9 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
           const depth = Number(panel.getAttribute('data-dropdown-depth') ?? '0');
           if (depth > ctx.depth) return;
         }
+        // Hosts yield even if we ran first (#274). Not before the loop above: a
+        // deferring panel must leave the press to the deeper one.
+        overlayStack.consumeEscape(e);
         if (ctx.depth > 0) {
           // Stop propagation so no later document listener double-handles this
           // press. Shallower ancestor listeners already fired and deferred.

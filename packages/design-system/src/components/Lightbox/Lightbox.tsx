@@ -271,6 +271,7 @@ export function Lightbox({
       }
       if (e.key === 'Escape') {
         e.stopPropagation();
+        overlayStack.consumeEscape(e); // a popover underneath stays open (DS-135)
         close();
       } else if (e.key === 'ArrowRight' && n > 1) {
         e.preventDefault();

@@ -61,6 +61,7 @@ export function Content({ children, className, style }: ContentProps) {
       if (overlayStack.isEscapeHeld(e)) return;
       if (ctx.disableEscapeClose) return;
       e.preventDefault();
+      overlayStack.consumeEscape(e); // a popover underneath stays open (DS-135)
       setOpen(false);
     }
     document.addEventListener('keydown', onKeyDown, true);

@@ -71,7 +71,7 @@ export const Content = forwardRef<HTMLDivElement, PopoverContentProps>(function 
   const inOverlay = useInOverlay(ctx.triggerRef, ctx.open);
   // #274: hosts yield Escape while we're open — our capture listener
   // closes us (or one menu level) on the same press instead.
-  const floatingId = useFloatingSurface(ctx.open);
+  const floatingId = useFloatingSurface(ctx.open, true);
   const { markPress, unlessNested } = useNestedPress();
   const arrowRef = useRef<HTMLSpanElement | null>(null);
 
@@ -133,8 +133,9 @@ export const Content = forwardRef<HTMLDivElement, PopoverContentProps>(function 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         // #280: defer to a DEEPER floating surface (e.g. a Select open inside
-        // this popover) — only the innermost closes on this press.
-        if (!overlayStack.isTopFloating(floatingId)) return;
+        // this popover) — only the innermost closes on this press. DS-135: or to
+        // a Modal opened from here, which may have closed on it just now.
+        if (!overlayStack.isTopFloating(floatingId) || overlayStack.wasEscapeConsumed(e)) return;
         e.preventDefault();
         overlayStack.consumeEscape(e); // hosts yield even if we ran first (#274)
         closeAll();
