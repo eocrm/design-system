@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Badge, Button, Cluster, Input, Modal, Stack } from '@eocrm/design-system';
+import { Badge, Button, Cluster, Input, Modal, Popover, Stack } from '@eocrm/design-system';
 import { DemoLayout } from './DemoLayout';
 import { Example } from './Example';
 import { getComponentFiles } from '../../lib/componentFiles';
@@ -18,6 +18,7 @@ export function ModalDemo() {
       <FormExample />
       <ForcedStepExample />
       <StackedExample />
+      <PopoverBetweenExample />
       <NoHeaderExample />
       <FooterWrapExample />
     </DemoLayout>
@@ -519,6 +520,65 @@ export function StackedExample() {
             Delete
           </Button>
         </Modal.Footer>
+      </Modal>
+    </Example>
+  );
+}
+
+function PopoverBetweenExample() {
+  const [dealOpen, setDealOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  return (
+    <Example
+      title="Opened from a popover inside a modal"
+      description="The second modal covers the popover it was opened from. Escape closes it first, then the popover, then the first modal."
+      code={`<Modal open={dealOpen} onOpenChange={setDealOpen}>
+  <Modal.Header>Deal</Modal.Header>
+  <Modal.Body>
+    <Popover>
+      <Popover.Trigger>
+        <Button variant="secondary">Owner</Button>
+      </Popover.Trigger>
+      <Popover.Content aria-label="Owner">
+        <Button size="sm" onClick={() => setHistoryOpen(true)}>Show history</Button>
+        <Modal open={historyOpen} onOpenChange={setHistoryOpen}>
+          <Modal.Header>Owner history</Modal.Header>
+          <Modal.Body>…</Modal.Body>
+        </Modal>
+      </Popover.Content>
+    </Popover>
+  </Modal.Body>
+</Modal>`}
+    >
+      <Cluster>
+        <Button onClick={() => setDealOpen(true)}>Open deal</Button>
+      </Cluster>
+      <Modal open={dealOpen} onOpenChange={setDealOpen}>
+        <Modal.Header>Deal</Modal.Header>
+        <Modal.Body>
+          <Cluster>
+            <Popover>
+              <Popover.Trigger>
+                <Button variant="secondary">Owner</Button>
+              </Popover.Trigger>
+              <Popover.Content aria-label="Owner">
+                <Button size="sm" onClick={() => setHistoryOpen(true)}>
+                  Show history
+                </Button>
+                <Modal open={historyOpen} onOpenChange={setHistoryOpen}>
+                  <Modal.Header>Owner history</Modal.Header>
+                  <Modal.Body>
+                    <Stack gap="sm">
+                      <span>Anna Petrova, since 3 March</span>
+                      <span>Ivan Sidorov, 12 January to 3 March</span>
+                      <span>Olga Smirnova, until 12 January</span>
+                    </Stack>
+                  </Modal.Body>
+                </Modal>
+              </Popover.Content>
+            </Popover>
+          </Cluster>
+        </Modal.Body>
       </Modal>
     </Example>
   );

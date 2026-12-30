@@ -371,6 +371,89 @@ describe.each([
   });
 });
 
+// DS-138: the level sets the z-index (coveredLevel.test.ts checks the CSS).
+describe('a panel covered by a dialog opened from it', () => {
+  const level = (el: HTMLElement | null) => {
+    const panel = el?.closest<HTMLElement>('[data-popover-content], [data-dropdown-menu-content]');
+    return panel?.hasAttribute('data-covered')
+      ? panel.style.getPropertyValue('--covered-level')
+      : null;
+  };
+
+  function Later({ children }: { children: ReactNode }) {
+    const [on, setOn] = useState(false);
+    return (
+      <>
+        <button onClick={() => setOn(true)}>Open next</button>
+        {on && children}
+      </>
+    );
+  }
+  const openNext = (n: number) =>
+    act(async () => {
+      fireEvent.click(screen.getAllByText('Open next')[n]!);
+    });
+
+  it('Popover: sits above its own dialog and below every later one', async () => {
+    await act(async () => {
+      render(
+        <ModalHost name="a">
+          <Popover defaultOpen>
+            <Popover.Trigger>
+              <Button>Filters</Button>
+            </Popover.Trigger>
+            <Popover.Content>
+              <p>Panel body</p>
+              <Later>
+                <ModalHost name="b">
+                  <Later>
+                    <ModalHost name="c" />
+                  </Later>
+                </ModalHost>
+              </Later>
+            </Popover.Content>
+          </Popover>
+        </ModalHost>,
+      );
+    });
+    const body = screen.getByText('Panel body');
+    expect(level(body)).toBeNull();
+    await openNext(0);
+    expect(level(body)).toBe('1');
+    await openNext(1); // a third dialog: the panel keeps its place
+    expect(level(body)).toBe('1');
+    await escape();
+    expect(level(body)).toBe('1');
+    await escape();
+    expect(level(body)).toBeNull();
+  });
+
+  it('DropdownMenu: the same', async () => {
+    await act(async () => {
+      render(
+        <ModalHost name="a">
+          <DropdownMenu defaultOpen>
+            <DropdownMenu.Trigger>
+              <Button>Actions</Button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content>
+              <DropdownMenu.Item onSelect={() => {}}>Edit</DropdownMenu.Item>
+              <Later>
+                <ModalHost name="b" />
+              </Later>
+            </DropdownMenu.Content>
+          </DropdownMenu>
+        </ModalHost>,
+      );
+    });
+    expect(level(screen.getByText('Edit'))).toBeNull();
+    await openNext(0);
+    expect(level(screen.getByText('Edit'))).toBe('1');
+    await escape();
+    expect(level(screen.getByText('Edit'))).toBeNull();
+  });
+});
+
 it('leaves an element that was inert before the dialog inert after it', async () => {
   const own = document.body.appendChild(document.createElement('div'));
   own.setAttribute('inert', '');

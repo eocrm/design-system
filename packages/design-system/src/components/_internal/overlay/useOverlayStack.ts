@@ -1,4 +1,13 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type RefObject,
+} from 'react';
 import { OVERLAY_PORTAL_SELECTOR } from './useInOverlay';
 
 export type OverlayStackMode = 'replace' | 'overlay';
@@ -134,6 +143,13 @@ export const overlayStack = {
   isFocusAbove(id: string): boolean {
     const active = document.activeElement;
     return floating.get(id)?.claims() === false || (!!active && this.isFloatingAbove(id, active));
+  },
+  /** How many hosts are under the floating surface `id`, if a later one covers
+   *  it; else null. */
+  coveredLevel(id: string): number | null {
+    const order = floating.get(id)?.order ?? Infinity;
+    const under = stack.filter((e) => e.order < order).length;
+    return under < stack.length ? under : null;
   },
   unregisterFloating(id: string): void {
     floating.delete(id);
@@ -319,4 +335,20 @@ export function useFloatingSurface(
   // Returned so a surface can gate its Escape handler on `isTopFloating(id)` and
   // defer to a deeper surface (#280). Stable across renders (useId).
   return id;
+}
+
+/**
+ * Props for the panel of the floating surface `id` that can open a Modal, Drawer
+ * or Lightbox from its content. Elevated above its own dialog, it would paint over
+ * that later one too (DS-138): `data-covered` and `--covered-level` let its CSS
+ * put it between the two.
+ */
+export function useCovered(id: string): { 'data-covered'?: ''; style?: CSSProperties } {
+  const level = useSyncExternalStore(
+    overlayStack._subscribe,
+    () => overlayStack.coveredLevel(id),
+    () => null,
+  );
+  if (level === null) return {};
+  return { 'data-covered': '', style: { '--covered-level': level } as CSSProperties };
 }

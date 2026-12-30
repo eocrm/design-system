@@ -33,6 +33,12 @@
   z-index: var(--z-overlay-floating);
 }
 
+// DS-138: a dialog opened from this panel covers it. Dialogs sit at --z-modal +
+// 2 * depth, so this is just above the dialog the panel is in, under the next.
+.content[data-in-overlay][data-covered] {
+  z-index: calc(var(--z-modal) + var(--covered-level, 1) * 2 - 1);
+}
+
 // #685: the tour's current target is INSIDE this surface — drop just under the
 // scrim (--z-tour) so only the target is lit, not the whole panel.
 .content[data-in-overlay]:has([data-tour-current-target]) {

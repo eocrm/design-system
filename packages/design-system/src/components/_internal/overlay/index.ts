@@ -5,6 +5,7 @@ export { useInOverlay } from './useInOverlay';
 export { useNestedPress } from './useNestedPress';
 export { useScrollLock } from './useScrollLock';
 export {
+  useCovered,
   useFloatingSurface,
   useOverlayStack,
   overlayStack,
