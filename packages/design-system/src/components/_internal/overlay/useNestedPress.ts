@@ -1,4 +1,5 @@
 import { useCallback, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { flushSync } from 'react-dom';
 
 /**
  * Tells a floating panel's outside-press handler apart from a press in a
@@ -25,8 +26,9 @@ export function useNestedPress() {
       if (nested.current !== e) dismiss();
     };
     target.addEventListener('pointerdown', decide, true);
-    // Page code may stop the press before it reaches the target.
-    const fallback = setTimeout(decide);
+    // Page code may stop the press before it reaches the target. Rendered at
+    // once: ConfirmationPopover clears its outside-press flag a timeout later.
+    const fallback = setTimeout(() => flushSync(decide));
   }, []);
   return { markPress, unlessNested };
 }

@@ -173,12 +173,15 @@ function FocusReturn({ returnFocusRef }: { returnFocusRef?: RefObject<HTMLElemen
       const el = target instanceof Element ? target : target.parentElement;
       if (el?.closest('[data-dropdown-menu-content], [data-popover-content]')) return;
       outsidePointerRef.current = true;
-      // Only this pointerdown's own close commit (flushed in a microtask) may
-      // see the flag; a pointerdown that did NOT close (blocked while pending)
-      // must not suppress a later Confirm-resolve restore.
-      setTimeout(() => {
-        outsidePointerRef.current = false;
-      }, 0);
+      // Only this pointerdown's own close commit may see the flag; a pointerdown
+      // that did NOT close (blocked while pending) must not suppress a later
+      // Confirm-resolve restore. The close is flushed in a microtask, or in the
+      // next timeout if page code stopped the press (useNestedPress): hence two.
+      setTimeout(() =>
+        setTimeout(() => {
+          outsidePointerRef.current = false;
+        }),
+      );
     };
     // On WINDOW capture, not document: Popover.Content's dismiss listener is
     // a document capture listener registered first, and real browsers run a
