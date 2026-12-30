@@ -15,16 +15,18 @@ export function useNestedPress() {
     nested.current = e.nativeEvent;
   }, []);
   const unlessNested = useCallback((e: PointerEvent, dismiss: () => void) => {
-    if (!(e.target instanceof Element)) return dismiss();
+    const { target } = e;
+    if (!(target instanceof Element)) return dismiss();
     // React listens on the portal container, below the document, so it has not
     // marked the press yet. The target's own capture listeners run after it.
-    e.target.addEventListener(
-      'pointerdown',
-      () => {
-        if (nested.current !== e) dismiss();
-      },
-      { capture: true, once: true },
-    );
+    const decide = () => {
+      clearTimeout(fallback);
+      target.removeEventListener('pointerdown', decide, true);
+      if (nested.current !== e) dismiss();
+    };
+    target.addEventListener('pointerdown', decide, true);
+    // Page code may stop the press before it reaches the target.
+    const fallback = setTimeout(decide);
   }, []);
   return { markPress, unlessNested };
 }

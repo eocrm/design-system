@@ -168,6 +168,24 @@ describe('a press in a surface opened from inside a Popover (DS-133)', () => {
     expect(screen.queryByText('In the popover')).toBeNull();
   });
 
+  it('closes on an outside press that page code stops on its way down', async () => {
+    render(
+      <>
+        <Popover defaultOpen>
+          <Popover.Trigger>
+            <Button>Edit</Button>
+          </Popover.Trigger>
+          <Popover.Content aria-label="Panel">In the popover</Popover.Content>
+        </Popover>
+        <div onPointerDownCapture={(e) => e.stopPropagation()}>
+          <p>Page</p>
+        </div>
+      </>,
+    );
+    fireEvent.pointerDown(screen.getByText('Page'));
+    await waitFor(() => expect(screen.queryByText('In the popover')).toBeNull());
+  });
+
   it('keeps the menu a popover was opened from', async () => {
     const user = userEvent.setup();
     render(
