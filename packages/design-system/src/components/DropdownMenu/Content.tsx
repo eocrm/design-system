@@ -312,12 +312,7 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
     // surface owns the rest (and its own Content, at depth+1, owns its keys).
     if (!e.currentTarget.contains(e.target as Node)) return;
 
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      ctx.setOpen(false);
-      ctx.returnFocus();
-      return;
-    }
+    // Escape: the document listener above, which defers to deeper surfaces.
     if (e.key === 'Tab') {
       // Close, focus trigger, do NOT preventDefault — browser continues Tab
       // traversal from the (now-focused) trigger to the next focusable element

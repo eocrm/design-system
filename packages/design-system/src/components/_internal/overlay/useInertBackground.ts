@@ -8,7 +8,8 @@ const holds = new Map<Element, number>();
 
 /**
  * Makes `<body>`'s children, except those matching `exempt`, inert while the
- * host `id` is on top. An element that was already inert is left alone.
+ * host `id` is on top. An element that was already inert is left alone, and so
+ * is a floating surface opened from the host (DS-137).
  */
 export function useInertBackground(id: string, active: boolean, exempt: string): void {
   useEffect(() => {
@@ -16,7 +17,10 @@ export function useInertBackground(id: string, active: boolean, exempt: string):
     // it renders once as the top, and inert would drop the focus inside.
     if (!active || !overlayStack.isTop(id)) return;
     const held = Array.from(document.body.children).filter(
-      (el) => !el.matches(exempt) && (holds.has(el) || !el.hasAttribute('inert')),
+      (el) =>
+        !el.matches(exempt) &&
+        !overlayStack.isFloatingAbove(id, el) &&
+        (holds.has(el) || !el.hasAttribute('inert')),
     );
     for (const el of held) {
       holds.set(el, (holds.get(el) ?? 0) + 1);

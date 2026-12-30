@@ -106,6 +106,8 @@ function showWarnings() {
 
 `titleId` must be unique on the page. Without it the title takes no focus.
 
+With `collapseBelow`, narrow mode shows one open tool, and a tool that is open but hidden can't take focus. Open yours alone there: `setOpen({ start: null, end: 'check', bottomStart: null, bottomEnd: null })`.
+
 ## Persisting sizes and open tools
 
 ```tsx

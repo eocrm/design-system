@@ -7,6 +7,7 @@ import { Modal } from '../../Modal';
 import { Drawer } from '../../Drawer';
 import { Lightbox } from '../../Lightbox';
 import { Popover } from '../../Popover';
+import { Select } from '../../Select';
 import { Button } from '../../Button';
 import { overlayStack } from './index';
 
@@ -75,6 +76,11 @@ function expectOnTop(name: string, root: HTMLElement) {
   expect(portalOf(name)).not.toHaveAttribute('inert');
   expect(portalOf(name)).not.toHaveAttribute('data-stack-position', 'hidden');
   expect(root).toHaveAttribute('inert');
+}
+
+/** Not inert, nor inside anything inert. */
+function expectUsable(el: HTMLElement) {
+  expect(el.closest('[inert]')).toBeNull();
 }
 
 const PAIRS: [HostName, HostName][] = [
@@ -151,9 +157,10 @@ describe.each([
       </ModalHost>,
     );
     expect(dialog('inner')).toHaveFocus();
+    expect(screen.getByText('Panel body').closest('[inert]')).not.toBeNull();
     await escape();
     expect(dialog('inner')).toBeNull();
-    expect(screen.getByText('Panel body')).toBeInTheDocument();
+    expectUsable(screen.getByText('Panel body'));
     await escape();
     expect(screen.queryByText('Panel body')).toBeNull();
     expect(dialog('outer')).not.toBeNull();
@@ -184,6 +191,81 @@ describe.each([
     await escape();
     expect(screen.queryByText('Inner body')).toBeNull();
     expect(screen.getByText('Outer body')).toBeInTheDocument();
+  });
+
+  // DS-137
+  it.each(['Modal', 'Drawer', 'Lightbox'] as const)(
+    '%s > open Popover: the popover is usable and keeps its focus',
+    async (name) => {
+      const Outer = HOSTS[name];
+      const root = await mount(
+        <Outer name="outer">
+          <Popover defaultOpen>
+            <Popover.Trigger>
+              <Button>Filters</Button>
+            </Popover.Trigger>
+            <Popover.Content>
+              <p>Panel body</p>
+            </Popover.Content>
+          </Popover>
+        </Outer>,
+      );
+      expectUsable(screen.getByText('Panel body'));
+      expect(screen.getByText('Panel body').parentElement).toHaveFocus();
+      expect(root).toHaveAttribute('inert');
+    },
+  );
+
+  it('Modal > Popover > Modal, one after another: the popover works again after the inner one', async () => {
+    let show!: (on: boolean) => void;
+    function Inner() {
+      const [on, setOn] = useState(false);
+      show = setOn;
+      return (
+        <>
+          <button>In panel</button>
+          <Modal open={on} onOpenChange={setOn} aria-label="inner">
+            Inner
+          </Modal>
+        </>
+      );
+    }
+    await mount(
+      <ModalHost name="outer">
+        <Popover>
+          <Popover.Trigger>
+            <Button>Filters</Button>
+          </Popover.Trigger>
+          <Popover.Content>
+            <Inner />
+          </Popover.Content>
+        </Popover>
+      </ModalHost>,
+    );
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Filters' })));
+    const inPanel = screen.getByText('In panel');
+    inPanel.focus();
+    await act(async () => show(true));
+    expect(inPanel.closest('[inert]')).not.toBeNull();
+    await escape();
+    expectUsable(inPanel);
+    expect(inPanel).toHaveFocus();
+  });
+
+  it('Popover > open Select: the popover takes focus, since a listbox never does', async () => {
+    await mount(
+      <Popover defaultOpen>
+        <Popover.Trigger>
+          <Button>Filters</Button>
+        </Popover.Trigger>
+        <Popover.Content>
+          <p>Panel body</p>
+          <Select defaultOpen aria-label="Stage" options={[{ value: 'won', label: 'Won' }]} />
+        </Popover.Content>
+      </Popover>,
+    );
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    expect(screen.getByText('Panel body').parentElement).toHaveFocus();
   });
 
   it('a host mounted already open over another keeps the page inert', async () => {

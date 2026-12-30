@@ -11,7 +11,8 @@ import { overlayStack } from './useOverlayStack';
  * scroll. When it regains the top after a nested host closed, that host's own
  * restore wins (#551) and focus moves only if it is lost. A host that was
  * covered from the start (both opened together, DS-136) gets its initial focus
- * then, unless the restore already put focus inside it.
+ * then, unless the restore already put focus inside it. A floating surface that
+ * opened from the host and has the focus keeps it (DS-137).
  */
 export function useInitialFocus(
   id: string,
@@ -39,6 +40,7 @@ export function useInitialFocus(
         if (isFocusLost()) content?.focus({ preventScroll: true });
         return;
       }
+      if (overlayStack.isFocusAbove(id, content)) return;
       if (state === 'covered' && content?.contains(document.activeElement)) return;
       (initialFocusRef?.current ?? content)?.focus({ preventScroll: true });
     });
