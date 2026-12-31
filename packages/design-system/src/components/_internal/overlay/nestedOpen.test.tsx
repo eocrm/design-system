@@ -676,11 +676,11 @@ describe('a panel covered by a dialog opened from it', () => {
 
   // DS-143: the editor's panels, rendered on their own as in escapeYield.test.tsx.
   const RECT = { top: 0, left: 0, width: 0, height: 0 };
-  const EMBED = {
+  const EMBED: Block = {
     id: 'e',
     type: 'embed',
     provider: 'youtube',
-    src: 'https://x.test/',
+    href: 'https://x.test/',
     inlines: [],
   };
   const noop = () => {};
@@ -703,7 +703,7 @@ describe('a panel covered by a dialog opened from it', () => {
       'attachment settings',
       (onClose) => (
         <RichTextAttachmentConfig
-          block={EMBED as unknown as Block}
+          block={EMBED}
           anchorRect={RECT}
           maxWidth={400}
           onAltChange={noop}
@@ -773,6 +773,23 @@ describe('a panel covered by a dialog opened from it', () => {
       await escape();
       expect(onClose).toHaveBeenCalled();
       expect(dialog('a')).toBeInTheDocument();
+    },
+  );
+
+  it.each(EDITOR_PANELS.slice(0, 3))(
+    'the editor’s %s: Escape closes only a tooltip opened over it',
+    async (_, ui, panel) => {
+      const onClose = vi.fn();
+      await act(async () => {
+        render(<ModalHost name="a">{ui(onClose)}</ModalHost>);
+      });
+      expect(panel()).toContainElement(document.activeElement as HTMLElement);
+      overlayStack.registerFloating('tooltip');
+      await escape();
+      overlayStack.unregisterFloating('tooltip');
+      expect(onClose).not.toHaveBeenCalled();
+      await escape();
+      expect(onClose).toHaveBeenCalledTimes(1);
     },
   );
 

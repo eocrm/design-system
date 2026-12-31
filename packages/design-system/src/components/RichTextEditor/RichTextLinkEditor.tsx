@@ -84,11 +84,8 @@ export function RichTextLinkEditor({
       className={styles.linkBubble}
       style={{ ...floatingStyles, ...coveredStyle }}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          onCancel();
-        }
+        // useEditorPanel closes us; a container around the editor must not act on it too.
+        if (e.key === 'Escape') e.stopPropagation();
       }}
     >
       <form

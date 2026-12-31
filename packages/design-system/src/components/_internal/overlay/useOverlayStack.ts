@@ -297,8 +297,9 @@ export function useOverlayStack(
  * observable before the browser can deliver the next keydown.
  *
  * `claims`: whether it would act on an Escape right now (DS-135); gets the surface's
- * open order. Default: unless a host opened after it covers it (DS-143). A handler on
- * the document must check `isTopFloating` and `wasEscapeConsumed`.
+ * open order. Default: unless a host opened after it covers it (DS-143). To leave the
+ * press to that host, a handler on the document must check `isTopFloating` and
+ * `wasEscapeConsumed` (Tooltip and the Rail flyout don't: they close first).
  *
  * `panelRef` (a child of `<body>`) and `triggerRef`: pass both, and a host this
  * opened from leaves the panel usable and lets it keep focus (DS-137). A panel with

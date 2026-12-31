@@ -133,11 +133,8 @@ export function RichTextAttachmentConfig({
       data-rte-overlay=""
       aria-label={t('richTextEditor.attachmentConfigure')}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          onClose();
-        }
+        // useEditorPanel closes us; a container around the editor must not act on it too.
+        if (e.key === 'Escape') e.stopPropagation();
       }}
     >
       <Stack gap="sm">
