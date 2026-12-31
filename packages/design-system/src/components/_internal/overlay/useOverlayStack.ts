@@ -127,15 +127,15 @@ export const overlayStack = {
     return stack.every((e) => e.order < order);
   },
   /** `node` is in a floating surface opened from within the surface `id`: later,
-   *  and by a trigger inside an overlay. Only surfaces that registered both refs
-   *  are known here (DS-137). */
+   *  and by a trigger inside an overlay, if it has one. Only surfaces that registered
+   *  their panel are known here (DS-137). */
   isFloatingAbove(id: string, node: Node): boolean {
     const order = (stack.find((e) => e.id === id) ?? floating.get(id))?.order ?? Infinity;
     return [...floating.values()].some(
       (s) =>
         s.order > order &&
         s.panelRef?.current?.contains(node) &&
-        s.triggerRef?.current?.closest(OVERLAY_PORTAL_SELECTOR),
+        (!s.triggerRef || s.triggerRef.current?.closest(OVERLAY_PORTAL_SELECTOR)),
     );
   },
   /** Something opened from within the surface `id` has the focus or is about to:
@@ -296,13 +296,14 @@ export function useOverlayStack(
  * the next press reaches the host. Layout effect: the registration must be
  * observable before the browser can deliver the next keydown.
  *
- * `claims`: for a surface that at times leaves Escape to a host, whether it
- * would act on one right now (DS-135); gets the surface's open order. Its handler
- * must check `isTopFloating` and `wasEscapeConsumed`.
+ * `claims`: whether it would act on an Escape right now (DS-135); gets the surface's
+ * open order. Default: unless a host opened after it covers it (DS-143). A handler on
+ * the document must check `isTopFloating` and `wasEscapeConsumed`.
  *
  * `panelRef` (a child of `<body>`) and `triggerRef`: pass both, and a host this
- * opened from leaves the panel usable and lets it keep focus (DS-137). Without
- * them the panel is inert whenever the host gets on top.
+ * opened from leaves the panel usable and lets it keep focus (DS-137). A panel with
+ * no trigger, opened by typing in the host, passes `panelRef` alone. Without them
+ * the panel is inert whenever the host gets on top.
  */
 export function useFloatingSurface(
   open: boolean,
@@ -320,7 +321,7 @@ export function useFloatingSurface(
     if (!open) return;
     overlayStack.registerFloating(
       id,
-      () => claimsRef.current?.(order) ?? true,
+      () => claimsRef.current?.(order) ?? overlayStack.isUncovered(order),
       order,
       panelRef,
       triggerRef,

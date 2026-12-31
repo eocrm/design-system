@@ -5,14 +5,13 @@
 // grid keys to the menu's own keyboard handling).
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { overlayStack, useFloatingSurface } from '../_internal/overlay';
 import { Button } from '../Button';
 import { EmojiPicker } from '../EmojiPicker';
 import { Stack } from '../Stack';
 import { useTranslation } from '../../i18n';
 import type { Rect } from './selection';
 import { useAnchoredFloating } from './useAnchoredFloating';
-import { useDismissOnOutsidePointerDown } from './useDismissOnOutsidePointerDown';
+import { useEditorPanel } from './useEditorPanel';
 import styles from './RichTextEditor.module.scss';
 
 export interface RichTextCalloutIconPickerProps {
@@ -35,25 +34,10 @@ export function RichTextCalloutIconPicker({
   onSelect,
   onClose,
 }: RichTextCalloutIconPickerProps) {
-  // Registered as a floating surface so a host Modal yields Escape to it.
-  useFloatingSurface(true);
   const t = useTranslation();
   const popRef = useRef<HTMLDivElement | null>(null);
   const { refs, floatingStyles } = useAnchoredFloating(NO_RECT, getAnchorRect);
-  useDismissOnOutsidePointerDown(popRef, onClose);
-
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      overlayStack.consumeEscape(e);
-      onCloseRef.current();
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, []);
+  const coveredStyle = useEditorPanel(popRef, onClose);
 
   // Focus moves into the picker (its search field) on open.
   useEffect(() => {
@@ -67,7 +51,7 @@ export function RichTextCalloutIconPicker({
         refs.setFloating(node);
       }}
       className={styles.configPopover}
-      style={floatingStyles}
+      style={{ ...floatingStyles, ...coveredStyle }}
       role="group"
       data-rte-overlay=""
       aria-label={t('richTextEditor.calloutIcon')}

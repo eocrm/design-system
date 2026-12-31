@@ -3,9 +3,9 @@
 // items + active index + anchor rect; this renders a role="listbox" positioned at
 // the caret rect via a Floating UI virtual element (same portal+virtual-anchor
 // pattern as RichTextLinkEditor). Not exported from the package.
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useFloatingSurface } from '../_internal/overlay';
+import { useCoveredStyle, useFloatingSurface } from '../_internal/overlay';
 import { Avatar } from '../Avatar';
 import { Text } from '../Text';
 import type { MentionItem } from './mentions';
@@ -106,13 +106,18 @@ export function TriggerListbox({
   // #274: mounted only while open — register as a floating surface so
   // Modal/Drawer/Lightbox yield Escape to us (our own Escape handling closes
   // us; without registration one press would close the host too).
-  useFloatingSurface(true);
+  // The menu stays open while a later dialog covers it (DS-143): usable again after it.
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const coveredStyle = useCoveredStyle(useFloatingSurface(true, undefined, panelRef));
   const { refs, floatingStyles } = useAnchoredFloating(anchorRect, getAnchorRect, { offset: 4 });
   return createPortal(
     <div
-      ref={refs.setFloating}
+      ref={(node) => {
+        panelRef.current = node;
+        refs.setFloating(node);
+      }}
       className={styles.mentionMenu}
-      style={floatingStyles}
+      style={{ ...floatingStyles, ...coveredStyle }}
       role="listbox"
       id={listboxId}
       aria-label={label}

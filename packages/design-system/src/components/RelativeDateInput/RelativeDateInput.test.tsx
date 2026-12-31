@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nProvider } from '../../i18n/I18nProvider';
 import { Field } from '../Field';
+import { Stack } from '../Stack';
 import { RelativeDateInput, type RelativeDateInputProps } from './RelativeDateInput';
 import { ru } from '../../i18n/ru';
 
@@ -16,7 +17,6 @@ function Host({ initial, onChange, ...rest }: Props) {
   const [value, setValue] = useState(initial);
   return (
     <RelativeDateInput
-      aria-label="Due"
       value={value}
       onChange={(next) => {
         onChange?.(next);
@@ -28,7 +28,7 @@ function Host({ initial, onChange, ...rest }: Props) {
 }
 
 const combo = (name: string) => screen.getByRole('combobox', { name });
-const amount = () => screen.getByRole('textbox', { name: 'Amount' });
+const amount = (label = '') => screen.getByRole('textbox', { name: `${label} Amount`.trim() });
 
 async function pick(control: string, option: string) {
   await userEvent.click(combo(control));
@@ -418,6 +418,81 @@ describe('RelativeDateInput — presets while exact', () => {
   });
 });
 
+describe('RelativeDateInput — the label is part of every inner name (DS-144)', () => {
+  const expectNames = (names: string[]) =>
+    [...screen.getAllByRole('combobox'), ...screen.getAllByRole('textbox')].forEach((el, i) =>
+      expect(el).toHaveAccessibleName(names[i]),
+    );
+  const point = <RelativeDateInput mode="point" value="today+7d" onChange={() => {}} />;
+  const all = ['Anchor', 'Direction', 'Unit', 'Amount'];
+
+  it.each([
+    ['aria-label', <RelativeDateInput {...point.props} aria-label="Due" />],
+    [
+      'aria-labelledby',
+      <>
+        <h2 id="due">Due</h2>
+        <RelativeDateInput {...point.props} aria-labelledby="due" />
+      </>,
+    ],
+    ['Field', <Field label="Due">{point}</Field>],
+    [
+      'Field asGroup',
+      <Field asGroup required label="Due">
+        {point}
+      </Field>,
+    ],
+    [
+      'Field asGroup around a layout',
+      <Field asGroup label="Due">
+        <Stack>{point}</Stack>
+      </Field>,
+    ],
+    [
+      'a nested Field without a label',
+      <Field asGroup label="Due">
+        <Field description="Any day">{point}</Field>
+      </Field>,
+    ],
+  ])('%s', (_, ui) => {
+    render(ui);
+    expectNames(all.map((word) => `Due ${word}`));
+    expect(screen.getByRole('switch', { name: 'Due Exact date' })).toBeInTheDocument();
+  });
+
+  it('two in one Field asGroup: their own labels win', () => {
+    render(
+      <Field asGroup label="Period">
+        <Stack>
+          <RelativeDateInput {...point.props} aria-label="From" />
+          <Field label="To">{point}</Field>
+        </Stack>
+      </Field>,
+    );
+    expect(screen.getByRole('textbox', { name: 'From Amount' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'To Amount' })).toBeInTheDocument();
+  });
+
+  it('range controls and the exact date too', () => {
+    const { rerender } = render(
+      <RelativeDateInput mode="range" value="this:month" onChange={() => {}} aria-label="Due" />,
+    );
+    expect(combo('Due Range type')).toBeInTheDocument();
+    expect(combo('Due Period')).toBeInTheDocument();
+    rerender(
+      <Field asGroup label="Due">
+        <RelativeDateInput mode="point" value="2026-11-03" onChange={() => {}} />
+      </Field>,
+    );
+    expect(screen.getByRole('textbox', { name: 'Due Date' })).toBeInTheDocument();
+  });
+
+  it('without a label the names stay as they are', () => {
+    render(point);
+    expectNames(all);
+  });
+});
+
 describe('RelativeDateInput — misc', () => {
   it('disabled disables every control', () => {
     render(
@@ -476,8 +551,8 @@ describe('RelativeDateInput — misc', () => {
         <RelativeDateInput mode="point" value="garbage" onChange={() => {}} />
       </Field>,
     );
-    expect(combo('Anchor')).toHaveAccessibleDescription('Unrecognised value: garbage');
-    expect(amount()).toHaveAccessibleDescription('Unrecognised value: garbage');
+    expect(combo('Due date Anchor')).toHaveAccessibleDescription('Unrecognised value: garbage');
+    expect(amount('Due date')).toHaveAccessibleDescription('Unrecognised value: garbage');
   });
 
   it('unnamed, the root has no group role', () => {
@@ -500,6 +575,6 @@ describe('RelativeDateInput — misc', () => {
     expect(groups[0]).toHaveAccessibleDescription('Pick a due date');
     expect(ref.current).not.toHaveAttribute('required');
     expect(ref.current).not.toHaveAttribute('aria-required');
-    expect(amount()).toHaveAttribute('aria-invalid', 'true');
+    expect(amount('Due date')).toHaveAttribute('aria-invalid', 'true');
   });
 });

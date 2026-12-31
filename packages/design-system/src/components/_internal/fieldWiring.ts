@@ -1,4 +1,5 @@
 import {
+  createContext,
   cloneElement,
   Fragment,
   isValidElement,
@@ -101,6 +102,13 @@ export interface FieldWiring {
   /** Auto-wire a single element child, or invoke a render-prop with `field`. */
   wire: (children: ReactNode | ((field: FieldRenderProps) => ReactNode)) => ReactNode;
 }
+
+/**
+ * Id of the label of the nearest `<Field asGroup>`. That label names the group, not the
+ * control in it, so a control with several inner fields (RelativeDateInput) reads it here
+ * to tell its fields apart from another one's (DS-144).
+ */
+export const GroupLabelContext = createContext<string | undefined>(undefined);
 
 /**
  * Shared control wiring for `<Field>` and `<SettingRow>`: id ownership, the

@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useId, useState, type HTMLAttributes } from 'react';
+import { forwardRef, useContext, useEffect, useId, useState, type HTMLAttributes } from 'react';
 import clsx from 'clsx';
 import { Button } from '../Button';
 import { Cluster } from '../Cluster';
@@ -8,6 +8,7 @@ import { Select } from '../Select';
 import { Stack } from '../Stack';
 import { Switch } from '../Switch';
 import { Text } from '../Text';
+import { GroupLabelContext } from '../_internal/fieldWiring';
 import { useTranslation } from '../../i18n';
 import {
   formatRelativeDate,
@@ -59,6 +60,19 @@ export interface RelativeDateInputProps extends Omit<
    */
   required?: boolean;
 }
+
+/** Message keys of the words that name the inner controls. */
+const NAME_KEYS = [
+  'amount',
+  'unit',
+  'period',
+  'kind',
+  'date',
+  'anchor',
+  'sign',
+  'exactDate',
+] as const;
+type NameKey = (typeof NAME_KEYS)[number];
 
 type Mode = RelativeDateInputProps['mode'];
 /** Range kinds: rolling past/coming N units, a whole calendar period, or a period to date. */
@@ -231,6 +245,17 @@ export const RelativeDateInput = forwardRef<HTMLDivElement, RelativeDateInputPro
     const errorId = `${uid}-error`;
     const noteId = `${uid}-note`;
 
+    // Every inner name starts with the label, so two of these on a page can be told
+    // apart in a list of form fields (DS-144). Inside `<Field asGroup>` the label is Field's.
+    const groupLabelId = useContext(GroupLabelContext);
+    const ownLabel = rest['aria-label'];
+    const labelIds = rest['aria-labelledby'] || (ownLabel ? undefined : groupLabelId);
+    const wordOf = (key: NameKey) => t(`relativeDateInput.${key}`);
+    const naming = (key: NameKey) =>
+      labelIds
+        ? { 'aria-labelledby': `${labelIds} ${uid}-${key}` }
+        : { 'aria-label': ownLabel ? `${ownLabel} ${wordOf(key)}` : wordOf(key) };
+
     const parse = (v: string | null) =>
       v === null ? null : parseRelativeDate(v, { mode, allowNow });
     const [draft, setDraft] = useState(() => fromValue(parse(value), mode, defaults(mode)));
@@ -266,7 +291,7 @@ export const RelativeDateInput = forwardRef<HTMLDivElement, RelativeDateInputPro
         {...common}
         className={styles.amount}
         inputMode="numeric"
-        aria-label={t('relativeDateInput.amount')}
+        {...naming('amount')}
         invalid={invalid || amountError}
         aria-describedby={clsx(amountError && errorId, noteRef) || undefined}
         value={draft.amount}
@@ -279,7 +304,7 @@ export const RelativeDateInput = forwardRef<HTMLDivElement, RelativeDateInputPro
       <Select
         {...common}
         className={styles.select}
-        aria-label={t('relativeDateInput.unit')}
+        {...naming('unit')}
         // Labels agree with the current amount ("1 day", ru «21 день»); an invalid amount reads as plural.
         options={units.map((u) =>
           opt(u, t('relativeDateInput.units', { unit: u, n: amountOf(draft, mode) ?? 0 })),
@@ -288,12 +313,11 @@ export const RelativeDateInput = forwardRef<HTMLDivElement, RelativeDateInputPro
         onChange={pickOne((u) => commit({ unit: u as RelativeUnit }))}
       />
     );
-    const periodLabel = t('relativeDateInput.period');
     const calendarSelect = (
       <Select
         {...common}
         className={styles.select}
-        aria-label={periodLabel}
+        {...naming('period')}
         options={CALENDAR.map((c) =>
           opt(`${c.scope}:${c.period}`, t('relativeDateInput.calendarPeriod', c)),
         )}
@@ -308,7 +332,7 @@ export const RelativeDateInput = forwardRef<HTMLDivElement, RelativeDateInputPro
       <Select
         {...common}
         className={styles.select}
-        aria-label={periodLabel}
+        {...naming('period')}
         options={PERIODS.map((period) =>
           opt(period, t('relativeDateInput.periodToDate', { period })),
         )}
@@ -324,7 +348,7 @@ export const RelativeDateInput = forwardRef<HTMLDivElement, RelativeDateInputPro
           <Select
             {...common}
             className={styles.select}
-            aria-label={t('relativeDateInput.kind')}
+            {...naming('kind')}
             options={KINDS.map((k) => opt(k, t(`relativeDateInput.kinds.${k}`)))}
             value={draft.kind}
             onChange={pickOne((k) => commit({ kind: k as RangeKind }))}
@@ -350,7 +374,7 @@ export const RelativeDateInput = forwardRef<HTMLDivElement, RelativeDateInputPro
               disabled={disabled}
               invalid={invalid}
               className={styles.select}
-              aria-label={t('relativeDateInput.date')}
+              {...naming('date')}
               granularity={allowNow ? 'minute' : 'day'}
               clearable={false}
               value={toPickerDate(draft.date)}
@@ -361,7 +385,7 @@ export const RelativeDateInput = forwardRef<HTMLDivElement, RelativeDateInputPro
               <Select
                 {...common}
                 className={styles.select}
-                aria-label={t('relativeDateInput.anchor')}
+                {...naming('anchor')}
                 options={[
                   opt('today', t('relativeDateInput.today')),
                   ...(allowNow ? [opt('now', t('relativeDateInput.now'))] : []),
@@ -375,7 +399,7 @@ export const RelativeDateInput = forwardRef<HTMLDivElement, RelativeDateInputPro
               <Select
                 {...common}
                 className={styles.select}
-                aria-label={t('relativeDateInput.sign')}
+                {...naming('sign')}
                 options={[opt('+', '+'), opt('-', '−')]}
                 value={draft.sign === 1 ? '+' : '-'}
                 onChange={pickOne((s) => commit({ sign: s === '-' ? -1 : 1 }))}
@@ -385,13 +409,14 @@ export const RelativeDateInput = forwardRef<HTMLDivElement, RelativeDateInputPro
             </>
           )}
           <Switch
+            {...naming('exactDate')}
             size="sm"
             disabled={disabled}
             checked={draft.exact}
             // Toggling on waits for a pick; toggling off restores the kept relative fields.
             onChange={(on) => commit(on ? { exact: true, date: null } : { exact: false })}
           >
-            {t('relativeDateInput.exactDate')}
+            {wordOf('exactDate')}
           </Switch>
         </>
       );
@@ -433,6 +458,12 @@ export const RelativeDateInput = forwardRef<HTMLDivElement, RelativeDateInputPro
         aria-describedby={describedBy}
         className={className}
       >
+        {labelIds &&
+          NAME_KEYS.map((key) => (
+            <span key={key} id={`${uid}-${key}`} hidden>
+              {wordOf(key)}
+            </span>
+          ))}
         {presets && presets.length > 0 && (
           <Cluster gap="xs" className={styles.presets}>
             {presets.map((p) => (

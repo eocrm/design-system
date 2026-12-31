@@ -1,8 +1,13 @@
-import { forwardRef, type HTMLAttributes, type ReactNode } from 'react';
+import { forwardRef, useContext, type HTMLAttributes, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { Text, type TextSize } from '../Text';
 import { useTranslation } from '../../i18n/useTranslation';
-import { hasContent, useFieldWiring, type FieldRenderProps } from '../_internal/fieldWiring';
+import {
+  GroupLabelContext,
+  hasContent,
+  useFieldWiring,
+  type FieldRenderProps,
+} from '../_internal/fieldWiring';
 import styles from './Field.module.scss';
 
 export type { FieldRenderProps };
@@ -109,7 +114,12 @@ export const Field = forwardRef<HTMLDivElement, FieldProps>(function Field(
       asGroup,
     });
 
-  const control = wire(children);
+  const outerGroupLabel = useContext(GroupLabelContext);
+  const control = (
+    <GroupLabelContext.Provider value={(asGroup && labelledBy) || outerGroupLabel}>
+      {wire(children)}
+    </GroupLabelContext.Provider>
+  );
 
   const labelClassName = clsx(
     styles.label,
