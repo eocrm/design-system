@@ -114,6 +114,7 @@ export function DropdownMenuRoot({
     depth: 0,
     inOverlay,
     floatingId,
+    levelId: floatingId,
     anchorPoint,
     returnFocus,
   };

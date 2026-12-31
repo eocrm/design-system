@@ -66,13 +66,18 @@ const REPEAT_DELAY = 400;
 const REPEAT_INTERVAL = 60;
 
 /** Decimals of `n`, capped at 10 (also trims float noise like 0.1 + 0.2; exponent-safe). */
-const decimalsOf = (n: number) =>
-  (
+const decimalsOf = (n: number) => {
+  const own = /^-?\d+\.(\d{1,10})$/.exec(String(n));
+  // toFixed(10) alone would show 1234567.89 as 1234567.8899999999.
+  return (
+    own?.[1] ??
     n
       .toFixed(10)
       .replace(/\.?0+$/, '')
-      .split('.')[1] ?? ''
+      .split('.')[1] ??
+    ''
   ).length;
+};
 
 /**
  * `null` = empty, `undefined` = partial / unparseable draft (`-`, `,`) or malformed text: any
@@ -104,6 +109,7 @@ function parse(text: string, locale: string, allowNegative: boolean): number | n
 
 /** Rounds half away from zero on the decimal text, so 1.005 to 2 decimals is 1.01, and never to -0. */
 const roundTo = (n: number, decimals: number) => {
+  if (Math.abs(n) >= 1e21) return n; // no decimals, and toFixed gives exponent text
   const text = String(n);
   return Number(roundAmount(text.includes('e') ? n.toFixed(10) : text, decimals)) + 0;
 };
@@ -187,7 +193,7 @@ export const NumberField = forwardRef<HTMLInputElement, NumberFieldProps>(functi
   }, [value, locale, precision, allowNegative]);
 
   const clamp = (n: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n));
-  const round = (n: number) => roundTo(n, decimals);
+  const round = (n: number) => Number(n.toFixed(decimals));
 
   const emit = (n: number | null) => {
     typed.current = false;
@@ -215,7 +221,7 @@ export const NumberField = forwardRef<HTMLInputElement, NumberFieldProps>(functi
     typed.current = false;
     if (n === undefined) return setText(format(valueRef.current, locale, precision));
     if (n === null) return emit(null);
-    if (free) return emit(clamp(round(n)));
+    if (free) return emit(clamp(roundTo(n, decimals)));
     const base = min ?? 0;
     emit(clamp(round(base + Math.round((n - base) / step) * step)));
   };

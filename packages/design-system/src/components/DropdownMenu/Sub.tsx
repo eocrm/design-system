@@ -92,7 +92,7 @@ export function Sub({
   const contentRef = useRef<HTMLDivElement | null>(null);
   // Only so that a dialog the menu is in leaves this panel usable too (DS-141): the
   // whole menu claims Escape once, at the root.
-  useFloatingSurface(open, claimsNothing, contentRef, triggerRef);
+  const levelId = useFloatingSurface(open, claimsNothing, contentRef, triggerRef);
   const reactId = useId();
   const contentId = `dropdown-menu-sub-${sanitizeId(reactId)}`;
   const [openIntent, setOpenIntent] = useState<'first' | 'last' | null>(null);
@@ -136,6 +136,7 @@ export function Sub({
     depth: parentCtx.depth + 1,
     inOverlay: parentCtx.inOverlay,
     floatingId: parentCtx.floatingId,
+    levelId,
     returnFocus: () => triggerRef.current?.focus({ preventScroll: true }),
   };
 

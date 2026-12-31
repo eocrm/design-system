@@ -2520,6 +2520,57 @@ describe('DropdownMenu — overlay elevation', () => {
   });
 });
 
+describe('DropdownMenu — a submenu opened by hover takes the focus from another one', () => {
+  const settle = (ms: number) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
+  const hover = async (name: string) => {
+    await userEvent.hover(screen.getByRole('menuitem', { name }));
+    await settle(150);
+  };
+  const panelOf = (item: string) =>
+    screen.getByRole('menuitem', { name: item }).closest('[role="menu"]');
+  const sub = (name: string, item: string, inner?: ReactNode) => (
+    <DropdownMenu.Sub>
+      <DropdownMenu.SubTrigger>{name}</DropdownMenu.SubTrigger>
+      <DropdownMenu.SubContent>
+        <DropdownMenu.Item onSelect={() => {}}>{item}</DropdownMenu.Item>
+        {inner}
+      </DropdownMenu.SubContent>
+    </DropdownMenu.Sub>
+  );
+  const open = async (children: ReactNode) => {
+    render(
+      <DropdownMenu>
+        <DropdownMenu.Trigger>
+          <button>Actions</button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content>{children}</DropdownMenu.Content>
+      </DropdownMenu>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Actions' }));
+  };
+
+  it('a sibling submenu', async () => {
+    await open(
+      <>
+        {sub('Group A', 'In A')}
+        {sub('Group B', 'In B')}
+      </>,
+    );
+    await hover('Group A');
+    expect(panelOf('In A')).toHaveFocus();
+    await hover('Group B');
+    expect(panelOf('In B')).toHaveFocus();
+  });
+
+  it('a submenu inside a submenu', async () => {
+    await open(sub('More', 'In More', sub('Deep', 'In Deep')));
+    await hover('More');
+    expect(panelOf('In More')).toHaveFocus();
+    await hover('Deep');
+    expect(panelOf('In Deep')).toHaveFocus();
+  });
+});
+
 describe('DropdownMenu — Sub stale hover-intent timer', () => {
   beforeEach(() => {
     vi.useFakeTimers();

@@ -319,6 +319,9 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
 
     const handleInputBlur = useCallback(
       (e: FocusEvent<HTMLInputElement>) => {
+        // DS-142: a dialog that took the focus leaves the calendar as it is. Read before
+        // the commit: a dialog opened by that must not keep the calendar open.
+        const covered = overlayStack.coveredLevel(floatingId) !== null;
         // DS-87: leaving the input for anywhere — the calendar toggle, the
         // popover or out of the component — commits typed text, as Enter does,
         // whether or not the popover is open. An outside click already
@@ -327,7 +330,7 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
         // Defer so in-wrapper / in-popover focus moves can complete first.
         window.setTimeout(() => {
           // Closed already (e.g. by the outside-click handler): nothing to close.
-          if (!openRef.current) return;
+          if (!openRef.current || covered) return;
           const active = document.activeElement;
           const insideWrapper = wrapperRef.current?.contains(active);
           const insideFloating = refs.floating.current?.contains(active);
@@ -350,7 +353,7 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
         }, 0);
         onBlur?.(e);
       },
-      [commit, draft, onBlur, refs.floating],
+      [commit, draft, onBlur, refs.floating, floatingId],
     );
 
     const handleInputFocus = useCallback(

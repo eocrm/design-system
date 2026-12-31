@@ -267,8 +267,8 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
       // Floating UI's autoUpdate computes the real coords. Focusing it without
       // preventScroll yanks the page to the top.
       queueMicrotask(() => {
-        // Something opened together with the menu, from inside it, has the focus (DS-136).
-        if (overlayStack.isFocusAbove(ctx.floatingId)) return;
+        // Something opened together with this level, from inside it, has the focus (DS-136).
+        if (overlayStack.isFocusAbove(ctx.levelId)) return;
         refs.floating.current?.focus({ preventScroll: true });
       });
       return;

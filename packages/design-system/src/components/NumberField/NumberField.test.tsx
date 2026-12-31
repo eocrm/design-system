@@ -464,6 +464,32 @@ describe('NumberField maxDecimals (DS-139)', () => {
   });
 });
 
+describe('NumberField large values', () => {
+  it.each<[Props, number]>([
+    [{ min: 0, max: 100 }, 100],
+    [{ min: 0, max: 100, step: 0.01 }, 100],
+    [{ min: 0, max: 100, maxDecimals: 3 }, 100],
+    [{ step: 0.1 }, 6.110901014000007e25],
+    [{ maxDecimals: 3 }, 6.110901014000007e25],
+  ])('%j: a pasted 26-digit number commits %s', async (props, value) => {
+    const spy = vi.fn();
+    render(<Harness spy={spy} {...props} />);
+    await userEvent.click(input());
+    await userEvent.paste('61109010140000071219812874');
+    await userEvent.tab();
+    expect(spy).toHaveBeenLastCalledWith(value);
+  });
+
+  it('shows no digits the value does not have', () => {
+    const { rerender } = render(
+      <NumberField aria-label="Qty" value={1234567.89} onChange={vi.fn()} />,
+    );
+    expect(input()).toHaveValue('1,234,567.89');
+    rerender(<NumberField aria-label="Qty" value={0.1 + 0.2} onChange={vi.fn()} />);
+    expect(input()).toHaveValue('0.3');
+  });
+});
+
 describe('NumberField locale separators and paste', () => {
   const inLocale = (locale: string, ui: React.ReactElement) =>
     render(<LocaleProvider locale={locale}>{ui}</LocaleProvider>);

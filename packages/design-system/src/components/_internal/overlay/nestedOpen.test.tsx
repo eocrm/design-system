@@ -564,15 +564,20 @@ describe('a panel covered by a dialog opened from it', () => {
     expect(layer(screen.getByText('Panel body'))).toBe(under(-1));
   });
 
-  // DS-142: a DatePicker closes when it loses the focus, and took it back from the dialog.
-  it.each(['input', 'calendar'])(
-    'DatePicker with focus in the %s: the dialog keeps the focus, then gives it back',
-    async (where) => {
+  // DS-142: these close when they lose the focus, but not to a dialog over them.
+  const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 20)));
+  const PICKERS = [
+    ['DatePicker', DatePicker],
+    ['DateRangePicker', DateRangePicker],
+  ] as const;
+  it.each(PICKERS.flatMap(([n, P]) => [[n, 'input', P] as const, [n, 'calendar', P] as const]))(
+    '%s with focus in the %s: a dialog takes the focus, then gives it back',
+    async (_, where, Picker) => {
       await act(async () => {
         render(
           <>
             <ModalHost name="a">
-              <DatePicker aria-label="Due" />
+              <Picker aria-label="Due" />
             </ModalHost>
             <Later>
               <ModalHost name="b" />
@@ -581,7 +586,6 @@ describe('a panel covered by a dialog opened from it', () => {
         );
       });
       const field = screen.getByRole('textbox', { name: 'Due' });
-      const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 20)));
       field.focus();
       fireEvent.click(field);
       if (where === 'calendar') fireEvent.keyDown(field, { key: 'ArrowDown' });
@@ -595,6 +599,36 @@ describe('a panel covered by a dialog opened from it', () => {
       await settle();
       expect(focused).toHaveFocus();
       expectUsable(screen.getByRole('dialog', { name: 'Open calendar' }));
+    },
+  );
+
+  it.each(PICKERS)(
+    '%s: leaving it closes the calendar, also when the change opens a dialog',
+    async (name, Picker) => {
+      function Page() {
+        const [on, setOn] = useState(false);
+        return (
+          <ModalHost name="a">
+            <button>Before</button>
+            <Picker aria-label="Due" onChange={() => setOn(true)} />
+            {on && <ModalHost name="b" />}
+          </ModalHost>
+        );
+      }
+      await act(async () => {
+        render(<Page />);
+      });
+      const field = screen.getByRole('textbox', { name: 'Due' });
+      await act(async () => field.focus());
+      fireEvent.click(field);
+      const day = (d: number) => new Date(2026, 0, d).toLocaleDateString('en-US');
+      fireEvent.change(field, {
+        target: { value: name === 'DatePicker' ? day(5) : `${day(5)} — ${day(9)}` },
+      });
+      await act(async () => screen.getByText('Before').focus());
+      await settle();
+      expect(dialog('b')).toHaveFocus();
+      expect(screen.queryByRole('dialog', { name: 'Open calendar', hidden: true })).toBeNull();
     },
   );
 

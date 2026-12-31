@@ -251,8 +251,9 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
   // DS-142: except to a dialog opened over us, which goes first.
   const floatingId = useFloatingSurface(open, overlayStack.isUncovered, refs.floating, wrapperRef);
 
-  // DS-142: a dialog over the calendar has the focus. Leave the calendar as it is, and
-  // don't take the focus back; the dialog returns it on close.
+  // DS-142: true while a dialog covers the calendar. Read on blur, not in its deferred
+  // part: a dialog that took the focus leaves the calendar as it is and returns the
+  // focus on close, but one opened by the commit on leaving must not keep it open.
   const isCovered = useCallback(() => overlayStack.coveredLevel(floatingId) !== null, [floatingId]);
 
   // ArrowDown bumps `focusGridTick` to request a focus-into-grid after the
@@ -340,6 +341,7 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
 
   const handleInputBlur = useCallback(
     (e: FocusEvent<HTMLInputElement>) => {
+      const covered = isCovered();
       // Leaving the trigger for anywhere — including into the grid or the
       // time input — commits a typed date, so the popover then works on it.
       if (typedRef.current) commit(draft);
@@ -351,7 +353,7 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
       // this defer handles keyboard-driven focus moves.
       window.setTimeout(() => {
         const active = document.activeElement;
-        if (!isInsidePicker(active) && !isTourHolding(active) && !isCovered() && claimClose())
+        if (!isInsidePicker(active) && !isTourHolding(active) && !covered && claimClose())
           finishClose(false);
       }, 0);
       onBlur?.(e);
@@ -629,16 +631,17 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
               // means the focused node was unmounted (clock closing; only
               // real browsers fire blur for that), not a focus move.
               const target = e.target;
+              const covered = isCovered();
               window.setTimeout(() => {
                 const active = document.activeElement;
                 if (
                   target.isConnected &&
                   !isInsidePicker(active) &&
                   !isTourHolding(active) &&
-                  !isCovered() &&
+                  !covered &&
                   claimClose()
                 ) {
-                  finishClose(true);
+                  finishClose(!isCovered());
                 }
               }, 0);
             }}
