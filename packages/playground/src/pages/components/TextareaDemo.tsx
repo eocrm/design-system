@@ -29,7 +29,7 @@ export function Demo() {
 
       <Example
         title="Three sizes"
-        description="Size affects typography + padding only (height comes from minRows). Useful when matching Input alongside."
+        description="Size affects typography + padding only (height comes from minRows). With minRows={1} the field is as tall as an Input of the same size."
         code={`import { Stack, Textarea } from '@eocrm/design-system';
 
 export function Demo() {

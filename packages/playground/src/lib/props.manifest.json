@@ -7886,7 +7886,7 @@
           "type": "TextareaSize",
           "required": false,
           "default": "",
-          "description": "Visual size. Defaults to `'md'`. Affects typography + padding only, not\nheight — that comes from `minRows`.\n- `'sm'` — tighter padding + `--font-size-sm`. Used in dense forms.\n- `'md'` — default padding + `--font-size-md`. Most form contexts.\n- `'lg'` — same padding as md but `--font-size-lg`. Hero / focus textareas.\n\nNote: this collapses the native HTML `<textarea size>` attribute. Use\n`style={{ width }}` or a parent container for explicit width."
+          "description": "Visual size. Defaults to `'md'`. Affects typography + padding only, not\nheight — that comes from `minRows`. With `minRows={1}` the padding is set so\nthat the field is as tall as an `Input` of the same size.\n- `'sm'` — tighter padding + `--font-size-sm`. Used in dense forms.\n- `'md'` — default padding + `--font-size-md`. Most form contexts.\n- `'lg'` — same padding as md but `--font-size-lg`. Hero / focus textareas.\n\nNote: this collapses the native HTML `<textarea size>` attribute. Use\n`style={{ width }}` or a parent container for explicit width."
         },
         {
           "name": "disableAutofill",
@@ -7900,7 +7900,7 @@
           "type": "number",
           "required": false,
           "default": "",
-          "description": "Minimum visible rows. The textarea never renders shorter than this,\nregardless of content. Default: `3`. Also seeds the native `rows`\nattribute for SSR / no-JS rendering."
+          "description": "Minimum visible rows. The textarea never renders shorter than this,\nregardless of content. Default: `3`. Also seeds the native `rows`\nattribute for SSR / no-JS rendering. Use `1` next to single-line controls:\nthe field starts at their height and grows with its text."
         },
         {
           "name": "maxRows",
@@ -8028,6 +8028,13 @@
           "required": false,
           "default": "",
           "description": "Id(s) of element(s) that describe this control (e.g. a `<Field>` error or\nhelper message) — forwarded onto the inner `<input>`, not the wrapper, so\nthe description is announced when the input is focused."
+        },
+        {
+          "name": "size",
+          "type": "TimeFieldSize",
+          "required": false,
+          "default": "",
+          "description": "Height and text size, matching the other form controls of that size. Default `'md'`."
         },
         {
           "name": "disabled",
@@ -8733,6 +8740,7 @@
     "SlotGridGroup": "{ label: string; slots: SlotGridSlot[] }",
     "DateRangePickerSize": "\"sm\" | \"md\" | \"lg\"",
     "DateRange": "{ start: Date; end: Date }",
+    "TimeFieldSize": "\"sm\" | \"md\" | \"lg\"",
     "DateTimeGranularity": "\"day\" | \"minute\"",
     "TimeValue": "{ hours: number; minutes: number; }",
     "HourCycle": "\"auto\" | \"12\" | \"24\"",

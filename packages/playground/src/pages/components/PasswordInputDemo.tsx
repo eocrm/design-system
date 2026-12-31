@@ -47,9 +47,7 @@ function FormDemo() {
           aria-label="Password"
           capsLockWarning
         />
-        <Button type="submit" size="sm">
-          Submit
-        </Button>
+        <Button type="submit">Submit</Button>
         {submitted !== null && (
           <code style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-fg-muted)' }}>
             password = {submitted}
@@ -305,7 +303,7 @@ export function FormDemo() {
           aria-label="Password"
           capsLockWarning
         />
-        <Button type="submit" size="sm">
+        <Button type="submit">
           Submit
         </Button>
         {submitted !== null && (

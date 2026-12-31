@@ -680,6 +680,7 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
                   {t('datePicker.timeLabel')}
                 </label>
                 <TimeField
+                  size="sm"
                   id={`${inputId}-time`}
                   value={value ? { hours: value.getHours(), minutes: value.getMinutes() } : null}
                   step={timeStep}

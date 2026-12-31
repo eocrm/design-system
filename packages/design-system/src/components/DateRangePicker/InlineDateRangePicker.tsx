@@ -287,6 +287,7 @@ export const InlineDateRangePicker = forwardRef<HTMLDivElement, InlineDateRangeP
                 {t('dateRangePicker.startTimeLabel')}
               </label>
               <TimeField
+                size="sm"
                 id={`${inlineId}-start-time`}
                 value={
                   value != null
@@ -317,6 +318,7 @@ export const InlineDateRangePicker = forwardRef<HTMLDivElement, InlineDateRangeP
                 {t('dateRangePicker.endTimeLabel')}
               </label>
               <TimeField
+                size="sm"
                 id={`${inlineId}-end-time`}
                 value={
                   value != null

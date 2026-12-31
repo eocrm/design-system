@@ -69,8 +69,9 @@ for (const where of ['button', 'html'] as const) {
 
 test('PasswordInput md is at least 44px tall', async ({ page }) => {
   await page.goto('/components/password-input');
-  const box = await page.getByLabel('Password', { exact: true }).first().boundingBox();
-  expect(box!.height).toBeGreaterThanOrEqual(44);
+  // The height lives on the field wrapper around the text input.
+  const wrapper = page.getByLabel('Password', { exact: true }).first().locator('..');
+  expect((await wrapper.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
 test('DatePicker trigger is at least 44px tall', async ({ page }) => {

@@ -1,4 +1,4 @@
-// Textarea.tokens.scss — component-scoped tokens for <Textarea>. Mirrors Input field tokens but no height per size (textarea height comes from rows + autoGrow). Counter sits as a child below the field.
+// Textarea.tokens.scss — component-scoped tokens for <Textarea>. Mirrors Input field tokens; the height comes from rows + autoGrow, except for a single row, which matches Input. Counter sits as a child below the field.
 :root,
 :where(:root [data-theme='light'], :root [data-theme='dark']) {
   // Surface
@@ -32,6 +32,11 @@
   --textarea-padding-y-md: var(--space-2);
   --textarea-padding-y-lg: var(--space-2);
 
+  // Size — height of a one-row field (minRows={1}); replaces padding-y
+  --textarea-single-row-height-sm: var(--size-sm);
+  --textarea-single-row-height-md: var(--size-md);
+  --textarea-single-row-height-lg: var(--size-lg);
+
   // Size — horizontal padding per size
   --textarea-padding-x-sm: var(--space-2);
   --textarea-padding-x-md: var(--space-3);
@@ -53,6 +58,9 @@
 @media (pointer: coarse) {
   :root,
   :where(:root [data-theme='light'], :root [data-theme='dark']) {
+    --textarea-single-row-height-sm: var(--size-touch);
+    --textarea-single-row-height-md: var(--size-touch);
+    --textarea-single-row-height-lg: var(--size-touch);
     --textarea-font-size-sm: var(--font-size-lg);
     --textarea-font-size-md: var(--font-size-lg);
     --textarea-font-size-lg: var(--font-size-lg);

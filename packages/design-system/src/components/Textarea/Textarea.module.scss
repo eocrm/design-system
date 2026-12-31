@@ -42,6 +42,7 @@
 }
 
 // Size — typography + padding. NO height (textarea height comes from rows + autoGrow).
+// Exception: `.singleRow` below.
 .sizeSm {
   padding: var(--textarea-padding-y-sm) var(--textarea-padding-x-sm);
   font-size: var(--textarea-font-size-sm);
@@ -55,6 +56,20 @@
 .sizeLg {
   padding: var(--textarea-padding-y-lg) var(--textarea-padding-x-lg);
   font-size: var(--textarea-font-size-lg);
+}
+
+// One row lines up with an Input of the same size (DS-145): the padding is what the
+// control height leaves around one line. It overrides the tokens, so growing and
+// printing use it too.
+.singleRow {
+  @each $s in sm, md, lg {
+    $line: calc(var(--textarea-font-size-#{$s}) * var(--textarea-line-height));
+
+    --textarea-padding-y-#{$s}: max(
+      0px,
+      calc((var(--textarea-single-row-height-#{$s}) - #{$line}) / 2 - var(--border-width))
+    );
+  }
 }
 
 // Resize direction
