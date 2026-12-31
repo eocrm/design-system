@@ -13,7 +13,12 @@ import { DatePicker } from '../../DatePicker';
 import { DateRangePicker } from '../../DateRangePicker';
 import { TimeField } from '../../TimeField';
 import { Button } from '../../Button';
-import { overlayStack } from './index';
+import { RichTextLinkEditor } from '../../RichTextEditor/RichTextLinkEditor';
+import { RichTextAttachmentConfig } from '../../RichTextEditor/RichTextAttachmentConfig';
+import { RichTextCalloutIconPicker } from '../../RichTextEditor/RichTextCalloutIconPicker';
+import { TriggerListbox } from '../../RichTextEditor/RichTextMentionMenu';
+import type { Block } from '../../RichText/engine/model';
+import { overlayStack, useFloatingSurface } from './index';
 
 afterEach(() => {
   overlayStack._reset();
@@ -667,6 +672,154 @@ describe('a panel covered by a dialog opened from it', () => {
     expect(dialog('b')).toHaveFocus();
     expect(seen).not.toContain('Due');
     expect(screen.queryByRole('dialog', { name: 'Open calendar', hidden: true })).toBeNull();
+  });
+
+  // DS-143: the editor's panels, rendered on their own as in escapeYield.test.tsx.
+  const RECT = { top: 0, left: 0, width: 0, height: 0 };
+  const EMBED: Block = {
+    id: 'e',
+    type: 'embed',
+    provider: 'youtube',
+    href: 'https://x.test/',
+    inlines: [],
+  };
+  const noop = () => {};
+  const EDITOR_PANELS: [string, (onClose: () => void) => ReactNode, () => HTMLElement][] = [
+    [
+      'link bubble',
+      (onClose) => (
+        <RichTextLinkEditor
+          href=""
+          editing={false}
+          anchorRect={RECT}
+          onApply={noop}
+          onRemove={noop}
+          onCancel={onClose}
+        />
+      ),
+      () => screen.getByRole('group', { name: 'Edit link' }),
+    ],
+    [
+      'attachment settings',
+      (onClose) => (
+        <RichTextAttachmentConfig
+          block={EMBED}
+          anchorRect={RECT}
+          maxWidth={400}
+          onAltChange={noop}
+          onAlignChange={noop}
+          onWidthChange={noop}
+          onWidthReset={noop}
+          onReplace={noop}
+          onClose={onClose}
+        />
+      ),
+      () => screen.getByRole('group', { name: 'Configure' }),
+    ],
+    [
+      'callout icons',
+      (onClose) => (
+        <RichTextCalloutIconPicker
+          hasIcon={false}
+          getAnchorRect={() => RECT}
+          onSelect={noop}
+          onClose={onClose}
+        />
+      ),
+      () => screen.getByRole('group', { name: 'Icon…' }),
+    ],
+    [
+      'mention list',
+      () => (
+        <TriggerListbox anchorRect={RECT} listboxId="m" label="Mentions">
+          <div role="option">Anna</div>
+        </TriggerListbox>
+      ),
+      () => screen.getByRole('listbox', { name: 'Mentions' }),
+    ],
+  ];
+  it.each(EDITOR_PANELS)(
+    'the editor’s %s: a later dialog covers it, gets Escape and presses, then leaves it usable',
+    async (name, ui, panel) => {
+      const onClose = vi.fn();
+      const layerOf = () =>
+        [panel(), panel().parentElement!]
+          .map((el) => el.style.getPropertyValue('--z-overlay-floating'))
+          .join('');
+      await act(async () => {
+        render(
+          <>
+            <ModalHost name="a">{ui(onClose)}</ModalHost>
+            <Later>
+              <ModalHost name="b" />
+            </Later>
+          </>,
+        );
+      });
+      const focused = document.activeElement;
+      expect(layerOf()).toBe('');
+      await openNext(0);
+      expect(dialog('b')).toHaveFocus();
+      expect(layerOf()).toBe(under(1));
+      fireEvent.pointerDown(dialog('b')!);
+      expect(onClose).not.toHaveBeenCalled();
+      await escape();
+      expect(screen.queryByRole('dialog', { name: 'b', hidden: true })).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(focused).toHaveFocus();
+      expect(layerOf()).toBe('');
+      expectUsable(panel());
+      if (name === 'mention list') return; // the editor closes it, from its own keys
+      await escape();
+      expect(onClose).toHaveBeenCalled();
+      expect(dialog('a')).toBeInTheDocument();
+    },
+  );
+
+  it.each(EDITOR_PANELS.slice(0, 3))(
+    'the editor’s %s: Escape closes only a tooltip over it, and never reaches a parent of the editor',
+    async (_, ui, panel) => {
+      const onClose = vi.fn();
+      const onParentKey = vi.fn();
+      await act(async () => {
+        render(
+          <ModalHost name="a">
+            <div onKeyDown={onParentKey}>{ui(onClose)}</div>
+          </ModalHost>,
+        );
+      });
+      expect(panel()).toContainElement(document.activeElement as HTMLElement);
+      overlayStack.registerFloating('tooltip');
+      await escape();
+      overlayStack.unregisterFloating('tooltip');
+      expect(onClose).not.toHaveBeenCalled();
+      await escape();
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(onParentKey).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a surface that says nothing about Escape leaves it to a later dialog', async () => {
+    // The editor's cell selection stays registered without focus: Escape was dead.
+    function Surface() {
+      useFloatingSurface(true);
+      return null;
+    }
+    await act(async () => {
+      render(
+        <ModalHost name="a">
+          <Surface />
+          <Later>
+            <ModalHost name="b" />
+          </Later>
+        </ModalHost>,
+      );
+    });
+    await escape();
+    expect(dialog('a')).toBeInTheDocument(); // not covered: the host yields
+    await openNext(0);
+    await escape();
+    expect(screen.queryByRole('dialog', { name: 'b', hidden: true })).toBeNull();
   });
 
   // DS-138: covered. DS-142: Escape goes to the dialog first. DS-141: the panel
