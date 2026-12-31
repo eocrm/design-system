@@ -1,13 +1,19 @@
 // useEditorPanel.ts — shared behaviour of the <RichTextEditor> panels that take the
 // focus (link bubble, attachment config, callout icons). Mounted only while open.
 // Internal; NOT exported from the package.
-import { useEffect, useRef, type CSSProperties, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
+} from 'react';
 import { overlayStack, useCoveredStyle, useFloatingSurface } from '../_internal/overlay';
 
 /**
  * Registers the panel as a floating surface and calls `onClose` on Escape or a press
  * outside it, but not while a later dialog covers it (DS-143). `panelRef` is the
- * portaled root. Returns the style to spread on it.
+ * portaled root. Returns the style to spread on it. Put `stopEscape` on it too.
  *
  * - Escape works from ANYWHERE, not only inside the panel: in a Modal the focus trap
  *   can hold the focus on the dialog, and the registered panel makes the host yield,
@@ -43,3 +49,9 @@ export function useEditorPanel(
   }, [panelRef, floatingId]);
   return useCoveredStyle(floatingId);
 }
+
+/** The panel root's `onKeyDown`: `useEditorPanel` handles Escape, and React would still
+ *  pass it on to a parent of the editor, such as a form that cancels on it. */
+export const stopEscape = (e: ReactKeyboardEvent) => {
+  if (e.key === 'Escape') e.stopPropagation();
+};

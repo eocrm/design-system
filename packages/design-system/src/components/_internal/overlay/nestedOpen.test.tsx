@@ -777,11 +777,16 @@ describe('a panel covered by a dialog opened from it', () => {
   );
 
   it.each(EDITOR_PANELS.slice(0, 3))(
-    'the editor’s %s: Escape closes only a tooltip opened over it',
+    'the editor’s %s: Escape closes only a tooltip over it, and never reaches a parent of the editor',
     async (_, ui, panel) => {
       const onClose = vi.fn();
+      const onParentKey = vi.fn();
       await act(async () => {
-        render(<ModalHost name="a">{ui(onClose)}</ModalHost>);
+        render(
+          <ModalHost name="a">
+            <div onKeyDown={onParentKey}>{ui(onClose)}</div>
+          </ModalHost>,
+        );
       });
       expect(panel()).toContainElement(document.activeElement as HTMLElement);
       overlayStack.registerFloating('tooltip');
@@ -790,6 +795,7 @@ describe('a panel covered by a dialog opened from it', () => {
       expect(onClose).not.toHaveBeenCalled();
       await escape();
       expect(onClose).toHaveBeenCalledTimes(1);
+      expect(onParentKey).not.toHaveBeenCalled();
     },
   );
 

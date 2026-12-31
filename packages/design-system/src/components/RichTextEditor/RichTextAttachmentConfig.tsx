@@ -18,7 +18,7 @@ import { safeHref } from '../RichText/engine/safeHref';
 import { attachmentIsImage } from '../RichText/engine/attachment';
 import type { Rect } from './selection';
 import { useAnchoredFloating } from './useAnchoredFloating';
-import { useEditorPanel } from './useEditorPanel';
+import { stopEscape, useEditorPanel } from './useEditorPanel';
 import styles from './RichTextEditor.module.scss';
 
 export interface RichTextAttachmentConfigProps {
@@ -109,9 +109,7 @@ export function RichTextAttachmentConfig({
 
   const coveredStyle = useEditorPanel(popRef, onClose);
 
-  // Move focus into the popover on open so the Escape handler (on the container)
-  // works without the trigger keeping focus — mirrors RichTextLinkEditor focusing
-  // its input. Prefer the first focusable control (alt input, else first button).
+  // Move focus into the popover on open: the first control (alt input, else a button).
   useEffect(() => {
     const root = popRef.current;
     if (!root) return;
@@ -132,10 +130,7 @@ export function RichTextAttachmentConfig({
       role="group"
       data-rte-overlay=""
       aria-label={t('richTextEditor.attachmentConfigure')}
-      onKeyDown={(e) => {
-        // useEditorPanel closes us; a container around the editor must not act on it too.
-        if (e.key === 'Escape') e.stopPropagation();
-      }}
+      onKeyDown={stopEscape}
     >
       <Stack gap="sm">
         {(isImage || isEmbed) && (

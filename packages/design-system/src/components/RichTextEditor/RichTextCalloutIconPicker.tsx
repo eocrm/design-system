@@ -11,7 +11,7 @@ import { Stack } from '../Stack';
 import { useTranslation } from '../../i18n';
 import type { Rect } from './selection';
 import { useAnchoredFloating } from './useAnchoredFloating';
-import { useEditorPanel } from './useEditorPanel';
+import { stopEscape, useEditorPanel } from './useEditorPanel';
 import styles from './RichTextEditor.module.scss';
 
 export interface RichTextCalloutIconPickerProps {
@@ -55,6 +55,7 @@ export function RichTextCalloutIconPicker({
       role="group"
       data-rte-overlay=""
       aria-label={t('richTextEditor.calloutIcon')}
+      onKeyDown={stopEscape}
     >
       <Stack gap="sm">
         <EmojiPicker onSelect={(emoji) => onSelect(emoji)} />

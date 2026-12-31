@@ -13,7 +13,7 @@ import { Cluster } from '../Cluster';
 import { useTranslation } from '../../i18n';
 import type { Rect } from './selection';
 import { useAnchoredFloating } from './useAnchoredFloating';
-import { useEditorPanel } from './useEditorPanel';
+import { stopEscape, useEditorPanel } from './useEditorPanel';
 import styles from './RichTextEditor.module.scss';
 
 export interface RichTextLinkEditorProps {
@@ -83,10 +83,7 @@ export function RichTextLinkEditor({
       ref={setRefs}
       className={styles.linkBubble}
       style={{ ...floatingStyles, ...coveredStyle }}
-      onKeyDown={(e) => {
-        // useEditorPanel closes us; a container around the editor must not act on it too.
-        if (e.key === 'Escape') e.stopPropagation();
-      }}
+      onKeyDown={stopEscape}
     >
       <form
         role="group"
