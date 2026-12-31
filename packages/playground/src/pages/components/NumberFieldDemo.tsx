@@ -16,6 +16,7 @@ import { getComponentFiles } from '../../lib/componentFiles';
 export function NumberFieldDemo() {
   const [qty, setQty] = useState<number | null>(1);
   const [rate, setRate] = useState<number | null>(0.25);
+  const [weight, setWeight] = useState<number | null>(1.5);
   const [temp, setTemp] = useState<number | null>(-5);
   const [sm, setSm] = useState<number | null>(3);
   const [md, setMd] = useState<number | null>(3);
@@ -71,6 +72,25 @@ export function Demo() {
           />
           <Text size="sm" tone="muted">
             value → <Code>{JSON.stringify(rate)}</Code>
+          </Text>
+        </Stack>
+      </Example>
+
+      <Example
+        title="Whole steps, decimals allowed"
+        description="maxDecimals 3 with step 1: a typed 1.5 stays 1.5 and 1.23456 becomes 1.235, no trailing zeros are shown, and the arrows and buttons add 1."
+        code={`<NumberField aria-label="Weight, kg" value={weight} onChange={setWeight} min={0} maxDecimals={3} />`}
+      >
+        <Stack gap="sm">
+          <NumberField
+            aria-label="Weight, kg"
+            value={weight}
+            onChange={setWeight}
+            min={0}
+            maxDecimals={3}
+          />
+          <Text size="sm" tone="muted">
+            value → <Code>{JSON.stringify(weight)}</Code>
           </Text>
         </Stack>
       </Example>

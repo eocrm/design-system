@@ -128,6 +128,7 @@ export const MoneyInput = forwardRef<HTMLDivElement, MoneyInputProps>(function M
   const uid = useId();
   const currencyWordId = `${uid}-currency`;
   const nameId = `${uid}-name`;
+  const amountWordId = `${uid}-amount`;
 
   const valueCurrency = value.currency;
   // Ruling B: a value currency outside `currencies` still shows in the picker (never emitted).
@@ -365,6 +366,14 @@ export const MoneyInput = forwardRef<HTMLDivElement, MoneyInputProps>(function M
       ? { 'aria-labelledby': `${ariaLabelledby} ${currencyWordId}` }
       : { 'aria-label': ariaLabel ? `${ariaLabel} ${currencyWord}` : currencyWord };
 
+  // The amount is named like the picker, or by the label alone when there is no picker (DS-140).
+  const amountWord = t('moneyInput.amountLabel');
+  const amountNaming = ariaLabelledby
+    ? { 'aria-labelledby': single ? ariaLabelledby : `${ariaLabelledby} ${amountWordId}` }
+    : {
+        'aria-label': !ariaLabel ? amountWord : single ? ariaLabel : `${ariaLabel} ${amountWord}`,
+      };
+
   const describedBy = [ariaDescribedby, single ? nameId : undefined].filter(Boolean).join(' ');
 
   return (
@@ -380,6 +389,9 @@ export const MoneyInput = forwardRef<HTMLDivElement, MoneyInputProps>(function M
     >
       <span id={currencyWordId} hidden>
         {currencyWord}
+      </span>
+      <span id={amountWordId} hidden>
+        {amountWord}
       </span>
       {single ? (
         <>
@@ -436,7 +448,7 @@ export const MoneyInput = forwardRef<HTMLDivElement, MoneyInputProps>(function M
         disabled={disabled}
         readOnly={readOnly}
         required={required}
-        aria-label={t('moneyInput.amountLabel')}
+        {...amountNaming}
         aria-describedby={describedBy || undefined}
         placeholder={placeholder}
       />

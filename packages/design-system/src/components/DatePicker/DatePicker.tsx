@@ -247,6 +247,15 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
     middleware: [offset(4), flip(), shift({ padding: 8 })],
     whileElementsMounted: autoUpdate,
   });
+  // #274: hosts yield Escape while we're open; our own handlers close us instead.
+  // DS-142: except to a dialog opened over us, which goes first.
+  const floatingId = useFloatingSurface(open, overlayStack.isUncovered, refs.floating, wrapperRef);
+
+  // DS-142: true while a dialog covers the calendar. Read on blur, not in its deferred
+  // part: a dialog that took the focus leaves the calendar as it is and returns the
+  // focus on close, but one opened by the commit on leaving must not keep it open.
+  // (An autoFocus child in the dialog blurs us before it registers: that still closes.)
+  const isCovered = useCallback(() => overlayStack.coveredLevel(floatingId) !== null, [floatingId]);
 
   // ArrowDown bumps `focusGridTick` to request a focus-into-grid after the
   // popover renders. Using a counter (rather than a ref-flag) guarantees a
@@ -333,6 +342,7 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
 
   const handleInputBlur = useCallback(
     (e: FocusEvent<HTMLInputElement>) => {
+      const covered = isCovered();
       // Leaving the trigger for anywhere — including into the grid or the
       // time input — commits a typed date, so the popover then works on it.
       if (typedRef.current) commit(draft);
@@ -344,11 +354,12 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
       // this defer handles keyboard-driven focus moves.
       window.setTimeout(() => {
         const active = document.activeElement;
-        if (!isInsidePicker(active) && !isTourHolding(active) && claimClose()) finishClose(false);
+        if (!isInsidePicker(active) && !isTourHolding(active) && !covered && claimClose())
+          finishClose(false);
       }, 0);
       onBlur?.(e);
     },
-    [commit, draft, claimClose, finishClose, onBlur, isInsidePicker, isTourHolding],
+    [commit, draft, claimClose, finishClose, onBlur, isInsidePicker, isTourHolding, isCovered],
   );
 
   const handleInputFocus = useCallback(
@@ -402,16 +413,15 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
   // ArrowDown (a pre-existing gap), and hosts now yield Escape to open
   // floating surfaces, which would otherwise leave the press doing nothing.
   // Capture phase to beat focused widgets (matches TimeField). Defers to an
-  // open embedded TimeField clock: the clock's own (later-registered)
-  // listener must close it first — closing the calendar would unmount the
-  // clock mid-press.
+  // open embedded TimeField clock (closing the calendar would unmount it
+  // mid-press) and to a dialog over the calendar (DS-142).
   useEffect(() => {
     if (!open) return;
     function onKeyDown(e: globalThis.KeyboardEvent) {
       if (e.key !== 'Escape') return;
       // Another surface already closed on this press — one layer per press.
       if (overlayStack.wasEscapeConsumed(e)) return;
-      if (document.querySelector('[data-timefield-popover="true"]')) return;
+      if (!overlayStack.isTopFloating(floatingId)) return;
       e.preventDefault();
       overlayStack.consumeEscape(e); // hosts yield even if we ran first (#274)
       setOpen(false);
@@ -419,7 +429,7 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
     }
     document.addEventListener('keydown', onKeyDown, true);
     return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [open]);
+  }, [open, floatingId]);
 
   const handleSelect = useCallback(
     (next: Date) => {
@@ -527,9 +537,7 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
   // --z-modal) paints it behind the host — elevate when the trigger sits in
   // an overlay, exactly like Select/Popover/DropdownMenu.
   const inOverlay = useInOverlay(wrapperRef, open);
-  // #274: hosts yield Escape while we're open — our own capture/element
-  // handler closes us on the same press instead of the Modal/Drawer.
-  const coveredStyle = useCoveredStyle(useFloatingSurface(open));
+  const coveredStyle = useCoveredStyle(floatingId);
 
   const showClear = clearable && value != null && !disabled;
 
@@ -624,15 +632,17 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
               // means the focused node was unmounted (clock closing; only
               // real browsers fire blur for that), not a focus move.
               const target = e.target;
+              const covered = isCovered();
               window.setTimeout(() => {
                 const active = document.activeElement;
                 if (
                   target.isConnected &&
                   !isInsidePicker(active) &&
                   !isTourHolding(active) &&
+                  !covered &&
                   claimClose()
                 ) {
-                  finishClose(true);
+                  finishClose(!isCovered());
                 }
               }, 0);
             }}

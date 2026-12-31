@@ -236,6 +236,8 @@ describe('NumberField', () => {
       [{ min: -5 }, 'text'],
       [{ min: 0, step: 1 }, 'numeric'],
       [{ min: 0, step: 0.5 }, 'decimal'],
+      [{ min: 0, maxDecimals: 3 }, 'decimal'],
+      [{ min: 0, maxDecimals: 0 }, 'numeric'],
     ];
     for (const [props, mode] of cases) {
       const { unmount } = render(
@@ -405,6 +407,86 @@ describe('NumberField', () => {
     const { rerender } = render(<NumberField aria-label="Qty" value={1} onChange={() => {}} />);
     rerender(<NumberField aria-label="Qty" value={42} onChange={() => {}} />);
     expect(input()).toHaveValue('42');
+  });
+});
+
+describe('NumberField maxDecimals (DS-139)', () => {
+  const type = async (props: Props, text: string) => {
+    const spy = vi.fn();
+    render(<Harness spy={spy} {...props} />);
+    await userEvent.type(input(), text);
+    await userEvent.tab();
+    return spy;
+  };
+
+  it.each<[Props, string, number, string]>([
+    [{ maxDecimals: 3 }, '1.5', 1.5, '1.5'], // not snapped to step 1
+    [{ maxDecimals: 3 }, '2', 2, '2'], // no trailing zeros
+    [{ maxDecimals: 3 }, '1.23456', 1.235, '1.235'],
+    [{ maxDecimals: 2 }, '1.005', 1.01, '1.01'], // 1.005.toFixed(2) is 1.00
+    [{ maxDecimals: 2 }, '-1.005', -1.01, '-1.01'],
+    [{ maxDecimals: 0, step: 5 }, '7.4', 7, '7'],
+    [{ maxDecimals: 3, step: 0.5 }, '1.2', 1.2, '1.2'],
+    [{ maxDecimals: 1, max: 9.99 }, '12', 9.99, '9.99'], // the limit itself is not rounded
+    [{ maxDecimals: -1 }, '7.4', 7, '7'],
+    [{ maxDecimals: NaN }, '7.4', 7, '7'],
+  ])('%j: typed %s commits %s', async (props, text, value, shown) => {
+    const spy = await type(props, text);
+    expect(spy).toHaveBeenLastCalledWith(value);
+    expect(input()).toHaveValue(shown);
+  });
+
+  it('a value rounded away to nothing is 0, not -0', async () => {
+    const spy = await type({ maxDecimals: 1 }, '-0.01');
+    expect(Object.is(spy.mock.lastCall![0], 0)).toBe(true);
+    expect(input()).toHaveValue('0');
+  });
+
+  it('step drives the arrows and keeps the decimals of the value', async () => {
+    render(<Harness initial={1.5} maxDecimals={3} />);
+    await userEvent.click(input());
+    await userEvent.keyboard('{ArrowUp}');
+    expect(input()).toHaveValue('2.5');
+    await userEvent.click(screen.getByRole('button', { name: 'Decrease' }));
+    expect(input()).toHaveValue('1.5');
+  });
+
+  it('a finer step still steps', async () => {
+    render(<Harness initial={1} maxDecimals={1} step={0.25} />);
+    await userEvent.click(input());
+    await userEvent.keyboard('{ArrowUp}');
+    expect(input()).toHaveValue('1.25');
+  });
+
+  it('shows a stored value with more decimals in full', () => {
+    render(<Harness initial={1.23456} maxDecimals={3} />);
+    expect(input()).toHaveValue('1.23456');
+  });
+});
+
+describe('NumberField large values', () => {
+  it.each<[Props, number]>([
+    [{ min: 0, max: 100 }, 100],
+    [{ min: 0, max: 100, step: 0.01 }, 100],
+    [{ min: 0, max: 100, maxDecimals: 3 }, 100],
+    [{ step: 0.1 }, 6.110901014000007e25],
+    [{ maxDecimals: 3 }, 6.110901014000007e25],
+  ])('%j: a pasted 26-digit number commits %s', async (props, value) => {
+    const spy = vi.fn();
+    render(<Harness spy={spy} {...props} />);
+    await userEvent.click(input());
+    await userEvent.paste('61109010140000071219812874');
+    await userEvent.tab();
+    expect(spy).toHaveBeenLastCalledWith(value);
+  });
+
+  it('shows no digits the value does not have', () => {
+    const { rerender } = render(
+      <NumberField aria-label="Qty" value={1234567.89} onChange={vi.fn()} />,
+    );
+    expect(input()).toHaveValue('1,234,567.89');
+    rerender(<NumberField aria-label="Qty" value={0.1 + 0.2} onChange={vi.fn()} />);
+    expect(input()).toHaveValue('0.3');
   });
 });
 

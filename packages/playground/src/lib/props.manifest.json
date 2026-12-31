@@ -5320,7 +5320,7 @@
           "type": "(value: number | null) => void",
           "required": true,
           "default": "",
-          "description": "Fires live on every keystroke that parses to a number (unclamped), with `null` when the field\nis cleared, and on every step. Blur after typing, or Enter, fires once more with the clamped, step-snapped value."
+          "description": "Fires live on every keystroke that parses to a number (unclamped), with `null` when the field\nis cleared, and on every step. Blur after typing, or Enter, fires once more with the clamped value, snapped to `step` (or rounded to `maxDecimals`, when set)."
         },
         {
           "name": "min",
@@ -5342,6 +5342,13 @@
           "required": false,
           "default": "",
           "description": "Default 1. Also sets the minimum display precision (decimals of `step`); a value with more\ndecimals shows them all (up to 10), so the field never hides the stored value. A `step` ≤ 0\nfalls back to 1 (dev warning)."
+        },
+        {
+          "name": "maxDecimals",
+          "type": "number",
+          "required": false,
+          "default": "",
+          "description": "How many decimals a typed value may have, 0–10. When set, blur / Enter rounds to it instead of\nsnapping to `step`, no trailing zeros are shown, and `step` only drives the arrows and buttons.\nA `step` with more decimals raises it. Omit to keep typed values on the `step` grid."
         },
         {
           "name": "size",

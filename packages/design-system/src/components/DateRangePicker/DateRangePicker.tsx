@@ -274,6 +274,14 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
       middleware: [offset(4), flip(), shift({ padding: 8 })],
       whileElementsMounted: autoUpdate,
     });
+    // #274: hosts yield Escape while we're open; our own handlers close us instead.
+    // DS-142: except to a dialog opened over us, which goes first.
+    const floatingId = useFloatingSurface(
+      open,
+      overlayStack.isUncovered,
+      refs.floating,
+      wrapperRef,
+    );
 
     const setWrapperRef = useCallback(
       (node: HTMLDivElement | null) => {
@@ -285,8 +293,7 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
 
     // #272: same overlay elevation as DatePicker.
     const inOverlay = useInOverlay(wrapperRef, open);
-    // #274: hosts yield Escape while we're open.
-    const coveredStyle = useCoveredStyle(useFloatingSurface(open));
+    const coveredStyle = useCoveredStyle(floatingId);
 
     const commit = useCallback(
       (raw: string) => {
@@ -312,6 +319,10 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
 
     const handleInputBlur = useCallback(
       (e: FocusEvent<HTMLInputElement>) => {
+        // DS-142: a dialog that took the focus leaves the calendar as it is. Read before
+        // the commit: a dialog opened by that must not keep the calendar open. (An
+        // autoFocus child blurs us before its dialog registers: that still closes.)
+        const covered = overlayStack.coveredLevel(floatingId) !== null;
         // DS-87: leaving the input for anywhere — the calendar toggle, the
         // popover or out of the component — commits typed text, as Enter does,
         // whether or not the popover is open. An outside click already
@@ -320,7 +331,7 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
         // Defer so in-wrapper / in-popover focus moves can complete first.
         window.setTimeout(() => {
           // Closed already (e.g. by the outside-click handler): nothing to close.
-          if (!openRef.current) return;
+          if (!openRef.current || covered) return;
           const active = document.activeElement;
           const insideWrapper = wrapperRef.current?.contains(active);
           const insideFloating = refs.floating.current?.contains(active);
@@ -343,7 +354,7 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
         }, 0);
         onBlur?.(e);
       },
-      [commit, draft, onBlur, refs.floating],
+      [commit, draft, onBlur, refs.floating, floatingId],
     );
 
     const handleInputFocus = useCallback(
@@ -405,7 +416,7 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
         if (e.key !== 'Escape') return;
         // Another surface already closed on this press — one layer per press.
         if (overlayStack.wasEscapeConsumed(e)) return;
-        if (document.querySelector('[data-timefield-popover="true"]')) return;
+        if (!overlayStack.isTopFloating(floatingId)) return;
         e.preventDefault();
         overlayStack.consumeEscape(e); // hosts yield even if we ran first (#274)
         setOpen(false);
@@ -415,7 +426,7 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
       }
       document.addEventListener('keydown', onKeyDown, true);
       return () => document.removeEventListener('keydown', onKeyDown, true);
-    }, [open]);
+    }, [open, floatingId]);
 
     const handleGridSelect = useCallback(
       (date: Date) => {

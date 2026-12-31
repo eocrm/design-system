@@ -13,6 +13,8 @@ export interface DropdownMenuContextValue {
   open: boolean;
   setOpen: (next: boolean) => void;
   triggerRef: React.MutableRefObject<HTMLElement | null>;
+  /** This level's panel, set by its Content. */
+  contentRef: React.MutableRefObject<HTMLDivElement | null>;
   contentId: string;
   openIntent: 'first' | 'last' | null;
   setOpenIntent: (intent: 'first' | 'last' | null) => void;
@@ -28,6 +30,8 @@ export interface DropdownMenuContextValue {
   inOverlay: boolean;
   /** The menu tree's floating-surface id (registered once at the root). Content panels gate their Escape on `overlayStack.isTopFloating(floatingId)` so the whole menu defers to a DEEPER surface — e.g. a ConfirmationPopover opened from an item (#280). Inherited by submenus. */
   floatingId: string;
+  /** This level's own floating-surface id: the root's `floatingId`, or the submenu's. */
+  levelId: string;
   /** Root's `anchorPoint`: position the root panel at this viewport point instead of the trigger. */
   anchorPoint?: { x: number; y: number } | null;
   /** Moves focus back where it belongs on close: the trigger (a sub: its SubTrigger), or the root's internal `returnFocusRef`. */

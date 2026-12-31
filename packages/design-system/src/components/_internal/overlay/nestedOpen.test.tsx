@@ -303,6 +303,79 @@ describe.each([
     expect(inPanel).toHaveFocus();
   });
 
+  // DS-141
+  it.each(['root', 'sub'])(
+    'Modal > DropdownMenu > Modal, one after another: the %s panel works again after the inner one',
+    async (level) => {
+      let show!: (on: boolean) => void;
+      function Inner() {
+        const [on, setOn] = useState(false);
+        show = setOn;
+        return (
+          <>
+            <DropdownMenu.Item closeOnSelect={false} onSelect={() => {}}>
+              In panel
+            </DropdownMenu.Item>
+            <Modal open={on} onOpenChange={setOn} aria-label="inner">
+              Inner
+            </Modal>
+          </>
+        );
+      }
+      await mount(
+        <ModalHost name="outer">
+          <DropdownMenu>
+            <DropdownMenu.Trigger>
+              <Button>Actions</Button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content>
+              {level === 'root' ? (
+                <Inner />
+              ) : (
+                <DropdownMenu.Sub open>
+                  <DropdownMenu.SubTrigger>More</DropdownMenu.SubTrigger>
+                  <DropdownMenu.SubContent>
+                    <Inner />
+                  </DropdownMenu.SubContent>
+                </DropdownMenu.Sub>
+              )}
+            </DropdownMenu.Content>
+          </DropdownMenu>
+        </ModalHost>,
+      );
+      await act(async () => fireEvent.pointerDown(screen.getByRole('button', { name: 'Actions' })));
+      const item = screen.getByRole('menuitem', { name: 'In panel' });
+      item.focus();
+      await act(async () => show(true));
+      expect(item.closest('[inert]')).not.toBeNull();
+      await escape();
+      expect(dialog('inner')).toBeNull();
+      expectUsable(item);
+      expect(item).toHaveFocus();
+    },
+  );
+
+  it('Modal > open DropdownMenu: the menu has focus and its items work', async () => {
+    const onSelect = vi.fn();
+    await mount(
+      <ModalHost name="outer">
+        <DropdownMenu defaultOpen>
+          <DropdownMenu.Trigger>
+            <Button>Actions</Button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content>
+            <DropdownMenu.Item onSelect={onSelect}>Edit</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu>
+      </ModalHost>,
+    );
+    expectUsable(screen.getByRole('menuitem', { name: 'Edit' }));
+    expect(screen.getByRole('menu')).toHaveFocus();
+    await escape();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(dialog('outer')).not.toBeNull();
+  });
+
   it('Popover > open Select: the popover takes focus, since a listbox never does', async () => {
     await mount(
       <Popover defaultOpen>
@@ -381,6 +454,13 @@ describe('a panel covered by a dialog opened from it', () => {
     el
       .closest<HTMLElement>('[data-in-overlay][style]')!
       .style.getPropertyValue('--z-overlay-floating');
+  const closed = (panel: () => HTMLElement | null) => {
+    try {
+      return !panel();
+    } catch {
+      return true; // a getByRole or parentElement that found nothing
+    }
+  };
   const under = (n: number) => `calc(var(--z-modal) + ${n})`;
 
   function Later({ children }: { children: ReactNode }) {
@@ -484,8 +564,113 @@ describe('a panel covered by a dialog opened from it', () => {
     expect(layer(screen.getByText('Panel body'))).toBe(under(-1));
   });
 
-  // These can stay open while the app opens a dialog: a multiple Select after a
-  // pick or a create, the others when the dialog comes on its own (a timer).
+  // DS-142: these close when they lose the focus, but not to a dialog over them.
+  const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 20)));
+  const PICKERS = [
+    ['DatePicker', DatePicker],
+    ['DateRangePicker', DateRangePicker],
+  ] as const;
+  it.each(PICKERS.flatMap(([n, P]) => [[n, 'input', P] as const, [n, 'calendar', P] as const]))(
+    '%s with focus in the %s: a dialog takes the focus, then gives it back',
+    async (_, where, Picker) => {
+      await act(async () => {
+        render(
+          <>
+            <ModalHost name="a">
+              <Picker aria-label="Due" />
+            </ModalHost>
+            <Later>
+              <ModalHost name="b" />
+            </Later>
+          </>,
+        );
+      });
+      const field = screen.getByRole('textbox', { name: 'Due' });
+      field.focus();
+      fireEvent.click(field);
+      if (where === 'calendar') fireEvent.keyDown(field, { key: 'ArrowDown' });
+      await settle();
+      const focused = document.activeElement;
+      expect(focused === field).toBe(where === 'input');
+      await openNext(0);
+      await settle();
+      expect(dialog('b')).toHaveFocus();
+      await escape();
+      await settle();
+      expect(focused).toHaveFocus();
+      expectUsable(screen.getByRole('dialog', { name: 'Open calendar' }));
+    },
+  );
+
+  it.each(PICKERS)(
+    '%s: leaving it closes the calendar, also when the change opens a dialog',
+    async (name, Picker) => {
+      function Page() {
+        const [on, setOn] = useState(false);
+        return (
+          <ModalHost name="a">
+            <button>Before</button>
+            <Picker aria-label="Due" onChange={() => setOn(true)} />
+            {on && <ModalHost name="b" />}
+          </ModalHost>
+        );
+      }
+      await act(async () => {
+        render(<Page />);
+      });
+      const field = screen.getByRole('textbox', { name: 'Due' });
+      await act(async () => field.focus());
+      fireEvent.click(field);
+      const day = (d: number) => new Date(2026, 0, d).toLocaleDateString('en-US');
+      fireEvent.change(field, {
+        target: { value: name === 'DatePicker' ? day(5) : `${day(5)} — ${day(9)}` },
+      });
+      await act(async () => screen.getByText('Before').focus());
+      await settle();
+      expect(dialog('b')).toHaveFocus();
+      expect(screen.queryByRole('dialog', { name: 'Open calendar', hidden: true })).toBeNull();
+    },
+  );
+
+  it('DatePicker: a dialog opened by leaving the time input keeps the focus', async () => {
+    function Page() {
+      const [on, setOn] = useState(false);
+      return (
+        <ModalHost name="a">
+          <button>Before</button>
+          <DatePicker
+            aria-label="Due"
+            granularity="minute"
+            defaultValue={new Date(2026, 0, 5)}
+            onChange={() => setOn(true)}
+          />
+          {on && <ModalHost name="b" />}
+        </ModalHost>
+      );
+    }
+    await act(async () => {
+      render(<Page />);
+    });
+    fireEvent.click(screen.getByRole('textbox', { name: 'Due' }));
+    await settle();
+    const time = screen
+      .getByRole('dialog', { name: 'Open calendar' })
+      .querySelector<HTMLInputElement>('input')!;
+    await act(async () => time.focus());
+    fireEvent.change(time, { target: { value: '10:30' } });
+    const seen: unknown[] = [];
+    const log = () => seen.push(document.activeElement?.getAttribute('aria-label'));
+    await act(async () => screen.getByText('Before').focus());
+    document.addEventListener('focusin', log);
+    await settle();
+    document.removeEventListener('focusin', log);
+    expect(dialog('b')).toHaveFocus();
+    expect(seen).not.toContain('Due');
+    expect(screen.queryByRole('dialog', { name: 'Open calendar', hidden: true })).toBeNull();
+  });
+
+  // DS-138: covered. DS-142: Escape goes to the dialog first. DS-141: the panel
+  // works again after it. Opened beside the field, as from a timer or `onCreate`.
   it.each<[string, ReactNode, () => HTMLElement]>([
     [
       'Select',
@@ -513,7 +698,7 @@ describe('a panel covered by a dialog opened from it', () => {
       <TimeField key="t" aria-label="Time" value={{ hours: 9, minutes: 0 }} onChange={() => {}} />,
       () => document.querySelector<HTMLElement>('[data-timefield-popover]')!,
     ],
-  ])('%s: the same', async (name, field, panel) => {
+  ])('%s: covered, then usable again once the dialog closes', async (name, field, panel) => {
     await act(async () => {
       render(
         <>
@@ -533,6 +718,15 @@ describe('a panel covered by a dialog opened from it', () => {
     expect(layer(panel())).toBe('');
     await openNext(0);
     expect(layer(panel())).toBe(under(1));
+    await escape();
+    expect(dialog('b')).toBeNull();
+    expect(layer(panel())).toBe('');
+    expectUsable(panel());
+    await escape();
+    expect(panel).toSatisfy(closed);
+    expect(dialog('a')).not.toBeNull();
+    await escape();
+    expect(dialog('a')).toBeNull();
   });
 });
 

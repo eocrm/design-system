@@ -52,11 +52,12 @@ export function DropdownMenuRoot({
   );
 
   const triggerRef = useRef<HTMLElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const inOverlay = useInOverlay(triggerRef, open);
   // #274: hosts yield Escape while the menu (any level) is open — the
   // menu's own capture listeners peel one level per press instead. The id lets
   // Content defer to a DEEPER surface (e.g. a popover from an item) (#280).
-  const floatingId = useFloatingSurface(open, overlayStack.isUncovered);
+  const floatingId = useFloatingSurface(open, overlayStack.isUncovered, contentRef, triggerRef);
   const reactId = useId();
   const contentId = `dropdown-menu-${sanitizeId(reactId)}`;
 
@@ -101,6 +102,7 @@ export function DropdownMenuRoot({
     open,
     setOpen,
     triggerRef,
+    contentRef,
     contentId,
     openIntent: internal?.openIntent ?? openIntent,
     setOpenIntent,
@@ -112,6 +114,7 @@ export function DropdownMenuRoot({
     depth: 0,
     inOverlay,
     floatingId,
+    levelId: floatingId,
     anchorPoint,
     returnFocus,
   };

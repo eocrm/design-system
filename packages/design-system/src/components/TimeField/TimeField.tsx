@@ -270,17 +270,12 @@ export const TimeField = forwardRef<HTMLDivElement, TimeFieldProps>(function Tim
         commit();
         return;
       }
-      if (e.key === 'Escape' && open) {
-        e.preventDefault();
-        setOpen(false);
-        return;
-      }
       if (e.key === 'ArrowDown' && !isDisabled) {
         e.preventDefault();
         setOpen(true);
       }
     },
-    [commit, isDisabled, open],
+    [commit, isDisabled],
   );
 
   // ---- Popover toggle ----
@@ -289,7 +284,9 @@ export const TimeField = forwardRef<HTMLDivElement, TimeFieldProps>(function Tim
   const inOverlay = useInOverlay(wrapperRef, open);
   // #274: hosts yield Escape while we're open — our own capture/element
   // handler closes us on the same press instead of the Modal/Drawer.
-  const coveredStyle = useCoveredStyle(useFloatingSurface(open));
+  // DS-142: a dialog opened over us goes first.
+  const floatingId = useFloatingSurface(open, overlayStack.isUncovered, refs.floating, wrapperRef);
+  const coveredStyle = useCoveredStyle(floatingId);
 
   const handleToggle = useCallback(() => {
     if (isDisabled) return;
@@ -330,6 +327,7 @@ export const TimeField = forwardRef<HTMLDivElement, TimeFieldProps>(function Tim
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (!overlayStack.isTopFloating(floatingId) || overlayStack.wasEscapeConsumed(e)) return;
         e.preventDefault();
         overlayStack.consumeEscape(e); // hosts yield even if we ran first (#274)
         setOpen(false);
@@ -338,7 +336,7 @@ export const TimeField = forwardRef<HTMLDivElement, TimeFieldProps>(function Tim
     };
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
-  }, [open]);
+  }, [open, floatingId]);
 
   // ---- Row sets ----
   const minuteCount = Math.max(1, Math.floor(60 / Math.max(1, step)));
