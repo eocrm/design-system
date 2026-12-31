@@ -65,3 +65,11 @@ test('an inline height still grows the whole control', async ({ page }) => {
     expect(box, name).toBeGreaterThanOrEqual(60);
   }
 });
+
+test('a class can make a one-row Textarea taller', async ({ page }) => {
+  await page.goto('/components/form-row');
+  await page.addStyleTag({ content: '.tall { min-height: 96px }' });
+  const field = page.getByTestId('controls-md').getByLabel('Textarea, one row');
+  await field.evaluate((el) => el.classList.add('tall'));
+  expect((await field.boundingBox())!.height).toBe(96);
+});

@@ -71,9 +71,10 @@
     }
   }
 
-  // Exact on scaled displays too, where a 1px border is drawn thinner.
+  // Exact when zoomed in too, where a 1px border is drawn thinner. `:where` lets a
+  // consumer's class set another min-height.
   @each $class, $size in ('sizeSm': 'sm', 'sizeMd': 'md', 'sizeLg': 'lg') {
-    .singleRow.#{$class} {
+    :where(.singleRow).#{$class} {
       min-height: var(--textarea-single-row-height-#{$size});
     }
   }
