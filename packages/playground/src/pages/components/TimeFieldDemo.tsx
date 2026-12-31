@@ -9,6 +9,17 @@ function DefaultExample() {
   return <TimeField value={time} onChange={setTime} aria-label="Start time" />;
 }
 
+function SizesExample() {
+  const [time, setTime] = useState<TimeValue | null>({ hours: 9, minutes: 30 });
+  return (
+    <Stack gap="sm">
+      <TimeField size="sm" value={time} onChange={setTime} aria-label="Small time" />
+      <TimeField size="md" value={time} onChange={setTime} aria-label="Medium time" />
+      <TimeField size="lg" value={time} onChange={setTime} aria-label="Large time" />
+    </Stack>
+  );
+}
+
 function Forced24Example() {
   const [time, setTime] = useState<TimeValue | null>({ hours: 14, minutes: 0 });
   return <TimeField value={time} onChange={setTime} hourCycle="24" aria-label="Departure time" />;
@@ -93,6 +104,26 @@ export function DefaultExample() {
 }`}
       >
         <DefaultExample />
+      </Example>
+
+      <Example
+        title="Three sizes"
+        description="`size` matches the other form controls of that size: 24, 32 (default) and 40px, and 44px on touch devices."
+        code={`import { useState } from 'react';
+import { Stack, TimeField, type TimeValue } from '@eocrm/design-system';
+
+export function SizesExample() {
+  const [time, setTime] = useState<TimeValue | null>({ hours: 9, minutes: 30 });
+  return (
+    <Stack gap="sm">
+      <TimeField size="sm" value={time} onChange={setTime} aria-label="Small time" />
+      <TimeField size="md" value={time} onChange={setTime} aria-label="Medium time" />
+      <TimeField size="lg" value={time} onChange={setTime} aria-label="Large time" />
+    </Stack>
+  );
+}`}
+      >
+        <SizesExample />
       </Example>
 
       <Example

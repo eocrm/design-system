@@ -308,8 +308,8 @@
 // ─── Chips-mode trigger (Phase 6) ───────────────────────────────────────────
 // Wraps content (chips + optional input) onto multiple lines. Drops the
 // `.triggerButton` ellipsis rule (`white-space: nowrap`) so the chip list
-// can stack. Vertical padding shrinks from the default 0 to `--space-1`
-// so wrapped chip rows have breathing room.
+// can stack. Vertical padding is per size (below), so that
+// wrapped chip rows have breathing room.
 .triggerChips {
   flex-wrap: wrap;
   gap: var(--select-chips-gap);

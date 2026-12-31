@@ -14,8 +14,9 @@ import styles from './Textarea.module.scss';
 /**
  * Field typography + padding scale. Pairs with Input's `size`.
  *
- * Unlike Input, size does NOT affect the textarea's height — height is
- * driven by `minRows` (and capped by `maxRows` if auto-grow is on).
+ * Unlike Input, size does NOT set the textarea's height — height is driven by
+ * `minRows` (and capped by `maxRows` if auto-grow is on). Only a one-row field
+ * (`minRows={1}`) starts at Input's height for the size.
  */
 export type TextareaSize = 'sm' | 'md' | 'lg';
 

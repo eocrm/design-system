@@ -111,9 +111,8 @@
 
 @each $s in sm, md, lg {
   .size-#{$s} {
-    height: var(--number-field-height-#{$s});
-
     .input {
+      height: var(--number-field-height-#{$s});
       font-size: var(--number-field-font-size-#{$s});
     }
 

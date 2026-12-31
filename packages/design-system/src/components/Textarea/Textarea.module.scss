@@ -60,15 +60,15 @@
 
 // One row lines up with an Input of the same size (DS-145): the padding is what the
 // control height leaves around one line. It overrides the tokens, so growing and
-// printing use it too.
-.singleRow {
-  @each $s in sm, md, lg {
-    $line: calc(var(--textarea-font-size-#{$s}) * var(--textarea-line-height));
-
-    --textarea-padding-y-#{$s}: max(
-      0px,
-      calc((var(--textarea-single-row-height-#{$s}) - #{$line}) / 2 - var(--border-width))
-    );
+// printing use it too. Without `lh` the normal padding stays.
+@supports (height: 1lh) {
+  .singleRow {
+    @each $s in sm, md, lg {
+      --textarea-padding-y-#{$s}: max(
+        0px,
+        calc((var(--textarea-single-row-height-#{$s}) - 1lh) / 2 - var(--border-width))
+      );
+    }
   }
 }
 

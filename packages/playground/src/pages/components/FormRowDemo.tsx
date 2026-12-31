@@ -167,7 +167,7 @@ export function Demo() {
 
       <Example
         title="Controls line up"
-        description="Controls of the same size have the same height, so mixed fields share one line: 24 / 32 / 40px, and 44px on touch devices. A Textarea joins them with minRows={1}."
+        description="Form controls of the same size have the same height, so mixed fields share one line: 24 / 32 / 40px, and 44px on touch devices. A Textarea joins them with minRows={1}."
         code={`import { Field, FormRow, Input, NumberField, Textarea } from '@eocrm/design-system';
 
 export function Demo() {

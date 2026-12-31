@@ -7,7 +7,10 @@ import { expect, type Page } from '@playwright/test';
  */
 export async function expectControlHeights(page: Page, size: string, height: number) {
   await page.goto('/components/form-row');
-  const heights = await page.getByTestId(`controls-${size}`).evaluate((row) => {
+  const row = page.getByTestId(`controls-${size}`);
+  const icon = row.getByRole('button', { name: 'IconPicker' });
+  expect((await icon.boundingBox())!.height).toBe(height);
+  const heights = await row.evaluate((row) => {
     const bordered = (el: Element) =>
       ['', '::after'].some((pseudo) => {
         const cs = getComputedStyle(el, pseudo || undefined);
@@ -23,4 +26,11 @@ export async function expectControlHeights(page: Page, size: string, height: num
   });
   expect(Object.keys(heights).length).toBe(13);
   expect(heights).toEqual(Object.fromEntries(Object.keys(heights).map((name) => [name, height])));
+}
+
+/** ColorPicker has one size: md. Its trigger lives on its own demo page. */
+export async function expectColorPickerHeight(page: Page, height: number) {
+  await page.goto('/components/color-picker');
+  const trigger = page.getByRole('button', { name: /#[0-9a-f]{6}/i }).first();
+  expect((await trigger.boundingBox())!.height).toBe(height);
 }

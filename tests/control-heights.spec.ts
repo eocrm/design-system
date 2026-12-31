@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { expectControlHeights } from './control-heights';
+import { expectColorPickerHeight, expectControlHeights } from './control-heights';
 
 for (const [size, height] of [
   ['sm', 24],
@@ -8,9 +8,8 @@ for (const [size, height] of [
 ] as const) {
   test(`${size} controls are all ${height}px tall`, async ({ page }) => {
     await expectControlHeights(page, size, height);
-    const row = page.getByTestId(`controls-${size}`);
-    for (const name of ['IconPicker', 'Button'])
-      expect((await row.getByRole('button', { name }).last().boundingBox())!.height).toBe(height);
+    const button = page.getByTestId(`controls-${size}`).getByRole('button', { name: 'Button' });
+    expect((await button.boundingBox())!.height).toBe(height);
   });
 }
 
@@ -25,7 +24,17 @@ test('a one-row Textarea starts at the Input height and grows by whole lines', a
 });
 
 test('the ColorPicker trigger is as tall as a md control', async ({ page }) => {
-  await page.goto('/components/color-picker');
-  const trigger = page.getByRole('button', { name: /#[0-9a-f]{6}/i }).first();
-  expect((await trigger.boundingBox())!.height).toBe(32);
+  await expectColorPickerHeight(page, 32);
+});
+
+test('a one-row Textarea keeps its height and side padding with a line height in px', async ({
+  page,
+}) => {
+  await page.goto('/components/form-row');
+  const field = page.getByTestId('controls-md').getByLabel('Textarea, one row');
+  const box = await field.evaluate((el) => {
+    document.documentElement.style.setProperty('--textarea-line-height', '18px');
+    return { height: el.offsetHeight, side: getComputedStyle(el).paddingLeft };
+  });
+  expect(box).toEqual({ height: 32, side: '12px' });
 });
