@@ -308,26 +308,25 @@
 // ─── Chips-mode trigger (Phase 6) ───────────────────────────────────────────
 // Wraps content (chips + optional input) onto multiple lines. Drops the
 // `.triggerButton` ellipsis rule (`white-space: nowrap`) so the chip list
-// can stack. Vertical padding shrinks from the default 0 to `--space-1`
-// so wrapped chip rows have breathing room.
+// can stack. Vertical padding is per size (below), so that
+// wrapped chip rows have breathing room.
 .triggerChips {
   flex-wrap: wrap;
   gap: var(--select-chips-gap);
   align-items: center;
   justify-content: flex-start;
-  padding: var(--select-chips-padding-y) var(--select-chips-padding-x);
+  padding: 0 var(--select-chips-padding-x);
   white-space: normal;
 }
 
 // Chip — single removable token rendered inside the chips trigger.
-// 4px vertical / 8px horizontal padding (the smallest available token
-// pair); a literal 2px-vertical would be tighter, but Rule 3 forbids
-// raw values so we accept the slightly taller chip.
+// Its vertical padding is per size (below): one row of chips must fit the
+// trigger's height, or the control is taller than its neighbours (DS-145).
 .chip {
   display: inline-flex;
   align-items: center;
   gap: var(--select-chip-gap);
-  padding: var(--select-chip-padding-y) var(--select-chip-padding-x);
+  padding: 0 var(--select-chip-padding-x);
   font-size: var(--select-chip-font-size);
   color: var(--select-chip-fg);
   background: var(--select-chip-bg);
@@ -487,6 +486,18 @@
   &:not(.triggerChips) {
     padding-block: 0;
     padding-left: var(--select-trigger-padding-x-lg);
+  }
+}
+
+@each $s in sm, md, lg {
+  .size-#{$s} {
+    .triggerChips {
+      padding-block: var(--select-chips-padding-y-#{$s});
+    }
+
+    .chip {
+      padding-block: var(--select-chip-padding-y-#{$s});
+    }
   }
 }
 

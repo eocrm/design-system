@@ -14,8 +14,9 @@ import styles from './Textarea.module.scss';
 /**
  * Field typography + padding scale. Pairs with Input's `size`.
  *
- * Unlike Input, size does NOT affect the textarea's height — height is
- * driven by `minRows` (and capped by `maxRows` if auto-grow is on).
+ * Unlike Input, size does NOT set the textarea's height — height is driven by
+ * `minRows` (and capped by `maxRows` if auto-grow is on). Only a one-row field
+ * (`minRows={1}`) starts at Input's height for the size.
  */
 export type TextareaSize = 'sm' | 'md' | 'lg';
 
@@ -35,7 +36,8 @@ export interface TextareaProps extends Omit<
 
   /**
    * Visual size. Defaults to `'md'`. Affects typography + padding only, not
-   * height — that comes from `minRows`.
+   * height — that comes from `minRows`. With `minRows={1}` the padding is set so
+   * that the field is as tall as an `Input` of the same size.
    * - `'sm'` — tighter padding + `--font-size-sm`. Used in dense forms.
    * - `'md'` — default padding + `--font-size-md`. Most form contexts.
    * - `'lg'` — same padding as md but `--font-size-lg`. Hero / focus textareas.
@@ -59,7 +61,8 @@ export interface TextareaProps extends Omit<
   /**
    * Minimum visible rows. The textarea never renders shorter than this,
    * regardless of content. Default: `3`. Also seeds the native `rows`
-   * attribute for SSR / no-JS rendering.
+   * attribute for SSR / no-JS rendering. Use `1` next to single-line controls:
+   * the field starts at their height and grows with its text.
    */
   minRows?: number;
 
@@ -197,7 +200,10 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
     const maxHeight = maxRows !== undefined ? lineHeight * maxRows + paddingY + borderY : Infinity;
 
     const fit = () => {
-      const desired = el.scrollHeight + borderY;
+      const content = el.scrollHeight + borderY;
+      // scrollHeight is rounded and zoom makes borders fractional: under 2px over
+      // the minimum is that, not another line.
+      const desired = content - minHeight < 2 ? minHeight : content;
       const target = Math.min(Math.max(desired, minHeight), maxHeight);
       el.style.height = `${target}px`;
       el.style.overflowY = desired > maxHeight ? 'auto' : 'hidden';
@@ -265,6 +271,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
         className={clsx(
           styles.textarea,
           SIZE_CLASS[size],
+          minRows === 1 && styles.singleRow,
           RESIZE_CLASS[effectiveResize],
           invalid && styles.invalid,
           className,

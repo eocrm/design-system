@@ -39,3 +39,14 @@
   --icon-picker-swatch-selected-ring: var(--color-bg);
   --icon-picker-swatch-selected-ring-width: var(--border-width-emphasis);
 }
+
+// Touch devices (DS-35): a 44px trigger. Opt out by overriding these in your own
+// `@media (pointer: coarse)` block.
+@media (pointer: coarse) {
+  :root,
+  :where(:root [data-theme='light'], :root [data-theme='dark']) {
+    --icon-picker-trigger-size: var(--size-touch);
+    --icon-picker-trigger-size-sm: var(--size-touch);
+    --icon-picker-trigger-size-lg: var(--size-touch);
+  }
+}

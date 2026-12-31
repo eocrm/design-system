@@ -200,7 +200,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--color-picker-trigger-gap);
-  padding: var(--color-picker-trigger-padding-y) var(--color-picker-trigger-padding-x);
+  height: var(--color-picker-trigger-height);
+  padding: 0 var(--color-picker-trigger-padding-x);
   background: var(--color-picker-trigger-bg);
   color: var(--color-picker-trigger-fg);
   border: var(--border-width) solid var(--color-picker-trigger-border-color);

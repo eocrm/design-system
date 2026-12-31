@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Textarea } from './Textarea';
+import styles from './Textarea.module.scss';
 
 describe('<Textarea>', () => {
   // ─── Baseline parity with Input ────────────────────────────────────────
@@ -324,4 +325,12 @@ describe('Textarea touch tokens (DS-35)', () => {
       /@media \(pointer: coarse\)[\s\S]*--textarea-font-size-lg:\s*var\(\-\-font\-size\-lg\)/,
     );
   });
+});
+
+// DS-145: the heights themselves are measured in tests/control-heights.spec.ts.
+it('sizes only a one-row field like an Input', () => {
+  const { rerender } = render(<Textarea aria-label="Note" minRows={1} />);
+  expect(screen.getByLabelText('Note')).toHaveClass(styles.singleRow);
+  rerender(<Textarea aria-label="Note" minRows={2} />);
+  expect(screen.getByLabelText('Note')).not.toHaveClass(styles.singleRow);
 });

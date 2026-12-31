@@ -132,3 +132,5 @@ Keyboard in colour mode: Tab moves between the Colour and Icon groups, arrows mo
 - ❌ Pairing IconPicker with a separate colour `PillMenu` / `Select` — use colour mode.
 - ❌ Using it for arbitrary hex values — use `ColorPicker`.
 - ❌ A picker beside a Name input left with the generic default name when a specific purpose (`aria-label` or `<Field label>`) would help.
+
+**Touch devices:** On touch devices (`pointer: coarse`) the trigger is 44px square at every size. Override `--icon-picker-trigger-size`, `-sm` and `-lg` in your own `@media (pointer: coarse)` block to opt out.

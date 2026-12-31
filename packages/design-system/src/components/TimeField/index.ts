@@ -1,2 +1,2 @@
 export { TimeField } from './TimeField';
-export type { TimeFieldProps } from './TimeField';
+export type { TimeFieldProps, TimeFieldSize } from './TimeField';

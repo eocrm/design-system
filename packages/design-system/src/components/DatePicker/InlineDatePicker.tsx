@@ -172,6 +172,7 @@ export const InlineDatePicker = forwardRef<HTMLDivElement, InlineDatePickerProps
               {t('datePicker.timeLabel')}
             </label>
             <TimeField
+              size="sm"
               id={`${inlineId}-time`}
               value={value ? { hours: value.getHours(), minutes: value.getMinutes() } : null}
               step={timeStep}

@@ -22,6 +22,7 @@ const [time, setTime] = useState<TimeValue | null>({ hours: 9, minutes: 0 });
 | `aria-label` | `string` | no | Accessible label. Optional, but the control MUST be named: pass `aria-label` for a standalone TimeField, OR `aria-labelledby` when an external element (e.g. a `<Field>` label) names it. If both are given, `aria-labelledby` wins. |
 | `aria-labelledby` | `string` | no | Id(s) of element(s) that label this control — forwarded onto the inner `<input>` so a `<Field label>` names it. Takes precedence over `aria-label`. |
 | `aria-describedby` | `string` | no | Id(s) of element(s) that describe this control (e.g. a `<Field>` error or helper message) — forwarded onto the inner `<input>`, not the wrapper, so the description is announced when the input is focused. |
+| `size` | `'sm' \| 'md' \| 'lg'` | no | Height and text size, matching the other form controls of that size. Default `'md'`. |
 | `disabled` | `boolean` | no | Disables the input + popover trigger. |
 | `invalid` | `boolean` | no | Toggles the error visual and sets `aria-invalid="true"` on the text input. Pair with a visible message and `aria-describedby` pointing at its id, exactly like `Input` / `Textarea` / `Select`. TimeField was the only form control in the library without this — 15 other controls set `aria-invalid` and it set nothing, so a TimeField inside a `<Field error=…>` looked wrong and announced valid. |
 | `required` | `boolean` | no | Sets `aria-required` on the text input. Field / SettingRow inject it; it used to fall through onto the wrapper div as a stray `required` attribute. |
@@ -56,6 +57,7 @@ const [time, setTime] = useState<TimeValue | null>({ hours: 9, minutes: 0 });
 ```
 
 - Bare text input + chevron toggle that opens a popover with hour / minute (and AM/PM in 12h mode) listbox columns plus a "Now" footer button. The wrapper IS the public element; the input has no border of its own — the wrapper renders the same chrome as `<Input>`.
+- `size` (`'sm' | 'md' | 'lg'`, default `'md'`) matches the other form controls. Before 0.9.26 the field was always `sm`; pass `size="sm"` to keep that.
 - Used internally by `<DatePicker>` / `<DateRangePicker>` / `<InlineDatePicker>` / `<InlineDateRangePicker>` when `granularity="minute"`; public for consumers who need a time input without a date.
 - Keyboard inside the popover (WAI-ARIA APG listbox pattern with roving tabIndex per column):
   - `ArrowDown` on the input opens the popover and focuses the current hour row.

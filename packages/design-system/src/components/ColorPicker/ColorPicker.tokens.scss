@@ -26,7 +26,7 @@
 
   // Trigger — surface
   --color-picker-trigger-gap: var(--space-2);
-  --color-picker-trigger-padding-y: var(--space-2);
+  --color-picker-trigger-height: var(--size-md);
   --color-picker-trigger-padding-x: var(--space-3);
   --color-picker-trigger-bg: var(--color-bg);
   --color-picker-trigger-fg: var(--color-fg);
@@ -69,5 +69,6 @@
   :root,
   :where(:root [data-theme='light'], :root [data-theme='dark']) {
     --color-picker-swatch-min-size: var(--size-touch);
+    --color-picker-trigger-height: var(--size-touch);
   }
 }

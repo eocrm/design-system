@@ -35,6 +35,9 @@ import styles from './TimeField.module.scss';
 
 export type { TimeValue, HourCycle };
 
+/** TimeField height: the same `sm` / `md` / `lg` as `Input`. */
+export type TimeFieldSize = 'sm' | 'md' | 'lg';
+
 /**
  * Props for the public `<TimeField>` primitive — a standalone time-of-day
  * input with a popover containing hour / minute (and AM/PM in 12h locales)
@@ -102,6 +105,8 @@ export interface TimeFieldProps extends Omit<
    * the description is announced when the input is focused.
    */
   'aria-describedby'?: string;
+  /** Height and text size, matching the other form controls of that size. Default `'md'`. */
+  size?: TimeFieldSize;
   /** Disables the input + popover trigger. */
   disabled?: boolean;
   /**
@@ -142,6 +147,7 @@ export const TimeField = forwardRef<HTMLDivElement, TimeFieldProps>(function Tim
     'aria-label': ariaLabel,
     'aria-labelledby': ariaLabelledBy,
     'aria-describedby': ariaDescribedBy,
+    size = 'md',
     disabled = false,
     invalid = false,
     required = false,
@@ -599,7 +605,12 @@ export const TimeField = forwardRef<HTMLDivElement, TimeFieldProps>(function Tim
       {...rest}
       ref={setWrapperRef}
       onBlur={handleFocusOut}
-      className={clsx(styles.timeField, isDisabled && styles.disabled, className)}
+      className={clsx(
+        styles.timeField,
+        styles[`size-${size}`],
+        isDisabled && styles.disabled,
+        className,
+      )}
     >
       <input
         ref={inputRef}

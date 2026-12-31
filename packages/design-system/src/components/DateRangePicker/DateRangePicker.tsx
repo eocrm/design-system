@@ -716,6 +716,7 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
                       {t('dateRangePicker.startTimeLabel')}
                     </label>
                     <TimeField
+                      size="sm"
                       id={`${inputId}-start-time`}
                       value={
                         value != null
@@ -746,6 +747,7 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
                       {t('dateRangePicker.endTimeLabel')}
                     </label>
                     <TimeField
+                      size="sm"
                       id={`${inputId}-end-time`}
                       value={
                         value != null

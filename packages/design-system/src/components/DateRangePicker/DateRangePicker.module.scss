@@ -161,14 +161,16 @@
   gap: var(--date-range-picker-grids-gap);
 }
 
-// Size modifiers — drive wrapper padding, inner input height + font, and
+// Size modifiers — drive wrapper padding, inner input height (the
+// control's, less the wrapper's border) + font, and
 // clear/open button slot dimensions. The chevrons inside the popover grids
 // are NOT controlled here; they belong to DatePickerGrid.
 .size-sm {
+  min-height: var(--date-range-picker-input-height-sm);
   padding: 0 var(--date-range-picker-padding-sm);
 
   .input {
-    height: var(--date-range-picker-input-height-sm);
+    height: calc(var(--date-range-picker-input-height-sm) - 2 * var(--border-width));
     font-size: var(--date-range-picker-input-font-size-sm);
   }
 
@@ -180,10 +182,11 @@
 }
 
 .size-md {
+  min-height: var(--date-range-picker-input-height-md);
   padding: 0 var(--date-range-picker-padding-md);
 
   .input {
-    height: var(--date-range-picker-input-height-md);
+    height: calc(var(--date-range-picker-input-height-md) - 2 * var(--border-width));
     font-size: var(--date-range-picker-input-font-size-md);
   }
 
@@ -195,10 +198,11 @@
 }
 
 .size-lg {
+  min-height: var(--date-range-picker-input-height-lg);
   padding: 0 var(--date-range-picker-padding-lg);
 
   .input {
-    height: var(--date-range-picker-input-height-lg);
+    height: calc(var(--date-range-picker-input-height-lg) - 2 * var(--border-width));
     font-size: var(--date-range-picker-input-font-size-lg);
   }
 

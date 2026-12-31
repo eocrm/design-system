@@ -11,7 +11,6 @@
   align-items: center;
   gap: var(--date-picker-time-field-gap);
   width: var(--date-picker-time-field-width);
-  height: var(--date-picker-input-height-sm);
   padding: 0 var(--date-picker-time-field-padding-x);
   background: var(--date-picker-time-field-bg);
   border: var(--border-width) solid var(--date-picker-time-field-border-color);
@@ -22,6 +21,16 @@
     @include focus-ring;
 
     border-color: var(--date-picker-time-field-border-color-focus);
+  }
+}
+
+@each $s in sm, md, lg {
+  .size-#{$s} {
+    height: var(--date-picker-input-height-#{$s});
+
+    .timeInputCore {
+      font-size: var(--date-picker-input-font-size-#{$s});
+    }
   }
 }
 
@@ -42,7 +51,6 @@
   border: none;
   outline: none;
   font: inherit;
-  font-size: var(--date-picker-input-font-size-sm);
   color: var(--color-fg);
 
   &::placeholder {

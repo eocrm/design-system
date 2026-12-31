@@ -2,15 +2,28 @@
 @use './NumberField.tokens';
 
 // Split stepper: [ − | value | + ]. Mirrors PasswordInput's wrapper (ring on focus-within).
+// The border is drawn over the content (::after), so the buttons keep the control's
+// full height: 44px on touch.
 .root {
+  position: relative;
   display: flex;
   width: 100%;
   align-items: stretch;
   overflow: hidden;
   background: var(--number-field-bg);
-  border: var(--border-width) solid var(--number-field-border-color);
+  border-color: var(--number-field-border-color);
   border-radius: var(--number-field-radius);
   transition: border-color var(--transition-fast);
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: var(--border-width) solid;
+    border-color: inherit;
+    border-radius: inherit;
+    pointer-events: none;
+  }
 
   &:focus-within {
     @include focus-ring(var(--number-field-ring-focus));

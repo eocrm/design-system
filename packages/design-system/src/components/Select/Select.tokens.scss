@@ -100,11 +100,15 @@
   --select-popover-search-border-color-focus: var(--color-accent);
 
   // Chips trigger + chip
-  --select-chips-padding-y: var(--space-1);
+  --select-chips-padding-y-sm: var(--space-05);
+  --select-chips-padding-y-md: var(--space-1);
+  --select-chips-padding-y-lg: var(--space-1);
   --select-chips-padding-x: var(--space-2);
   --select-chips-gap: var(--space-1);
   --select-chip-gap: var(--space-1);
-  --select-chip-padding-y: var(--space-1);
+  --select-chip-padding-y-sm: var(--space-0);
+  --select-chip-padding-y-md: var(--space-05);
+  --select-chip-padding-y-lg: var(--space-1);
   --select-chip-padding-x: var(--space-2);
   --select-chip-font-size: var(--font-size-sm);
   --select-chip-fg: var(--badge-fg-neutral);
@@ -159,10 +163,14 @@
   }
 }
 
-// Touch devices (DS-35): the chip x is 44px wide (its hit area is 44px tall).
+// Touch devices (DS-35): the chip x is 44px wide (its hit area is 44px tall), and
+// the 44px trigger has room for the full chip at every size.
 @media (pointer: coarse) {
   :root,
   :where(:root [data-theme='light'], :root [data-theme='dark']) {
     --select-chip-remove-min-inline-size: var(--size-touch);
+    --select-chips-padding-y-sm: var(--space-1);
+    --select-chip-padding-y-sm: var(--space-1);
+    --select-chip-padding-y-md: var(--space-1);
   }
 }

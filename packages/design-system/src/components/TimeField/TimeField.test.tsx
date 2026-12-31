@@ -6,6 +6,8 @@ import { createRef, type ReactNode, useState } from 'react';
 import { LocaleProvider } from '../../i18n/LocaleProvider';
 import { TimeField, type TimeValue } from './TimeField';
 import { Field } from '../Field';
+import { InlineDatePicker } from '../DatePicker';
+import styles from './TimeField.module.scss';
 import { addTourLayer, markTourTarget } from '../_internal/overlay/tourHold.testutil';
 
 function wrap(locale = 'en-US') {
@@ -1105,5 +1107,27 @@ describe('TimeField — tour hold (#684)', () => {
     markTourTarget(screen.getByRole('button', { name: 'Elsewhere' }));
     fireEvent.pointerDown(tourButton);
     await waitFor(() => expect(screen.queryByRole('listbox', { name: 'Hours' })).toBeNull());
+  });
+});
+
+// DS-145: the heights themselves are measured in tests/control-heights.spec.ts.
+describe('size', () => {
+  const time = { hours: 9, minutes: 0 };
+  const field = () => screen.getByRole('textbox').closest(`.${styles.timeField}`);
+
+  it('is md by default, like the other controls', () => {
+    render(<TimeField value={time} onChange={() => {}} aria-label="Start" />);
+    expect(field()).toHaveClass(styles['size-md']);
+  });
+
+  it('follows the prop, which does not reach the DOM', () => {
+    render(<TimeField size="lg" value={time} onChange={() => {}} aria-label="Start" />);
+    expect(field()).toHaveClass(styles['size-lg']);
+    expect(field()).not.toHaveAttribute('size');
+  });
+
+  it('stays sm inside the date pickers', () => {
+    render(<InlineDatePicker value={null} onChange={() => {}} granularity="minute" />);
+    expect(field()).toHaveClass(styles['size-sm']);
   });
 });
