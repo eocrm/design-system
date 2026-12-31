@@ -70,6 +70,13 @@
       );
     }
   }
+
+  // Exact on scaled displays too, where a 1px border is drawn thinner.
+  @each $class, $size in ('sizeSm': 'sm', 'sizeMd': 'md', 'sizeLg': 'lg') {
+    .singleRow.#{$class} {
+      min-height: var(--textarea-single-row-height-#{$size});
+    }
+  }
 }
 
 // Resize direction

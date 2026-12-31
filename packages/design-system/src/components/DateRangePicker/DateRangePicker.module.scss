@@ -166,6 +166,7 @@
 // clear/open button slot dimensions. The chevrons inside the popover grids
 // are NOT controlled here; they belong to DatePickerGrid.
 .size-sm {
+  min-height: var(--date-range-picker-input-height-sm);
   padding: 0 var(--date-range-picker-padding-sm);
 
   .input {
@@ -181,6 +182,7 @@
 }
 
 .size-md {
+  min-height: var(--date-range-picker-input-height-md);
   padding: 0 var(--date-range-picker-padding-md);
 
   .input {
@@ -196,6 +198,7 @@
 }
 
 .size-lg {
+  min-height: var(--date-range-picker-input-height-lg);
   padding: 0 var(--date-range-picker-padding-lg);
 
   .input {

@@ -200,7 +200,10 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
     const maxHeight = maxRows !== undefined ? lineHeight * maxRows + paddingY + borderY : Infinity;
 
     const fit = () => {
-      const desired = el.scrollHeight + borderY;
+      const content = el.scrollHeight + borderY;
+      // scrollHeight is rounded and zoom makes borders fractional: under 2px over
+      // the minimum is that, not another line.
+      const desired = content - minHeight < 2 ? minHeight : content;
       const target = Math.min(Math.max(desired, minHeight), maxHeight);
       el.style.height = `${target}px`;
       el.style.overflowY = desired > maxHeight ? 'auto' : 'hidden';

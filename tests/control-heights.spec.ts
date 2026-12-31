@@ -38,3 +38,30 @@ test('a one-row Textarea keeps its height and side padding with a line height in
   });
   expect(box).toEqual({ height: 32, side: '12px' });
 });
+
+// Zoomed in, a 1px border is drawn thinner (0.67px at 150%), so a height that adds
+// up from parts comes out a screen pixel short. Playwright's deviceScaleFactor does
+// not thin borders; CSS zoom does, and scales the measured heights with it.
+test('controls of one size are equally tall at 150% zoom', async ({ page }) => {
+  // As soon as <html> exists, so that everything is measured at this zoom.
+  await page.addInitScript(() =>
+    new MutationObserver(() => (document.documentElement.style.zoom = '1.5')).observe(document, {
+      childList: true,
+    }),
+  );
+  await expectControlHeights(page, 'sm', 36);
+  await expectControlHeights(page, 'md', 48);
+  await expectControlHeights(page, 'lg', 60);
+});
+
+test('an inline height still grows the whole control', async ({ page }) => {
+  await page.goto('/components/form-row');
+  const row = page.getByTestId('controls-md');
+  for (const name of ['NumberField', 'DatePicker', 'DateRangePicker']) {
+    const box = await row.getByLabel(name, { exact: true }).evaluate((input) => {
+      input.style.height = '60px';
+      return input.parentElement!.offsetHeight;
+    });
+    expect(box, name).toBeGreaterThanOrEqual(60);
+  }
+});
