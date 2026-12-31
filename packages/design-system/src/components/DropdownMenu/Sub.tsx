@@ -20,9 +20,12 @@ import {
   type DropdownMenuContextValue,
   type RegisteredItem,
 } from './context';
+import { useFloatingSurface } from '../_internal/overlay';
 import { mergeRefs, sanitizeId } from '../_internal/refs';
 import styles from './DropdownMenu.module.scss';
 import { Content, type DropdownMenuContentProps } from './Content';
+
+const claimsNothing = () => false;
 
 interface SubHoverContextValue {
   closeTimerRef: React.MutableRefObject<ReturnType<typeof setTimeout> | null>;
@@ -86,6 +89,10 @@ export function Sub({
   const sharedCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const triggerRef = useRef<HTMLElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  // Only so that a dialog the menu is in leaves this panel usable too (DS-141): the
+  // whole menu claims Escape once, at the root.
+  useFloatingSurface(open, claimsNothing, contentRef, triggerRef);
   const reactId = useId();
   const contentId = `dropdown-menu-sub-${sanitizeId(reactId)}`;
   const [openIntent, setOpenIntent] = useState<'first' | 'last' | null>(null);
@@ -117,6 +124,7 @@ export function Sub({
     open,
     setOpen,
     triggerRef,
+    contentRef,
     contentId,
     openIntent,
     setOpenIntent,

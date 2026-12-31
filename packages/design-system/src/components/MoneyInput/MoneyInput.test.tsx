@@ -30,7 +30,7 @@ function Harness({
   );
 }
 
-const amountBox = () => screen.getByRole('textbox', { name: 'Amount' }) as HTMLInputElement;
+const amountBox = () => screen.getByRole('textbox') as HTMLInputElement;
 
 describe('MoneyInput', () => {
   it('renders a group with a currency combobox and an amount textbox', () => {
@@ -165,6 +165,24 @@ describe('MoneyInput', () => {
     );
     expect(screen.getByRole('group', { name: 'Price' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Price Currency' })).toBeInTheDocument();
+  });
+
+  // DS-140: a form with many of these must not list "Amount" for each.
+  it.each([
+    ['a picker', ['EUR', 'USD'], 'Price Amount'],
+    ['one currency', ['USD'], 'Price'],
+  ])('with %s the amount is named by the label', (_, currencies, name) => {
+    const props = { value: { amount: null, currency: 'USD' }, currencies, onChange: () => {} };
+    const { rerender } = render(
+      <Field label="Price">
+        <MoneyInput {...props} />
+      </Field>,
+    );
+    expect(screen.getByRole('textbox', { name })).toBeInTheDocument();
+    rerender(<MoneyInput {...props} aria-label="Price" />);
+    expect(screen.getByRole('textbox', { name })).toBeInTheDocument();
+    rerender(<MoneyInput {...props} />);
+    expect(screen.getByRole('textbox', { name: 'Amount' })).toBeInTheDocument();
   });
 
   it('currencyLabel overrides the picker name', () => {

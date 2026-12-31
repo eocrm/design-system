@@ -20,6 +20,7 @@ import {
   formatDraft,
   localeSeparators,
   parseLocalAmount,
+  roundAmount,
   typedDotIsAmbiguous,
 } from '../_internal/currency';
 import { mergeRefs } from '../_internal/refs';
@@ -36,7 +37,7 @@ export interface NumberFieldProps extends Omit<
   value: number | null;
   /**
    * Fires live on every keystroke that parses to a number (unclamped), with `null` when the field
-   * is cleared, and on every step. Blur after typing, or Enter, fires once more with the clamped, step-snapped value.
+   * is cleared, and on every step. Blur after typing, or Enter, fires once more with the clamped value, snapped to `step` (or rounded to `maxDecimals`, when set).
    */
   onChange: (value: number | null) => void;
   /** Lower bound. Blur / Enter clamps to it; − disables at it; Home jumps to it. Omit for unbounded. */
@@ -49,6 +50,12 @@ export interface NumberFieldProps extends Omit<
    * falls back to 1 (dev warning).
    */
   step?: number;
+  /**
+   * How many decimals a typed value may have, 0–10. When set, blur / Enter rounds to it instead of
+   * snapping to `step`, no trailing zeros are shown, and `step` only drives the arrows and buttons.
+   * A `step` with more decimals raises it. Omit to keep typed values on the `step` grid.
+   */
+  maxDecimals?: number;
   /** Field height + type scale: `"sm"` dense rows, `"md"` (default) forms, `"lg"` prominent entry. */
   size?: NumberFieldSize;
   /** Error chrome + `aria-invalid="true"`. Injected by `<Field error>`. */
@@ -95,6 +102,12 @@ function parse(text: string, locale: string, allowNegative: boolean): number | n
   return canonical ? Number(canonical) : undefined;
 }
 
+/** Rounds half away from zero on the decimal text, so 1.005 to 2 decimals is 1.01, and never to -0. */
+const roundTo = (n: number, decimals: number) => {
+  const text = String(n);
+  return Number(roundAmount(text.includes('e') ? n.toFixed(10) : text, decimals)) + 0;
+};
+
 /** Shows at least `precision` decimals, and more when the value has them, so it is never hidden. */
 function format(value: number | null, locale: string, precision: number): string {
   if (value !== null) {
@@ -115,6 +128,7 @@ export const NumberField = forwardRef<HTMLInputElement, NumberFieldProps>(functi
     min,
     max,
     step: stepProp = 1,
+    maxDecimals,
     size = 'md',
     invalid,
     disabled,
@@ -136,7 +150,13 @@ export const NumberField = forwardRef<HTMLInputElement, NumberFieldProps>(functi
       console.warn(`<NumberField>: step must be > 0 (got ${stepProp}); using 1.`);
     }
   }, [badStep, stepProp]);
-  const precision = decimalsOf(step);
+  const free = maxDecimals !== undefined;
+  const decimals = Math.max(
+    decimalsOf(step),
+    free ? Math.min(10, Math.trunc(maxDecimals) || 0) : 0,
+  );
+  // Decimals always shown.
+  const precision = free ? 0 : decimals;
   const allowNegative = min === undefined || min < 0;
   const { group, decimal } = localeSeparators(locale);
 
@@ -167,7 +187,7 @@ export const NumberField = forwardRef<HTMLInputElement, NumberFieldProps>(functi
   }, [value, locale, precision, allowNegative]);
 
   const clamp = (n: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n));
-  const round = (n: number) => Number(n.toFixed(precision));
+  const round = (n: number) => roundTo(n, decimals);
 
   const emit = (n: number | null) => {
     typed.current = false;
@@ -188,13 +208,14 @@ export const NumberField = forwardRef<HTMLInputElement, NumberFieldProps>(functi
   };
   stepByRef.current = stepBy;
 
-  /** Blur / Enter: clamp + snap to the step grid (anchored at `min`, else 0). */
+  /** Blur / Enter: clamp, and snap to the step grid (anchored at `min`, else 0) unless `maxDecimals` is set. */
   const commit = () => {
     if (readOnly || disabled) return;
     const n = parse(text, locale, allowNegative);
     typed.current = false;
     if (n === undefined) return setText(format(valueRef.current, locale, precision));
     if (n === null) return emit(null);
+    if (free) return emit(clamp(round(n)));
     const base = min ?? 0;
     emit(clamp(round(base + Math.round((n - base) / step) * step)));
   };
@@ -335,7 +356,7 @@ export const NumberField = forwardRef<HTMLInputElement, NumberFieldProps>(functi
         type="text"
         role="spinbutton"
         // iOS's decimal keypad has no minus key, so a field that accepts negatives gets 'text'.
-        inputMode={allowNegative ? 'text' : Number.isInteger(step) ? 'numeric' : 'decimal'}
+        inputMode={allowNegative ? 'text' : decimals === 0 ? 'numeric' : 'decimal'}
         autoComplete={rest.autoComplete ?? 'off'}
         aria-valuenow={value ?? undefined}
         aria-valuemin={min}

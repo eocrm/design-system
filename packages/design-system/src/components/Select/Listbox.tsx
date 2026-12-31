@@ -83,7 +83,13 @@ export function Listbox() {
   const inOverlay = useInOverlay(ctx.triggerRootRef, ctx.open);
   // #274: hosts yield Escape while we're open — our own capture/element
   // handler closes us on the same press instead of the Modal/Drawer.
-  const floatingId = useFloatingSurface(ctx.open, undefined, ctx.listboxRef, ctx.triggerRootRef);
+  // DS-142: a dialog opened over us goes first.
+  const floatingId = useFloatingSurface(
+    ctx.open,
+    overlayStack.isUncovered,
+    ctx.listboxRef,
+    ctx.triggerRootRef,
+  );
   const coveredStyle = useCoveredStyle(floatingId);
 
   const widestRef = useRef(0);
@@ -159,11 +165,9 @@ export function Listbox() {
     if (!ctx.open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        // #280: defer to a DEEPER floating surface — only the innermost closes.
-        // A Select listbox is normally innermost, so this is uniformity/safety
-        // net, not load-bearing; the real Select-in-Popover fix is the Popover
-        // deferring to us.
-        if (!overlayStack.isTopFloating(floatingId)) return;
+        // Not ours while a dialog covers us (DS-142) or a deeper floating surface
+        // is open (#280), nor when either has just closed on this press.
+        if (!overlayStack.isTopFloating(floatingId) || overlayStack.wasEscapeConsumed(e)) return;
         e.preventDefault();
         overlayStack.consumeEscape(e); // hosts yield even if we ran first (#274)
         closeAndFocusTrigger();

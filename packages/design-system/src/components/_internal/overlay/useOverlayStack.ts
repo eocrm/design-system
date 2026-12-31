@@ -183,11 +183,8 @@ export const overlayStack = {
    * listener firing: it reads the registry, not the event. Returns false if `id`
    * isn't registered (e.g. already closing).
    *
-   * Only CONTAINER surfaces that can host a deeper one (Popover, Select,
-   * DropdownMenu) gate their Escape on this. Leaf surfaces (date-time grids, the
-   * Rail flyout, RTE menus) are always innermost when nested and intentionally
-   * omit the guard — add it if a leaf ever hosts a Select/Popover/menu, or one
-   * Escape will wrongly close both.
+   * Surfaces that nothing opens over (the Rail flyout, RTE menus) omit the guard;
+   * add it if one ever hosts another surface, or one Escape will wrongly close both.
    */
   isTopFloating(id: string): boolean {
     const surface = floating.get(id);

@@ -144,7 +144,7 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
     DropdownMenuAlign | undefined,
   ];
 
-  const setFloatingRef = mergeRefs<HTMLDivElement>(refs.setFloating, forwardedRef);
+  const setFloatingRef = mergeRefs<HTMLDivElement>(refs.setFloating, ctx.contentRef, forwardedRef);
 
   const typeaheadRef = useRef<{ buffer: string; timer: ReturnType<typeof setTimeout> | null }>({
     buffer: '',

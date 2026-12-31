@@ -41,7 +41,7 @@ const [price, setPrice] = useState<MoneyValue>({ amount: null, currency: 'EUR' }
 
 <!-- props:end -->
 
-Inside a `<Field>` the label and error wiring are injected (the picker is named "Price Currency"):
+Inside a `<Field>` the label and error wiring are injected. The picker is named "Price Currency" and the amount "Price Amount", or just "Price" when there is one currency and so no picker; a standalone `aria-label` works the same way:
 
 ```tsx
 <Field label="Price" error={price.amount === null ? 'Required' : undefined}>

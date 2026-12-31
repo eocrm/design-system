@@ -13,6 +13,8 @@ export interface DropdownMenuContextValue {
   open: boolean;
   setOpen: (next: boolean) => void;
   triggerRef: React.MutableRefObject<HTMLElement | null>;
+  /** This level's panel, set by its Content. */
+  contentRef: React.MutableRefObject<HTMLDivElement | null>;
   contentId: string;
   openIntent: 'first' | 'last' | null;
   setOpenIntent: (intent: 'first' | 'last' | null) => void;

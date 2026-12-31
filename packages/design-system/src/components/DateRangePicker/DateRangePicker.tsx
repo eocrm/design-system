@@ -274,6 +274,14 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
       middleware: [offset(4), flip(), shift({ padding: 8 })],
       whileElementsMounted: autoUpdate,
     });
+    // #274: hosts yield Escape while we're open; our own handlers close us instead.
+    // DS-142: except to a dialog opened over us, which goes first.
+    const floatingId = useFloatingSurface(
+      open,
+      overlayStack.isUncovered,
+      refs.floating,
+      wrapperRef,
+    );
 
     const setWrapperRef = useCallback(
       (node: HTMLDivElement | null) => {
@@ -285,8 +293,7 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
 
     // #272: same overlay elevation as DatePicker.
     const inOverlay = useInOverlay(wrapperRef, open);
-    // #274: hosts yield Escape while we're open.
-    const coveredStyle = useCoveredStyle(useFloatingSurface(open));
+    const coveredStyle = useCoveredStyle(floatingId);
 
     const commit = useCallback(
       (raw: string) => {
@@ -405,7 +412,7 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
         if (e.key !== 'Escape') return;
         // Another surface already closed on this press — one layer per press.
         if (overlayStack.wasEscapeConsumed(e)) return;
-        if (document.querySelector('[data-timefield-popover="true"]')) return;
+        if (!overlayStack.isTopFloating(floatingId)) return;
         e.preventDefault();
         overlayStack.consumeEscape(e); // hosts yield even if we ran first (#274)
         setOpen(false);
@@ -415,7 +422,7 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
       }
       document.addEventListener('keydown', onKeyDown, true);
       return () => document.removeEventListener('keydown', onKeyDown, true);
-    }, [open]);
+    }, [open, floatingId]);
 
     const handleGridSelect = useCallback(
       (date: Date) => {
