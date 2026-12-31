@@ -66,10 +66,17 @@ test('an inline height still grows the whole control', async ({ page }) => {
   }
 });
 
-test('a class can make a one-row Textarea taller', async ({ page }) => {
-  await page.goto('/components/form-row');
-  await page.addStyleTag({ content: '.tall { min-height: 96px }' });
-  const field = page.getByTestId('controls-md').getByLabel('Textarea, one row');
-  await field.evaluate((el) => el.classList.add('tall'));
-  expect((await field.boundingBox())!.height).toBe(96);
-});
+for (const order of ['before', 'after'] as const)
+  test(`a class loaded ${order} the library can make a one-row Textarea taller`, async ({
+    page,
+  }) => {
+    await page.goto('/components/form-row');
+    const field = page.getByTestId('controls-md').getByLabel('Textarea, one row');
+    await field.evaluate((el, order) => {
+      const style = document.createElement('style');
+      style.textContent = '.tall { min-height: 96px }';
+      document.head[order === 'before' ? 'prepend' : 'append'](style);
+      el.classList.add('tall');
+    }, order);
+    expect((await field.boundingBox())!.height).toBe(96);
+  });
