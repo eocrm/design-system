@@ -269,6 +269,10 @@ export const Content = forwardRef<HTMLDivElement, DropdownMenuContentProps>(func
       queueMicrotask(() => {
         // Something opened together with this level, from inside it, has the focus (DS-136).
         if (overlayStack.isFocusAbove(ctx.levelId)) return;
+        // So has one opened earlier from another item: a submenu opened by hover takes the
+        // focus from the rest of the menu, not from a popover or dialog (DS-141).
+        const inMenu = document.activeElement?.closest('[data-dropdown-menu-content]');
+        if (!inMenu && overlayStack.isFocusAbove(ctx.floatingId)) return;
         refs.floating.current?.focus({ preventScroll: true });
       });
       return;

@@ -320,7 +320,8 @@ export const DateRangePicker = forwardRef<HTMLInputElement, DateRangePickerProps
     const handleInputBlur = useCallback(
       (e: FocusEvent<HTMLInputElement>) => {
         // DS-142: a dialog that took the focus leaves the calendar as it is. Read before
-        // the commit: a dialog opened by that must not keep the calendar open.
+        // the commit: a dialog opened by that must not keep the calendar open. (An
+        // autoFocus child blurs us before its dialog registers: that still closes.)
         const covered = overlayStack.coveredLevel(floatingId) !== null;
         // DS-87: leaving the input for anywhere — the calendar toggle, the
         // popover or out of the component — commits typed text, as Enter does,

@@ -254,6 +254,7 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function
   // DS-142: true while a dialog covers the calendar. Read on blur, not in its deferred
   // part: a dialog that took the focus leaves the calendar as it is and returns the
   // focus on close, but one opened by the commit on leaving must not keep it open.
+  // (An autoFocus child in the dialog blurs us before it registers: that still closes.)
   const isCovered = useCallback(() => overlayStack.coveredLevel(floatingId) !== null, [floatingId]);
 
   // ArrowDown bumps `focusGridTick` to request a focus-into-grid after the

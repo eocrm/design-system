@@ -8,6 +8,7 @@ import { DropdownMenu } from './DropdownMenu';
 import { DropdownMenuInternalContext } from './context';
 import { Avatar } from '../Avatar';
 import { ConfirmationPopover } from '../ConfirmationPopover';
+import { Popover } from '../Popover';
 import { addTourLayer, markTourTarget } from '../_internal/overlay/tourHold.testutil';
 
 /** Raw SCSS, so a CSS-only contract can be asserted in a CSS-less DOM. */
@@ -2569,6 +2570,50 @@ describe('DropdownMenu — a submenu opened by hover takes the focus from anothe
     await hover('Deep');
     expect(panelOf('In Deep')).toHaveFocus();
   });
+
+  it.each(['the menu', 'a submenu'])(
+    'but not from a popover opened from an item of %s',
+    async (where) => {
+      const picked = vi.fn();
+      const popover = (
+        <Popover>
+          <Popover.Trigger>
+            <DropdownMenu.Item closeOnSelect={false} onSelect={() => {}}>
+              Rename
+            </DropdownMenu.Item>
+          </Popover.Trigger>
+          <Popover.Content aria-label="Rename">
+            <input aria-label="Name" />
+          </Popover.Content>
+        </Popover>
+      );
+      const more = (
+        <DropdownMenu.Sub>
+          <DropdownMenu.SubTrigger>Move</DropdownMenu.SubTrigger>
+          <DropdownMenu.SubContent>
+            <DropdownMenu.Item onSelect={picked}>Delete</DropdownMenu.Item>
+          </DropdownMenu.SubContent>
+        </DropdownMenu.Sub>
+      );
+      const both = (
+        <>
+          {popover}
+          {more}
+        </>
+      );
+      await open(where === 'the menu' ? both : sub('More', 'In More', both));
+      if (where === 'a submenu') await hover('More');
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+      const name = screen.getByRole('textbox', { name: 'Name' });
+      await userEvent.click(name);
+      await hover('Move');
+      expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
+      expect(name).toHaveFocus();
+      await userEvent.keyboard('de{Enter}');
+      expect(name).toHaveValue('de');
+      expect(picked).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('DropdownMenu — Sub stale hover-intent timer', () => {

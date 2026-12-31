@@ -632,6 +632,43 @@ describe('a panel covered by a dialog opened from it', () => {
     },
   );
 
+  it('DatePicker: a dialog opened by leaving the time input keeps the focus', async () => {
+    function Page() {
+      const [on, setOn] = useState(false);
+      return (
+        <ModalHost name="a">
+          <button>Before</button>
+          <DatePicker
+            aria-label="Due"
+            granularity="minute"
+            defaultValue={new Date(2026, 0, 5)}
+            onChange={() => setOn(true)}
+          />
+          {on && <ModalHost name="b" />}
+        </ModalHost>
+      );
+    }
+    await act(async () => {
+      render(<Page />);
+    });
+    fireEvent.click(screen.getByRole('textbox', { name: 'Due' }));
+    await settle();
+    const time = screen
+      .getByRole('dialog', { name: 'Open calendar' })
+      .querySelector<HTMLInputElement>('input')!;
+    await act(async () => time.focus());
+    fireEvent.change(time, { target: { value: '10:30' } });
+    const seen: unknown[] = [];
+    const log = () => seen.push(document.activeElement?.getAttribute('aria-label'));
+    await act(async () => screen.getByText('Before').focus());
+    document.addEventListener('focusin', log);
+    await settle();
+    document.removeEventListener('focusin', log);
+    expect(dialog('b')).toHaveFocus();
+    expect(seen).not.toContain('Due');
+    expect(screen.queryByRole('dialog', { name: 'Open calendar', hidden: true })).toBeNull();
+  });
+
   // DS-138: covered. DS-142: Escape goes to the dialog first. DS-141: the panel
   // works again after it. Opened beside the field, as from a timer or `onCreate`.
   it.each<[string, ReactNode, () => HTMLElement]>([
